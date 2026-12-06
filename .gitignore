@@ -1,0 +1,5 @@
+# Third-party and owner research repos, studied read-only; findings live in Docs/specs.
+Research/
+
+# MSYS bash crash dumps
+*.stackdump
