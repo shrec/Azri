@@ -1,0 +1,9 @@
+name: doctest
+version: 2.4.11
+upstream: https://github.com/doctest/doctest
+file: doctest.h
+url: https://raw.githubusercontent.com/doctest/doctest/v2.4.11/doctest/doctest.h
+sha256: 44faa038e9c3f9728efbda143748d01124ea0a27f4bf78f35a15d8fab2e039fb
+license: MIT
+modified: no
+vendored_by: manager, 2026-12-07 (workers have no network inside the sandbox)
