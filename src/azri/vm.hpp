@@ -1,0 +1,199 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <ostream>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "azri/diag.hpp"
+#include "azri/ir.hpp"
+#include "azri/source.hpp"
+
+// Bytecode VM for ir::Module (reference §6). It depends on no parser or AST
+// header, so the JIT and native phases can reuse it.
+namespace azri {
+
+// exit_code: 0 for ExitCode.Success, 1 for ExitCode.Failure, 4 after a panic
+// (reference §6.1, §8.2). `panic` is the structured panic diagnostic.
+struct RunResult {
+    int exit_code;
+    std::optional<Diagnostic> panic;
+};
+
+// One destruction of a live, not moved local (reference §6.5): at the end of its
+// block, at a return, or when an assignment to the whole local replaces it.
+struct DestroyEvent {
+    std::string_view function;
+    std::string_view local;
+};
+
+// Observation points for tools and tests; the program cannot see them.
+struct RunHooks {
+    std::function<void(const DestroyEvent&)> on_destroy;
+};
+
+// Executes `entry main` (reference §6). Program output goes to `out` (print) and
+// `err` (print_error, panic report). A panic flushes `out`, writes the §6.3
+// report to `err` and returns exit code 4. Throws std::invalid_argument for a
+// module that fails ir::verify or has no entry, and std::logic_error for a
+// malformed instruction sequence (an internal compiler error).
+RunResult run_module(const ir::Module& module, std::span<const std::string_view> args,
+                     std::ostream& out, std::ostream& err, const RunHooks& hooks = {});
+
+enum class TestStatus { passed, failed, panicked };
+
+// failure: the span of the first `expect` that was false; the case stops
+// there. panic: set when the case panicked (the report is already on `err`;
+// under `azri test` a panic aborts the whole run, reference §6.3).
+struct TestCaseResult {
+    TestStatus status;
+    std::optional<Span> failure;
+    std::optional<Diagnostic> panic;
+};
+
+// Runs module.tests[case_index] for `azri test`; args() is empty there.
+// Throws std::out_of_range for a bad index, std::invalid_argument for a module
+// that fails ir::verify.
+TestCaseResult run_test_case(const ir::Module& module, std::size_t case_index,
+                             std::ostream& out, std::ostream& err,
+                             const RunHooks& hooks = {});
+
+// Shared by vm.cpp and vm_builtins.cpp; not part of the public contract.
+namespace vm_detail {
+
+struct Value {
+    enum class Kind : std::uint8_t {
+        unit,
+        boolean,
+        int32,
+        int64,
+        uint64,
+        float64,
+        string,
+        aggregate,  // struct, enum, Option, Result, ExitCode, IoError
+        vector,
+        address,    // Ref<T>, Mut<T>, and addresses produced by addr_*
+        box,        // Own<T>, Shared<T>
+    };
+
+    Kind kind = Kind::unit;
+    bool flag = false;           // boolean
+    std::int64_t integer = 0;    // int32, int64
+    std::uint64_t natural = 0;   // uint64
+    double real = 0.0;           // float64
+    std::uint32_t tag = 0;       // aggregate variant
+    std::string text;            // string
+    std::vector<Value> items;    // aggregate fields or payload, vector elements
+    Value* target = nullptr;     // address
+    std::shared_ptr<Value> box;  // box
+};
+
+inline Value make_unit() {
+    return Value{};
+}
+
+inline Value make_bool(bool value) {
+    Value out;
+    out.kind = Value::Kind::boolean;
+    out.flag = value;
+    return out;
+}
+
+inline Value make_signed(ir::Num num, std::int64_t value) {
+    Value out;
+    out.kind = num == ir::Num::int32 ? Value::Kind::int32 : Value::Kind::int64;
+    out.integer = value;
+    return out;
+}
+
+inline Value make_unsigned(std::uint64_t value) {
+    Value out;
+    out.kind = Value::Kind::uint64;
+    out.natural = value;
+    return out;
+}
+
+inline Value make_float(double value) {
+    Value out;
+    out.kind = Value::Kind::float64;
+    out.real = value;
+    return out;
+}
+
+inline Value make_string(std::string text) {
+    Value out;
+    out.kind = Value::Kind::string;
+    out.text = std::move(text);
+    return out;
+}
+
+inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
+    Value out;
+    out.kind = Value::Kind::aggregate;
+    out.tag = tag;
+    out.items = std::move(items);
+    return out;
+}
+
+inline Value make_address(Value* target) {
+    Value out;
+    out.kind = Value::Kind::address;
+    out.target = target;
+    return out;
+}
+
+inline Value make_some(Value payload) {
+    std::vector<Value> items;
+    items.push_back(std::move(payload));
+    return make_aggregate(ir::kSomeTag, std::move(items));
+}
+
+inline Value make_none() {
+    return make_aggregate(ir::kNoneTag, {});
+}
+
+// A runtime panic in flight (reference §6.3); vm.cpp turns it into the report.
+struct Panic {
+    std::string code;
+    std::string message;
+    Span span;
+};
+
+// The default message for a §7.5 code.
+std::string_view panic_message(std::string_view code);
+
+[[noreturn]] void raise_panic(std::string_view code, Span span);
+
+// Faults are malformed IR, never program behavior.
+[[noreturn]] void fault(std::string_view problem);
+
+// A value passed as an address is read through it.
+const Value& view(const Value& value);
+
+bool values_equal(const Value& left, const Value& right);
+
+// Ordering of integers, Float64 and String (bytewise); see ir::Op::lt.
+bool values_less(const Value& left, const Value& right);
+
+// Plain operators of reference §6.2; integer failures panic.
+Value apply_binary(const ir::Instruction& instruction, const Value& left, const Value& right);
+Value apply_unary(const ir::Instruction& instruction, const Value& operand);
+
+// Reference §4.6 Float64.to_string.
+std::string float_to_string(double value);
+
+// Value-level built-ins (everything before ir::Builtin::print): pops the
+// arguments from `stack` (pushed in written order) and pushes the result.
+void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
+                 const ir::Module& module);
+
+}  // namespace vm_detail
+
+}  // namespace azri

@@ -1,0 +1,300 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "azri/source.hpp"
+
+// Typed IR plus stack bytecode, the input of the VM (reference §6).
+//
+// The lowering pass produces an ir::Module from the checked AST; the VM and the
+// later JIT and native back ends consume it. This header depends on no parser
+// or AST header.
+//
+// Runtime representation (reference §4.1, §4.4):
+// - Int32 and Int64 are signed integers, UInt64 is unsigned, Float64 is IEEE
+//   754 binary64; Bool, String (UTF-8 bytes) and Unit are plain values.
+// - A struct is an aggregate with tag 0 and its fields in declaration order.
+// - An enum, Option, Result, ExitCode or IoError value is an aggregate whose tag
+//   is the variant index and whose items hold its zero or one payload.
+// - Vector<T> holds its elements in order.
+// - Own<T> and Shared<T> are heap boxes; copying a Shared handle (clone) adds a
+//   reference, and the T is destroyed with the last one.
+// - Ref<T> and Mut<T> are the address of a place.
+// - A semantic type has the representation of its base: `S.from(x)` and
+//   `s.raw()` lower to nothing.
+namespace azri::ir {
+
+// Static types (reference §4.1). `decl` indexes Module::structs, enums or
+// semantics; `args` holds the generic arguments in written order.
+enum class TypeKind : std::uint8_t {
+    int32,
+    int64,
+    uint64,
+    float64,
+    boolean,
+    string,
+    unit,
+    option,
+    result,
+    vector,
+    own,
+    shared,
+    ref,
+    mut,
+    user_struct,
+    user_enum,
+    semantic,
+    exit_code,
+    io_error,
+};
+
+struct Type {
+    TypeKind kind = TypeKind::unit;
+    std::uint32_t decl = 0;
+    std::vector<Type> args;
+};
+
+Type make_type(TypeKind kind, std::vector<Type> args = {});
+Type make_decl_type(TypeKind kind, std::uint32_t decl);
+
+// Fixed variant tags of the built-in enums.
+inline constexpr std::uint32_t kNoneTag = 0;
+inline constexpr std::uint32_t kSomeTag = 1;
+inline constexpr std::uint32_t kOkTag = 0;
+inline constexpr std::uint32_t kErrorTag = 1;
+inline constexpr std::uint32_t kExitSuccessTag = 0;
+inline constexpr std::uint32_t kExitFailureTag = 1;
+inline constexpr std::uint32_t kIoNotFoundTag = 0;
+inline constexpr std::uint32_t kIoPermissionDeniedTag = 1;
+inline constexpr std::uint32_t kIoInvalidUtf8Tag = 2;
+inline constexpr std::uint32_t kIoOtherTag = 3;
+
+// Numeric operand type of an arithmetic, comparison or constant instruction.
+enum class Num : std::uint8_t { int32, int64, uint64, float64 };
+
+// Bytecode operations. Stack effects are written [before] -> [after], top of
+// stack last. `a`, `b`, `num`, `builtin`, `targets` are Instruction fields. An
+// "address" is the runtime value of Ref<T>/Mut<T>. Every instruction that can
+// panic reports its own `span`.
+enum class Op : std::uint8_t {
+    push_unit,    // [] -> [()]
+    push_bool,    // [] -> [integer != 0]
+    push_int,     // [] -> [integer] as num int32/int64, or [natural] as uint64
+    push_float,   // [] -> [real]
+    push_string,  // [] -> [text]
+    load_local,   // [] -> [copy of local a]
+    move_local,   // [] -> [local a]; marks it moved, so destruction skips it
+    bind_local,   // [x] -> []; `let`: initializes local a and makes it live in
+                  // the current scope (or the function scope)
+    store_local,  // [x] -> []; assignment to the whole local a: destroys the old
+                  // value unless moved, stores x, clears the moved flag
+    addr_local,   // [] -> [address of local a]
+    addr_field,   // [address of struct] -> [address of field a]
+    addr_index,   // [address of vector, Int64 i] -> [address of element i]; AZ-P0003
+    deref,        // [address of Ref/Mut/Own/Shared] -> [address of its referent]
+    load,         // [address] -> [copy of the place]
+    store,        // [address, x] -> []; replaces the place (old value destroyed)
+    get_field,    // [struct or address] -> [field a]
+    get_index,    // [vector or address, Int64 i] -> [element i]; AZ-P0003
+    pop,          // [x] -> []; a discarded temporary
+    dup,          // [x] -> [x, x]
+    add,          // [l, r] -> [l + r]; integers AZ-P0001
+    sub,          // [l, r] -> [l - r]; integers AZ-P0001
+    mul,          // [l, r] -> [l * r]; integers AZ-P0001
+    div,          // [l, r] -> [l / r]; integers AZ-P0002, AZ-P0001 (MIN / -1)
+    rem,          // [l, r] -> [l % r]; AZ-P0002, AZ-P0001 (MIN % -1)
+    neg,          // [x] -> [-x]; integers AZ-P0001 (-MIN)
+    bit_and,      // [l, r] -> [l & r], UInt64
+    bit_or,       // [l, r] -> [l | r], UInt64
+    bit_xor,      // [l, r] -> [l ^ r], UInt64
+    bit_not,      // [x] -> [~x], UInt64
+    shl,          // [l, r] -> [l << r], UInt64; AZ-P0008
+    shr,          // [l, r] -> [l >> r], UInt64, logical; AZ-P0008
+    eq,           // [l, r] -> [l == r], deep (§4.2); NaN is unequal
+    ne,           // [l, r] -> [l != r]
+    lt,           // [l, r] -> [l < r]; integers, Float64, String (bytewise)
+    le,           // [l, r] -> [l <= r]
+    gt,           // [l, r] -> [l > r]
+    ge,           // [l, r] -> [l >= r]
+    logic_not,    // [Bool] -> [!x]
+    jump,         // [] -> []; continues at a
+    jump_if_false,  // [Bool] -> []; continues at a when false
+    and_then,     // `&&`: [Bool] -> [false] and continues at a when false, else []
+    or_else,      // `||`: [Bool] -> [true] and continues at a when true, else []
+    make_struct,  // [f1 .. fa] -> [struct]
+    make_variant,  // [payload if b == 1] -> [variant with tag a]
+    make_box,     // [x] -> [Own/Shared box of x]; `T.create(...)` is make_struct
+                  // followed by make_box
+    branch_tag,   // [v or address] -> unchanged; continues at targets[tag of v]
+                  // (`match` dispatch)
+    unwrap_payload,  // [v] -> [payload of v]; [address of v] -> [address of the
+                     // payload]. With branch_tag this lowers `match`, `try` and
+                     // `map_error` (Error payload -> converter -> make_variant)
+    scope_begin,  // starts a block: locals bound after it belong to the block
+    scope_end,    // ends a block: destroys its live locals, newest first (§6.5)
+    call,         // [arg1 .. argN] -> [result] of function a; AZ-P0009
+    call_builtin,  // runs `builtin`, see Builtin
+    ret,          // [x] -> returns x after destroying every live local of the
+                  // function, newest first (§6.5)
+    require,      // [Bool] -> []; false panics AZ-P0004 (§6.4)
+    ensure,       // [Bool] -> []; false panics AZ-P0005 (§6.4)
+    expect,       // [Bool] -> []; false fails the running test case at `span`
+};
+
+// Built-in operations of reference §4.6. A receiver may be passed as a value or
+// as an address; vector_push and vector_pop need an address (they mutate).
+enum class Builtin : std::uint8_t {
+    to_string,           // [integer, Float64 or Bool] -> [String]
+    int64_from_int32,    // [Int32] -> [Int64]
+    float64_from_int32,  // [Int32] -> [Float64]
+    checked_from,        // [integer or Float64] -> [Option<num>]
+    round_from,          // [Int64 or UInt64] -> [Float64]
+    checked_add,         // [a, b] -> [Option<I>]
+    checked_sub,         // [a, b] -> [Option<I>]
+    checked_mul,         // [a, b] -> [Option<I>]
+    checked_div,         // [a, b] -> [Option<I>]
+    checked_rem,         // [a, b] -> [Option<I>]
+    checked_neg,         // [a] -> [Option<I>]
+    wrapping_add,        // [a, b] -> [I]
+    wrapping_sub,        // [a, b] -> [I]
+    wrapping_mul,        // [a, b] -> [I]
+    wrapping_neg,        // [a] -> [I]
+    string_length,       // [s] -> [Int64]
+    string_slice,        // [s, start, end] -> [String]; AZ-P0007
+    string_byte_at,      // [s, index] -> [Int64]; AZ-P0003
+    string_concat,       // [s, other] -> [String]
+    string_clone,        // [s] -> [String]
+    string_to_int,       // [s] -> [Option<num>], num int32, int64 or uint64
+    string_to_float64,   // [s] -> [Option<Float64>]
+    vector_empty,        // [] -> [Vector<T>]
+    vector_length,       // [v] -> [Int64]
+    vector_push,         // [address of v, x] -> [()]
+    vector_pop,          // [address of v] -> [Option<T>]
+    is_some,             // [o] -> [Bool]
+    is_none,             // [o] -> [Bool]
+    is_ok,               // [r] -> [Bool]
+    is_error,            // [r] -> [Bool]
+    ok_or,               // [o, e] -> [Result<T, E>]
+    enum_name,           // [e] -> [String]; a indexes Module::enums
+    shared_clone,        // [p] -> [Shared<T>], one more reference
+    print,               // [String] -> [()], text and LF to stdout
+    print_error,         // [String] -> [()], text and LF to stderr
+    read_text_file,      // [path] -> [Result<String, IoError>]
+    write_text_file,     // [path, text] -> [Result<Unit, IoError>]
+    args,                // [] -> [Vector<String>]
+    panic,               // [message] -> AZ-P0006 with that message
+};
+
+struct Instruction {
+    Op op = Op::push_unit;
+    Num num = Num::int64;
+    Builtin builtin = Builtin::to_string;
+    std::uint32_t a = 0;  // slot, field, count, tag, jump target, function or enum
+    std::uint32_t b = 0;  // payload count of make_variant (0 or 1)
+    std::int64_t integer = 0;
+    std::uint64_t natural = 0;
+    double real = 0.0;
+    std::string text;
+    std::vector<std::uint32_t> targets;  // branch_tag: target per variant tag
+    Span span{};
+};
+
+struct Local {
+    std::string name;
+    Type type;
+};
+
+// The first `param_count` locals are the parameters, bound by `call` in order.
+// Contracts are code: `requires` checks follow the entry, and each return site
+// binds the value to a local named `result`, runs the `ensures` checks, then
+// moves that local and returns it (§6.4).
+struct Function {
+    std::string name;
+    std::uint32_t param_count = 0;
+    std::vector<Local> locals;
+    Type result;
+    std::vector<Instruction> code;
+};
+
+struct StructDecl {
+    std::string name;
+    std::vector<Local> fields;
+};
+
+struct EnumDecl {
+    std::string name;
+    std::vector<std::string> variants;
+    std::vector<std::optional<Type>> payloads;  // one per variant
+};
+
+struct SemanticDecl {
+    std::string name;
+    Type base;
+};
+
+// One `case` of a test block, lowered to a function without parameters that
+// returns Unit.
+struct TestCase {
+    std::string target;
+    std::string label;
+    std::uint32_t function = 0;
+};
+
+struct Module {
+    std::string path;  // the source path as given on the command line (§7.1)
+    std::string text;  // the source text, for panic locations
+    std::vector<StructDecl> structs;
+    std::vector<EnumDecl> enums;
+    std::vector<SemanticDecl> semantics;
+    std::vector<Function> functions;
+    std::optional<std::uint32_t> entry;  // `entry main`, no parameters
+    std::vector<TestCase> tests;         // in source order
+};
+
+// Structural check of operand ranges: local slots, jump and branch targets,
+// called functions, enum indexes, entry and test functions. Returns the first
+// problem found, or nothing when the module is well formed.
+std::optional<std::string> verify(const Module& module);
+
+// Instruction constructors.
+Instruction make(Op op, Span span = {});
+Instruction make_num(Op op, Num num, Span span = {});
+Instruction make_operand(Op op, std::uint32_t a, Span span = {});
+Instruction make_builtin(Builtin builtin, Span span = {});
+Instruction make_builtin(Builtin builtin, Num num, Span span = {});
+Instruction make_variant(std::uint32_t tag, bool has_payload);
+Instruction make_branch(std::vector<std::uint32_t> targets);
+Instruction push_int(Num num, std::int64_t value);
+Instruction push_uint(std::uint64_t value);
+Instruction push_float(double value);
+Instruction push_bool(bool value);
+Instruction push_string(std::string value);
+
+// Builds one Function: parameters first, then locals, then code.
+class FunctionBuilder {
+public:
+    FunctionBuilder(std::string name, Type result);
+
+    // Parameters must be declared before any other local.
+    std::uint32_t param(std::string name, Type type);
+    std::uint32_t local(std::string name, Type type);
+
+    // Appends `instruction` and returns its index.
+    std::uint32_t emit(Instruction instruction);
+
+    // Index of the next instruction, a jump target.
+    std::uint32_t next() const;
+
+    // Sets the target `a` of the jump at `index`.
+    void patch(std::uint32_t index, std::uint32_t target);
+
+    Function finish();
+
+private:
+    Function function_;
+};
+
+}  // namespace azri::ir
