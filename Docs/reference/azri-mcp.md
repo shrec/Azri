@@ -1,6 +1,6 @@
 # `azri mcp` Reference
 
-Status: normative contract of the MCP server, implemented in P2a (RM-2026-00003), dated 2026-12-07. It replaces `Docs/plans/2026-12-07-azri-p2a.md` as the contract; a card that changes this behavior updates this file in the same card. Language rules, diagnostics and the command line are in `Docs/reference/azri-mvp.md` (called "the reference").
+Status: normative contract of the MCP server, implemented in P2a (RM-2026-00003), dated 2026-12-07. It replaces `Docs/plans/2026-12-07-azri-p2a.md` as the contract; a card that changes this behavior updates this file in the same card. Language rules are in `Docs/reference/azri-mvp.md` (called "the reference"); the diagnostics catalogs (§7.4, §7.5) and the CLI (§8) are in `Docs/reference/azri-toolchain.md`.
 
 Tags as in the reference: `[spec]` is taken from `Docs/specs/2026-12-07-azri-v0.2-design.md` §6.2, §6.3, §12.2; `[proposal]` is a choice made here as the stricter option.
 

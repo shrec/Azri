@@ -8,6 +8,7 @@ Azri არის პროგრამირების ენა (წყა�
 - [მანიფესტი](Docs/AZRI_MANIFESTO.md)
 - [დიზაინის სპეციფიკაცია v0.2](Docs/specs/2026-12-07-azri-v0.2-design.md)
 - [ენის საცნობარო აღწერა (MVP)](Docs/reference/azri-mvp.md)
+- [დიაგნოსტიკის კატალოგები და ბრძანებათა ხაზის კონტრაქტი](Docs/reference/azri-toolchain.md)
 - [`azri mcp`-ის კონტრაქტი](Docs/reference/azri-mcp.md)
 
 ## აწყობა და ტესტირება

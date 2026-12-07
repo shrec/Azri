@@ -18,7 +18,8 @@
 // Every fix a diagnostic offers is applied to the file and the result is checked
 // again: that diagnostic's code must occur less often than before, and no error
 // may appear that was not there before (§7.2). The coverage test derives the
-// code list from the §7.4 and §7.5 catalogs of the reference; it hardcodes none.
+// code list from the §7.4 and §7.5 catalogs of the reference, which live in
+// Docs/reference/azri-toolchain.md; it hardcodes none.
 
 #include <algorithm>
 #include <cstddef>
@@ -330,7 +331,8 @@ TEST_CASE("every run-panic file panics with its code and exit code 4 (reference 
 }
 
 TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformance file") {
-    const std::string reference = read_binary(fs::path(AZRI_SOURCE_DIR) / "Docs" / "reference" / "azri-mvp.md");
+    // The catalogs §7.4 and §7.5 of the reference live in azri-toolchain.md.
+    const std::string reference = read_binary(fs::path(AZRI_SOURCE_DIR) / "Docs" / "reference" / "azri-toolchain.md");
     REQUIRE_FALSE(reference.empty());
     const Codes checker = catalog_section(reference, "### 7.4");
     const Codes runtime = catalog_section(reference, "### 7.5");
