@@ -15,18 +15,25 @@ backends then report two numbers:
 with the tools minus the same message without them.
 
 --via claude-code counts on a Claude subscription, without an API key: it runs
-`claude -p --output-format json --model claude-opus-5-5 --strict-mcp-config`
-three times, the prompt on stdin, with cwd `.scratch/token_budget/cc` (base: a fixed suffix
-only; reference: reference text + suffix; tools: the tool schemas as compact
-JSON text + suffix). The total input of one run is input_tokens +
-cache_creation_input_tokens + cache_read_input_tokens; `reference` and `tools`
-are the differences to the base run, so the system prompt Claude Code adds
-cancels out. The API tool-use preamble is not included.
+`claude -p --output-format json --model claude-opus-5-5 --strict-mcp-config
+--max-turns 1` four times in the order base, reference, tools, base, the prompt
+on stdin, with cwd `.scratch/token_budget/cc` (base: a fixed suffix only;
+reference: reference text + suffix; tools: the tool schemas as compact JSON text
++ suffix). The total input of one run is input_tokens +
+cache_creation_input_tokens + cache_read_input_tokens. The two base runs bracket
+the others: base = the mean of the two base totals, rounded down; `reference`
+and `tools` are the differences to that base, so the system prompt Claude Code
+adds cancels out. If the two base totals differ by more than 300 tokens, the
+whole sequence runs once more; if they differ by more than 300 again, nothing
+is measured: `not measured: unstable base: <b1> vs <b2> tokens`. The API
+tool-use preamble is not included.
 
 It prints `reference`, `tools`, `total` and `budget 20000: PASS|FAIL` (the
-claude-code backend first prints a `via claude-code ...` line) and exits 0 on
+claude-code backend first prints a `via claude-code ...` line and a line
+`base <b1> <b2>` with the two base totals of the sequence used) and exits 0 on
 PASS and 1 on FAIL. When nothing could be measured (no `anthropic` package, no
-credentials, no `claude` CLI, a non-zero exit, a timeout, bad JSON, no usage, no tool list)
+credentials, no `claude` CLI, a non-zero exit, a timeout, bad JSON, no usage, no tool list,
+an unstable base)
 it prints `not measured: <reason>` to stderr, reports no number and exits 2.
 """
 
@@ -48,6 +55,8 @@ LIST_REQUEST_ID = 2
 VIA_CHOICES = ("api", "claude-code")
 PROMPT_SUFFIX = "\n\nReply with the single word ok."
 USAGE_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+BASE_TOLERANCE_TOKENS = 300
+BASE_ATTEMPTS = 2
 
 
 class NotMeasured(Exception):
@@ -164,6 +173,8 @@ def claude_total(claude, prompt):
         "--model",
         MODEL,
         "--strict-mcp-config",
+        "--max-turns",
+        "1",
     ]
     try:
         done = subprocess.run(
@@ -199,27 +210,44 @@ def claude_total(claude, prompt):
     return total
 
 
+def claude_sequence(claude, text, schemas):
+    """One sequence base, reference, tools, base: (reference run, tools run, b1, b2) totals."""
+    b1 = claude_total(claude, PROMPT_SUFFIX)
+    reference_total = claude_total(claude, text + PROMPT_SUFFIX)
+    tools_total = claude_total(claude, schemas + PROMPT_SUFFIX)
+    b2 = claude_total(claude, PROMPT_SUFFIX)
+    return reference_total, tools_total, b1, b2
+
+
 def measure_claude_code(tools):
-    """(reference tokens, tool tokens) from three `claude -p` runs."""
+    """(reference tokens, tool tokens, b1, b2) from `claude -p` runs.
+
+    The base is the mean of the two bracketing base totals, rounded down. When they
+    differ by more than BASE_TOLERANCE_TOKENS the whole sequence runs once more; a
+    second disagreement is NotMeasured.
+    """
     claude = shutil.which("claude")
     if claude is None:
         raise NotMeasured("the claude CLI is not on PATH")
     text = REFERENCE.read_text(encoding="utf-8")
     schemas = json.dumps(api_tools(tools), indent=None, separators=(",", ":"))
-    base = claude_total(claude, PROMPT_SUFFIX)
-    reference = claude_total(claude, text + PROMPT_SUFFIX) - base
-    tool_tokens = claude_total(claude, schemas + PROMPT_SUFFIX) - base
-    return reference, tool_tokens
+    for _ in range(BASE_ATTEMPTS):
+        reference_total, tools_total, b1, b2 = claude_sequence(claude, text, schemas)
+        if abs(b1 - b2) <= BASE_TOLERANCE_TOKENS:
+            base = (b1 + b2) // 2
+            return reference_total - base, tools_total - base, b1, b2
+    raise NotMeasured(f"unstable base: {b1} vs {b2} tokens")
 
 
 def run(binary, via):
     tools = fetch_tools(binary)
     if via == "claude-code":
-        reference, tool_tokens = measure_claude_code(tools)
+        reference, tool_tokens, b1, b2 = measure_claude_code(tools)
         print(
             "via claude-code (tool schemas counted as JSON text; "
             "the API tool-use preamble is not included)"
         )
+        print(f"base {b1} {b2}")
     else:
         client = make_client()
         reference, tool_tokens = measure(client, tools)
