@@ -1,6 +1,7 @@
-add_executable(azri_tests test_main.cpp cli_test.cpp)
+add_executable(azri_tests test_main.cpp cli_test.cpp doc_lint.cpp doc_lint_test.cpp)
 target_link_libraries(azri_tests PRIVATE azri_core)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
+target_compile_definitions(azri_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 # The vendored doctest header is a system include so its own warnings do not break the build.
 target_include_directories(azri_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")
