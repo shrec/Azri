@@ -1,0 +1,8 @@
+[
+  {"name": "accounts-list", "args": ["accounts", "stmt.txt"], "files": {"stmt.txt": "# January\n2026-01-02 checking 2500.00 salary\n2026-01-03 checking -800.00 rent\n2026-01-05 card -45.20 food\n2026-01-09 checking -300.00 transfer\n2026-01-09 savings 300.00 transfer\n2026-01-15 card -120.35 food\n2026-01-20 checking -60 utilities\n\n# February\n2026-02-01 checking 2500.00 salary\n2026-02-03 checking -800.00 rent\n2026-02-07 card -33.10 food\n2026-02-11 card 15.00 food\n"}, "stdout": "card 4\nchecking 6\nsavings 1\n", "exit": 0},
+  {"name": "accounts-empty", "args": ["accounts", "empty.txt"], "files": {"empty.txt": "# nothing yet\n"}, "stdout": "", "exit": 0},
+  {"name": "accounts-usage", "args": ["accounts"], "files": {}, "stdout": "usage: ledger <command> <file> [argument]\n", "exit": 1},
+  {"name": "accounts-extra-argument", "args": ["accounts", "stmt.txt", "x"], "files": {"stmt.txt": "2026-01-02 checking 100.00 salary\n"}, "stdout": "usage: ledger <command> <file> [argument]\n", "exit": 1},
+  {"name": "accounts-bad-line", "args": ["accounts", "stmt.txt"], "files": {"stmt.txt": "2026-01-02 checking 100.00\n"}, "stdout": "error line 1: expected 4 fields\n", "exit": 1},
+  {"name": "accounts-missing-file", "args": ["accounts", "absent.txt"], "files": {}, "stdout": "cannot read absent.txt\n", "exit": 1}
+]

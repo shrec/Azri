@@ -1,0 +1,41 @@
+<<<<<<< FIND
+def command_arity(command):
+    """The argument count of a command, the command included; 0 if unknown."""
+    name = command
+    if name == "check" or name == "balance" or name == "categories" or name == "summary":
+=======
+def sum_month(transactions, month):
+    """The sum of the amounts of one month YYYY-MM."""
+    total = 0
+    for transaction in transactions:
+        if transaction.date[0:7] == month:
+            total = total + transaction.cents
+    return total
+
+
+def run_months(transactions):
+    """Command months: the sum of every month, in chronological order."""
+    names = []
+    for transaction in transactions:
+        insert_sorted(names, transaction.date[0:7])
+    for name in names:
+        total = sum_month(transactions, name)
+        print(name + " " + format_cents(total))
+    return 0
+
+
+def command_arity(command):
+    """The argument count of a command, the command included; 0 if unknown."""
+    name = command
+    if name == "check" or name == "balance" or name == "categories" or name == "summary" or name == "months":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "summary":
+        return run_summary(transactions)
+=======
+    if command == "summary":
+        return run_summary(transactions)
+    if command == "months":
+        return run_months(transactions)
+>>>>>>> REPLACE

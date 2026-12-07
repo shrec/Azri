@@ -1,0 +1,7 @@
+[
+  {"name": "balance-small-negative", "args": ["balance", "stmt.txt"], "files": {"stmt.txt": "2026-04-01 wallet 5.00 gift\n2026-04-02 wallet -5.40 food\n"}, "stdout": "wallet       -0.40\ntotal        -0.40\n", "exit": 0},
+  {"name": "register-small-negative", "args": ["register", "stmt.txt", "wallet"], "files": {"stmt.txt": "2026-04-01 wallet 5.00 gift\n2026-04-02 wallet -5.40 food\n"}, "stdout": "2026-04-01 gift 5.00 5.00\n2026-04-02 food -5.40 -0.40\n", "exit": 0},
+  {"name": "top-small-fee", "args": ["top", "stmt.txt", "1"], "files": {"stmt.txt": "2026-04-03 wallet -0.05 fee\n"}, "stdout": "2026-04-03 wallet fee -0.05\n", "exit": 0},
+  {"name": "month-small-net", "args": ["month", "stmt.txt", "2026-04"], "files": {"stmt.txt": "2026-04-01 wallet 3.00 gift\n2026-04-02 wallet -3.99 food\n"}, "stdout": "income       3.00\nexpenses     -3.99\nnet          -0.99\n", "exit": 0},
+  {"name": "summary-larger-negative", "args": ["summary", "stmt.txt"], "files": {"stmt.txt": "2026-04-01 wallet 1.00 gift\n2026-04-02 wallet -1.99 food\n"}, "stdout": "transactions 2\nfirst 2026-04-01\nlast 2026-04-02\nincome 1.00\nexpenses -1.99\n", "exit": 0}
+]

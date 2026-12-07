@@ -1,0 +1,3 @@
+[
+  {"name": "balance-until", "args": ["balance", "stmt.txt", "--until", "2026-01-31"], "files": {"stmt.txt": "# January\n2026-01-02 checking 2500.00 salary\n2026-01-03 checking -800.00 rent\n2026-01-05 card -45.20 food\n2026-01-09 checking -300.00 transfer\n2026-01-09 savings 300.00 transfer\n2026-01-15 card -120.35 food\n2026-01-20 checking -60 utilities\n\n# February\n2026-02-01 checking 2500.00 salary\n2026-02-03 checking -800.00 rent\n2026-02-07 card -33.10 food\n2026-02-11 card 15.00 food\n"}, "stdout": "card         -165.55\nchecking     1340.00\nsavings      300.00\ntotal        1474.45\n", "exit": 0}
+]

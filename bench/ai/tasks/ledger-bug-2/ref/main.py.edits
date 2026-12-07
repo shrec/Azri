@@ -1,0 +1,16 @@
+<<<<<<< FIND
+    whole = abs(cents) // 100
+    if cents < 0:
+        whole = -whole
+    fraction = abs(cents) % 100
+    text = str(whole) + "."
+=======
+    sign = ""
+    magnitude = cents
+    if cents < 0:
+        sign = "-"
+        magnitude = 0 - cents
+    whole = magnitude // 100
+    fraction = magnitude % 100
+    text = sign + str(whole) + "."
+>>>>>>> REPLACE

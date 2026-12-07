@@ -1,0 +1,41 @@
+<<<<<<< FIND
+def command_arity(command):
+=======
+def filter_until(transactions, until):
+    """The transactions dated on or before until."""
+    kept = []
+    for transaction in transactions:
+        if transaction.date <= until:
+            kept.append(transaction)
+    return kept
+
+
+def command_arity(command):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "balance":
+        return run_balance(transactions)
+=======
+    if command == "balance":
+        if len(words) == 4:
+            if not is_valid_date(words[3]):
+                print("error: bad date " + words[3])
+                return 1
+            kept = filter_until(transactions, words[3])
+            return run_balance(kept)
+        return run_balance(transactions)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != arity:
+        print("usage: ledger <command> <file> [argument]")
+        return 1
+    return run_file(words)
+=======
+    until_form = len(words) == 4 and words[0] == "balance" and words[2] == "--until"
+    if len(words) != arity and not until_form:
+        print("usage: ledger <command> <file> [argument]")
+        return 1
+    return run_file(words)
+>>>>>>> REPLACE

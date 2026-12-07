@@ -1,0 +1,50 @@
+<<<<<<< FIND
+fn command_arity(command: Ref<String>) -> Int64
+=======
+fn filter_until(transactions: Ref<Vector<Transaction>>, until: Ref<String>) -> Vector<Transaction>
+effects: none
+{
+    let mut kept: Vector<Transaction> = Vector<Transaction>.empty()
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.date <= until.value {
+            kept.push(Transaction { date: transaction.date.clone(), account: transaction.account.clone(), cents: transaction.cents, category: transaction.category.clone() })
+        }
+    }
+    return kept
+}
+
+fn command_arity(command: Ref<String>) -> Int64
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "balance" {
+        return run_balance(transactions: transactions)
+    }
+=======
+    if command == "balance" {
+        if words.length() == 4 {
+            if !is_valid_date(text: ref words[3]) {
+                print("error: bad date ".concat(words[3].clone()))
+                return ExitCode.Failure
+            }
+            let kept: Vector<Transaction> = filter_until(transactions: transactions, until: ref words[3])
+            return run_balance(transactions: ref kept)
+        }
+        return run_balance(transactions: transactions)
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != arity {
+        print("usage: ledger <command> <file> [argument]")
+        return ExitCode.Failure
+    }
+    return run_file(words: ref words)
+=======
+    let until_form: Bool = (words.length() == 4) && (words[0] == "balance") && (words[2] == "--until")
+    if (words.length() != arity) && (!until_form) {
+        print("usage: ledger <command> <file> [argument]")
+        return ExitCode.Failure
+    }
+    return run_file(words: ref words)
+>>>>>>> REPLACE

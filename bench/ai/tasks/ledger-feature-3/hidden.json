@@ -1,0 +1,8 @@
+[
+  {"name": "months-list", "args": ["months", "stmt.txt"], "files": {"stmt.txt": "# January\n2026-01-02 checking 2500.00 salary\n2026-01-03 checking -800.00 rent\n2026-01-05 card -45.20 food\n2026-01-09 checking -300.00 transfer\n2026-01-09 savings 300.00 transfer\n2026-01-15 card -120.35 food\n2026-01-20 checking -60 utilities\n\n# February\n2026-02-01 checking 2500.00 salary\n2026-02-03 checking -800.00 rent\n2026-02-07 card -33.10 food\n2026-02-11 card 15.00 food\n"}, "stdout": "2026-01 1474.45\n2026-02 1681.90\n", "exit": 0},
+  {"name": "months-unsorted", "args": ["months", "stmt.txt"], "files": {"stmt.txt": "2026-03-10 cash -20.00 food\n2025-12-24 cash 100.00 gift\n2026-03-01 cash 50.00 gift\n"}, "stdout": "2025-12 100.00\n2026-03 30.00\n", "exit": 0},
+  {"name": "months-transfers", "args": ["months", "stmt.txt"], "files": {"stmt.txt": "2026-08-01 checking -100.00 transfer\n2026-08-01 savings 100.00 transfer\n2026-08-02 checking -10.00 food\n"}, "stdout": "2026-08 -10.00\n", "exit": 0},
+  {"name": "months-empty", "args": ["months", "empty.txt"], "files": {"empty.txt": ""}, "stdout": "", "exit": 0},
+  {"name": "months-usage", "args": ["months"], "files": {}, "stdout": "usage: ledger <command> <file> [argument]\n", "exit": 1},
+  {"name": "months-bad-line", "args": ["months", "stmt.txt"], "files": {"stmt.txt": "2026-08-01 checking -100.00 transfer\n2026-08-32 checking 1.00 food\n"}, "stdout": "error line 2: bad date\n", "exit": 1}
+]

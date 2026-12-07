@@ -1,0 +1,690 @@
+module Main
+
+struct Transaction { date: String, account: String, cents: Int64, category: String }
+
+struct Budget { category: String, limit: Int64 }
+
+struct Problem { line: Int64, reason: String }
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn pad_right(text: String, width: Int64) -> String
+effects: none
+{
+    let mut padded: String = text.clone()
+    while padded.length() < width {
+        padded = padded.concat(" ")
+    }
+    return padded
+}
+
+fn format_cents(cents: Int64) -> String
+effects: none
+{
+    let whole: Int64 = cents / 100
+    let mut fraction: Int64 = cents % 100
+    if fraction < 0 {
+        fraction = 0 - fraction
+    }
+    let mut text: String = whole.to_string().concat(".")
+    if fraction < 10 {
+        text = text.concat("0")
+    }
+    return text.concat(fraction.to_string())
+}
+
+fn parse_cents(text: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let length: Int64 = text.length()
+    let mut index: Int64 = 0
+    let mut negative: Bool = false
+    if (length > 0) && (text.byte_at(0) == 45) {
+        negative = true
+        index = 1
+    }
+    let whole_start: Int64 = index
+    let mut whole: Int64 = 0
+    while (index < length) && is_digit(byte: text.byte_at(index)) {
+        if (index - whole_start) < 9 {
+            whole = whole * 10 + text.byte_at(index) - 48
+        }
+        index = index + 1
+    }
+    let whole_digits: Int64 = index - whole_start
+    if (whole_digits == 0) || (whole_digits > 9) {
+        return None
+    }
+    let mut fraction: Int64 = 0
+    if index < length {
+        if text.byte_at(index) != 46 {
+            return None
+        }
+        index = index + 1
+        let fraction_start: Int64 = index
+        while (index < length) && is_digit(byte: text.byte_at(index)) {
+            if (index - fraction_start) < 2 {
+                fraction = fraction * 10 + text.byte_at(index) - 48
+            }
+            index = index + 1
+        }
+        let fraction_digits: Int64 = index - fraction_start
+        if (fraction_digits == 0) || (fraction_digits > 2) {
+            return None
+        }
+    }
+    if index != length {
+        return None
+    }
+    let cents: Int64 = whole * 100 + fraction
+    if negative {
+        return Some(0 - cents)
+    }
+    return Some(cents)
+}
+
+fn all_digits(text: Ref<String>, start: Int64, end: Int64) -> Bool
+effects: none
+{
+    let mut valid: Bool = true
+    let mut index: Int64 = start
+    while index < end {
+        if !is_digit(byte: text.byte_at(index)) {
+            valid = false
+        }
+        index = index + 1
+    }
+    return valid
+}
+
+fn digits_value(text: Ref<String>, start: Int64, end: Int64) -> Int64
+effects: none
+{
+    let mut value: Int64 = 0
+    let mut index: Int64 = start
+    while index < end {
+        value = value * 10 + text.byte_at(index) - 48
+        index = index + 1
+    }
+    return value
+}
+
+fn is_valid_date(text: Ref<String>) -> Bool
+effects: none
+{
+    if text.length() != 10 {
+        return false
+    }
+    if (text.byte_at(4) != 45) || (text.byte_at(7) != 45) {
+        return false
+    }
+    if (!all_digits(text: text, start: 0, end: 4)) || (!all_digits(text: text, start: 5, end: 7)) || (!all_digits(text: text, start: 8, end: 10)) {
+        return false
+    }
+    let month: Int64 = digits_value(text: text, start: 5, end: 7)
+    let day: Int64 = digits_value(text: text, start: 8, end: 10)
+    return (month >= 1) && (month <= 12) && (day >= 1) && (day <= 31)
+}
+
+fn is_valid_month(text: Ref<String>) -> Bool
+effects: none
+{
+    if text.length() != 7 {
+        return false
+    }
+    if text.byte_at(4) != 45 {
+        return false
+    }
+    if (!all_digits(text: text, start: 0, end: 4)) || (!all_digits(text: text, start: 5, end: 7)) {
+        return false
+    }
+    let month: Int64 = digits_value(text: text, start: 5, end: 7)
+    return (month >= 1) && (month <= 12)
+}
+
+fn parse_count(text: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length == 0) || (length > 6) {
+        return None
+    }
+    if !all_digits(text: text, start: 0, end: length) {
+        return None
+    }
+    let count: Int64 = digits_value(text: text, start: 0, end: length)
+    if count == 0 {
+        return None
+    }
+    return Some(count)
+}
+
+fn matches_at(text: Ref<String>, part: Ref<String>, start: Int64) -> Bool
+effects: none
+{
+    let mut same: Bool = true
+    let mut index: Int64 = 0
+    while (index < part.length()) && same {
+        if text.byte_at(start + index) != part.byte_at(index) {
+            same = false
+        }
+        index = index + 1
+    }
+    return same
+}
+
+fn contains(text: Ref<String>, part: Ref<String>) -> Bool
+effects: none
+{
+    let mut found: Bool = false
+    let mut start: Int64 = 0
+    while ((start + part.length()) <= text.length()) && (!found) {
+        if matches_at(text: text, part: part, start: start) {
+            found = true
+        }
+        start = start + 1
+    }
+    return found
+}
+
+fn split_fields(line: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut fields: Vector<String> = Vector<String>.empty()
+    let length: Int64 = line.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if line.byte_at(index) == 32 {
+            if index > start {
+                fields.push(line.slice(start, index))
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if length > start {
+        fields.push(line.slice(start, length))
+    }
+    return fields
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    return lines
+}
+
+fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transaction>>) -> Result<Unit, Problem>
+effects: none
+{
+    if (line.length() > 0) && (line.byte_at(0) == 35) {
+        return Ok(())
+    }
+    let fields: Vector<String> = split_fields(line: line)
+    if fields.length() == 0 {
+        return Ok(())
+    }
+    if fields.length() != 4 {
+        return Error(Problem { line: number, reason: "expected 4 fields" })
+    }
+    if !is_valid_date(text: ref fields[0]) {
+        return Error(Problem { line: number, reason: "bad date" })
+    }
+    let amount: Option<Int64> = parse_cents(text: ref fields[2])
+    match amount {
+        Some(cents) => {
+            transactions.push(Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
+            return Ok(())
+        }
+        None => return Error(Problem { line: number, reason: "bad amount" })
+    }
+}
+
+fn parse_statement(text: Ref<String>) -> Result<Vector<Transaction>, Problem>
+effects: none
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut transactions: Vector<Transaction> = Vector<Transaction>.empty()
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        try parse_line(line: ref lines[index], number: index + 1, transactions: mut transactions)
+        index = index + 1
+    }
+    return Ok(move transactions)
+}
+
+fn parse_budget_line(line: Ref<String>, number: Int64, budgets: Mut<Vector<Budget>>) -> Result<Unit, Problem>
+effects: none
+{
+    if (line.length() > 0) && (line.byte_at(0) == 35) {
+        return Ok(())
+    }
+    let fields: Vector<String> = split_fields(line: line)
+    if fields.length() == 0 {
+        return Ok(())
+    }
+    if fields.length() != 2 {
+        return Error(Problem { line: number, reason: "expected 2 fields" })
+    }
+    let amount: Option<Int64> = parse_cents(text: ref fields[1])
+    match amount {
+        Some(cents) => {
+            budgets.push(Budget { category: fields[0].clone(), limit: cents })
+            return Ok(())
+        }
+        None => return Error(Problem { line: number, reason: "bad amount" })
+    }
+}
+
+fn parse_budget(text: Ref<String>) -> Result<Vector<Budget>, Problem>
+effects: none
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut budgets: Vector<Budget> = Vector<Budget>.empty()
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        try parse_budget_line(line: ref lines[index], number: index + 1, budgets: mut budgets)
+        index = index + 1
+    }
+    return Ok(move budgets)
+}
+
+fn describe_problem(problem: Ref<Problem>) -> String
+effects: none
+{
+    return "error line ".concat(problem.line.to_string()).concat(": ").concat(problem.reason.clone())
+}
+
+fn describe_transaction(transaction: Ref<Transaction>) -> String
+effects: none
+{
+    return transaction.date.concat(" ").concat(transaction.account.clone()).concat(" ").concat(transaction.category.clone()).concat(" ").concat(format_cents(cents: transaction.cents))
+}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+effects: none
+{
+    let mut index: Int64 = 0
+    while (index < names.length()) && (names[index] < name) {
+        index = index + 1
+    }
+    if (index < names.length()) && (names[index] == name) {
+        return
+    }
+    names.push(name.clone())
+    let mut position: Int64 = names.length() - 1
+    while position > index {
+        names[position] = names[position - 1].clone()
+        position = position - 1
+    }
+    names[index] = name.clone()
+}
+
+fn collect_accounts(transactions: Ref<Vector<Transaction>>) -> Vector<String>
+effects: none
+{
+    let mut names: Vector<String> = Vector<String>.empty()
+    for transaction: Ref<Transaction> in transactions {
+        insert_sorted(names: mut names, name: transaction.account.clone())
+    }
+    return names
+}
+
+fn collect_categories(transactions: Ref<Vector<Transaction>>) -> Vector<String>
+effects: none
+{
+    let mut names: Vector<String> = Vector<String>.empty()
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.category != "transfer" {
+            insert_sorted(names: mut names, name: transaction.category.clone())
+        }
+    }
+    return names
+}
+
+fn sum_account(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.account == account.value {
+            total = total + transaction.cents
+        }
+    }
+    return total
+}
+
+fn sum_category(transactions: Ref<Vector<Transaction>>, category: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.category == category.value {
+            total = total + transaction.cents
+        }
+    }
+    return total
+}
+
+fn run_check(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    print("ok ".concat(transactions.length().to_string()).concat(" transactions"))
+    return ExitCode.Success
+}
+
+fn run_balance(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    let names: Vector<String> = collect_accounts(transactions: transactions)
+    let mut total: Int64 = 0
+    for name: Ref<String> in names {
+        let amount: Int64 = sum_account(transactions: transactions, account: name)
+        total = total + amount
+        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+    }
+    print(pad_right(text: "total", width: 12).concat(" ").concat(format_cents(cents: total)))
+    return ExitCode.Success
+}
+
+fn run_categories(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    let names: Vector<String> = collect_categories(transactions: transactions)
+    if names.length() == 0 {
+        print("no categories")
+        return ExitCode.Success
+    }
+    for name: Ref<String> in names {
+        let amount: Int64 = sum_category(transactions: transactions, category: name)
+        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+    }
+    return ExitCode.Success
+}
+
+fn run_month(transactions: Ref<Vector<Transaction>>, month: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    if !is_valid_month(text: month) {
+        print("error: bad month ".concat(month.clone()))
+        return ExitCode.Failure
+    }
+    let mut income: Int64 = 0
+    let mut expenses: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        let prefix: String = transaction.date.slice(0, 7)
+        if (prefix == month.value) && (transaction.category != "transfer") {
+            if transaction.cents > 0 {
+                income = income + transaction.cents
+            } else {
+                expenses = expenses + transaction.cents
+            }
+        }
+    }
+    print(pad_right(text: "income", width: 12).concat(" ").concat(format_cents(cents: income)))
+    print(pad_right(text: "expenses", width: 12).concat(" ").concat(format_cents(cents: expenses)))
+    print(pad_right(text: "net", width: 12).concat(" ").concat(format_cents(cents: income + expenses)))
+    return ExitCode.Success
+}
+
+fn run_register(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let mut running: Int64 = 0
+    let mut found: Bool = false
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.account == account.value {
+            running = running + transaction.cents
+            found = true
+            print(transaction.date.concat(" ").concat(transaction.category.clone()).concat(" ").concat(format_cents(cents: transaction.cents)).concat(" ").concat(format_cents(cents: running)))
+        }
+    }
+    if !found {
+        print("unknown account ".concat(account.clone()))
+        return ExitCode.Failure
+    }
+    return ExitCode.Success
+}
+
+fn find_largest_expense(transactions: Ref<Vector<Transaction>>, taken: Ref<Vector<Bool>>) -> Int64
+effects: none
+{
+    let mut best: Int64 = -1
+    let mut index: Int64 = 0
+    while index < transactions.length() {
+        let cents: Int64 = transactions[index].cents
+        let usable: Bool = (!taken[index]) && (cents < 0) && (transactions[index].category != "transfer")
+        if usable {
+            if (best < 0) || (cents < transactions[best].cents) {
+                best = index
+            }
+        }
+        index = index + 1
+    }
+    return best
+}
+
+fn run_top(transactions: Ref<Vector<Transaction>>, count_text: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let parsed: Option<Int64> = parse_count(text: count_text)
+    let mut count: Int64 = 0
+    match parsed {
+        Some(value) => count = value
+        None => {
+            print("error: bad count ".concat(count_text.clone()))
+            return ExitCode.Failure
+        }
+    }
+    let mut taken: Vector<Bool> = Vector<Bool>.empty()
+    let mut index: Int64 = 0
+    while index < transactions.length() {
+        taken.push(false)
+        index = index + 1
+    }
+    let mut printed: Int64 = 0
+    let mut finished: Bool = false
+    while (printed < count) && (!finished) {
+        let best: Int64 = find_largest_expense(transactions: transactions, taken: ref taken)
+        if best < 0 {
+            finished = true
+        } else {
+            taken[best] = true
+            print(describe_transaction(transaction: ref transactions[best]))
+            printed = printed + 1
+        }
+    }
+    if printed == 0 {
+        print("no expenses")
+    }
+    return ExitCode.Success
+}
+
+fn run_search(transactions: Ref<Vector<Transaction>>, part: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let mut found: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if contains(text: ref transaction.account, part: part) || contains(text: ref transaction.category, part: part) {
+            print(describe_transaction(transaction: transaction))
+            found = found + 1
+        }
+    }
+    if found == 0 {
+        print("no matches")
+    }
+    return ExitCode.Success
+}
+
+fn run_summary(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    if transactions.length() == 0 {
+        print("no transactions")
+        return ExitCode.Success
+    }
+    let mut first: String = transactions[0].date.clone()
+    let mut last: String = transactions[0].date.clone()
+    let mut income: Int64 = 0
+    let mut expenses: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.date < first {
+            first = transaction.date.clone()
+        }
+        if transaction.date > last {
+            last = transaction.date.clone()
+        }
+        if transaction.category != "transfer" {
+            if transaction.cents > 0 {
+                income = income + transaction.cents
+            } else {
+                expenses = expenses + transaction.cents
+            }
+        }
+    }
+    print("transactions ".concat(transactions.length().to_string()))
+    print("first ".concat(first.clone()))
+    print("last ".concat(last.clone()))
+    print("income ".concat(format_cents(cents: income)))
+    print("expenses ".concat(format_cents(cents: expenses)))
+    return ExitCode.Success
+}
+
+fn print_budgets(transactions: Ref<Vector<Transaction>>, budgets: Ref<Vector<Budget>>) -> ExitCode
+effects: io.stdout
+{
+    for budget: Ref<Budget> in budgets {
+        let spent: Int64 = 0 - sum_category(transactions: transactions, category: ref budget.category)
+        let mut line: String = budget.category.concat(" spent ").concat(format_cents(cents: spent)).concat(" of ").concat(format_cents(cents: budget.limit))
+        if spent > budget.limit {
+            line = line.concat(" over")
+        }
+        print(line.clone())
+    }
+    return ExitCode.Success
+}
+
+fn run_budget(transactions: Ref<Vector<Transaction>>, path: Ref<String>) -> ExitCode
+effects: io.stdout, io.fs
+{
+    let loaded: Result<String, IoError> = read_text_file(path.clone())
+    match ref loaded {
+        Ok(text) => {
+            let parsed: Result<Vector<Budget>, Problem> = parse_budget(text: text)
+            match ref parsed {
+                Ok(budgets) => return print_budgets(transactions: transactions, budgets: budgets)
+                Error(problem) => {
+                    print(describe_problem(problem: problem))
+                    return ExitCode.Failure
+                }
+            }
+        }
+        Error(_) => {
+            print("cannot read ".concat(path.clone()))
+            return ExitCode.Failure
+        }
+    }
+}
+
+fn command_arity(command: Ref<String>) -> Int64
+effects: none
+{
+    let name: String = command.clone()
+    if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") {
+        return 2
+    }
+    if (name == "month") || (name == "register") || (name == "top") || (name == "search") || (name == "budget") {
+        return 3
+    }
+    return 0
+}
+
+fn dispatch(words: Ref<Vector<String>>, transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout, io.fs
+{
+    let command: String = words[0].clone()
+    if command == "check" {
+        return run_check(transactions: transactions)
+    }
+    if command == "balance" {
+        return run_balance(transactions: transactions)
+    }
+    if command == "categories" {
+        return run_categories(transactions: transactions)
+    }
+    if command == "summary" {
+        return run_summary(transactions: transactions)
+    }
+    if command == "month" {
+        return run_month(transactions: transactions, month: ref words[2])
+    }
+    if command == "register" {
+        return run_register(transactions: transactions, account: ref words[2])
+    }
+    if command == "top" {
+        return run_top(transactions: transactions, count_text: ref words[2])
+    }
+    if command == "search" {
+        return run_search(transactions: transactions, part: ref words[2])
+    }
+    return run_budget(transactions: transactions, path: ref words[2])
+}
+
+fn run_file(words: Ref<Vector<String>>) -> ExitCode
+effects: io.stdout, io.fs
+{
+    let path: String = words[1].clone()
+    let loaded: Result<String, IoError> = read_text_file(path.clone())
+    match ref loaded {
+        Ok(text) => {
+            let parsed: Result<Vector<Transaction>, Problem> = parse_statement(text: text)
+            match ref parsed {
+                Ok(transactions) => return dispatch(words: words, transactions: transactions)
+                Error(problem) => {
+                    print(describe_problem(problem: problem))
+                    return ExitCode.Failure
+                }
+            }
+        }
+        Error(_) => {
+            print("cannot read ".concat(path.clone()))
+            return ExitCode.Failure
+        }
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() == 0 {
+        print("usage: ledger <command> <file> [argument]")
+        return ExitCode.Failure
+    }
+    let arity: Int64 = command_arity(command: ref words[0])
+    if arity == 0 {
+        print("unknown command ".concat(words[0].clone()))
+        return ExitCode.Failure
+    }
+    if words.length() != arity {
+        print("usage: ledger <command> <file> [argument]")
+        return ExitCode.Failure
+    }
+    return run_file(words: ref words)
+}

@@ -1,0 +1,49 @@
+<<<<<<< FIND
+fn command_arity(command: Ref<String>) -> Int64
+effects: none
+{
+    let name: String = command.clone()
+    if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") {
+=======
+fn count_account(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
+effects: none
+{
+    let mut count: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.account == account.value {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+fn run_accounts(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    let names: Vector<String> = collect_accounts(transactions: transactions)
+    for name: Ref<String> in names {
+        let count: Int64 = count_account(transactions: transactions, account: name)
+        print(name.clone().concat(" ").concat(count.to_string()))
+    }
+    return ExitCode.Success
+}
+
+fn command_arity(command: Ref<String>) -> Int64
+effects: none
+{
+    let name: String = command.clone()
+    if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") || (name == "accounts") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "summary" {
+        return run_summary(transactions: transactions)
+    }
+=======
+    if command == "summary" {
+        return run_summary(transactions: transactions)
+    }
+    if command == "accounts" {
+        return run_accounts(transactions: transactions)
+    }
+>>>>>>> REPLACE

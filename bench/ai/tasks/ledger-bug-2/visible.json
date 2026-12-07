@@ -1,0 +1,3 @@
+[
+  {"name": "balance-small-negative", "args": ["balance", "stmt.txt"], "files": {"stmt.txt": "2026-04-01 wallet 5.00 gift\n2026-04-02 wallet -5.40 food\n"}, "stdout": "wallet       -0.40\ntotal        -0.40\n", "exit": 0}
+]

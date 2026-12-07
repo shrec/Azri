@@ -1,0 +1,18 @@
+<<<<<<< FIND
+            lines.push_back(text.substr(start, index - start));
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    return lines;
+=======
+            lines.push_back(text.substr(start, index - start));
+            start = index + 1;
+        }
+        index = index + 1;
+    }
+    if (start < length) {
+        lines.push_back(text.substr(start, length - start));
+    }
+    return lines;
+>>>>>>> REPLACE

@@ -1,0 +1,18 @@
+<<<<<<< FIND
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    return lines
+=======
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if start < length {
+        lines.push(text.slice(start, length))
+    }
+    return lines
+>>>>>>> REPLACE

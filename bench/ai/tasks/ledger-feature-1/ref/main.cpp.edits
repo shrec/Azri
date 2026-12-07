@@ -1,0 +1,45 @@
+<<<<<<< FIND
+// The argument count of a command, the command included; 0 if unknown.
+std::size_t command_arity(const std::string& command) {
+    const std::string name = command;
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary") {
+=======
+// The number of transactions of one account.
+std::int64_t count_account(const std::vector<Transaction>& transactions, const std::string& account) {
+    std::int64_t count = 0;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.account == account) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+// Command accounts: every account with its number of transactions.
+int run_accounts(const std::vector<Transaction>& transactions) {
+    const std::vector<std::string> names = collect_accounts(transactions);
+    for (const std::string& name : names) {
+        const std::int64_t count = count_account(transactions, name);
+        std::cout << name << " " << count << "\n";
+    }
+    return 0;
+}
+
+// The argument count of a command, the command included; 0 if unknown.
+std::size_t command_arity(const std::string& command) {
+    const std::string name = command;
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary" || name == "accounts") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+=======
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+    if (command == "accounts") {
+        return run_accounts(transactions);
+    }
+>>>>>>> REPLACE

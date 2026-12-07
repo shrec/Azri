@@ -1,0 +1,12 @@
+<<<<<<< FIND
+        if (fraction_digits == 0) || (fraction_digits > 2) {
+            return None
+        }
+=======
+        if (fraction_digits == 0) || (fraction_digits > 2) {
+            return None
+        }
+        if fraction_digits == 1 {
+            fraction = fraction * 10
+        }
+>>>>>>> REPLACE

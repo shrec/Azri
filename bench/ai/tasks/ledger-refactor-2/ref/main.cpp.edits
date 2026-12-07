@@ -1,0 +1,27 @@
+<<<<<<< FIND
+        if (transaction.category != "transfer") {
+            insert_sorted(names, transaction.category);
+=======
+        if (transaction.category != "internal") {
+            insert_sorted(names, transaction.category);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (prefix == month && transaction.category != "transfer") {
+=======
+        if (prefix == month && transaction.category != "internal") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            !taken[index] && cents < 0 && transactions[index].category != "transfer";
+=======
+            !taken[index] && cents < 0 && transactions[index].category != "internal";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category != "transfer") {
+            if (transaction.cents > 0) {
+=======
+        if (transaction.category != "internal") {
+            if (transaction.cents > 0) {
+>>>>>>> REPLACE

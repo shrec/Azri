@@ -1,0 +1,13 @@
+<<<<<<< FIND
+            lines.append(text[start:index])
+            start = index + 1
+        index = index + 1
+    return lines
+=======
+            lines.append(text[start:index])
+            start = index + 1
+        index = index + 1
+    if start < length:
+        lines.append(text[start:length])
+    return lines
+>>>>>>> REPLACE

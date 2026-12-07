@@ -1,0 +1,8 @@
+[
+  {"name": "balance-one-decimal", "args": ["balance", "stmt.txt"], "files": {"stmt.txt": "2026-03-01 cash 12.5 gift\n2026-03-02 cash -2.25 food\n"}, "stdout": "cash         10.25\ntotal        10.25\n", "exit": 0},
+  {"name": "register-one-decimal", "args": ["register", "stmt.txt", "cash"], "files": {"stmt.txt": "2026-03-01 cash 7.5 gift\n2026-03-04 cash -3.1 food\n"}, "stdout": "2026-03-01 gift 7.50 7.50\n2026-03-04 food -3.10 4.40\n", "exit": 0},
+  {"name": "top-one-decimal", "args": ["top", "stmt.txt", "1"], "files": {"stmt.txt": "2026-03-05 card -9.9 food\n2026-03-06 card -9.85 food\n"}, "stdout": "2026-03-05 card food -9.90\n", "exit": 0},
+  {"name": "budget-one-decimal", "args": ["budget", "stmt.txt", "budget.txt"], "files": {"stmt.txt": "2026-03-07 cash -40.5 fun\n", "budget.txt": "fun 40.25\n"}, "stdout": "fun spent 40.50 of 40.25 over\n", "exit": 0},
+  {"name": "budget-limit-one-decimal", "args": ["budget", "stmt.txt", "budget.txt"], "files": {"stmt.txt": "2026-03-08 cash -20.30 fun\n", "budget.txt": "fun 20.2\n"}, "stdout": "fun spent 20.30 of 20.20 over\n", "exit": 0},
+  {"name": "two-decimals-unchanged", "args": ["month", "stmt.txt", "2026-03"], "files": {"stmt.txt": "2026-03-01 cash 10 gift\n2026-03-02 cash -2.05 food\n"}, "stdout": "income       10.00\nexpenses     -2.05\nnet          7.95\n", "exit": 0}
+]

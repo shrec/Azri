@@ -1,0 +1,48 @@
+<<<<<<< FIND
+// The argument count of a command, the command included; 0 if unknown.
+std::size_t command_arity(const std::string& command) {
+    const std::string name = command;
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary") {
+=======
+// The sum of the amounts of one month YYYY-MM.
+std::int64_t sum_month(const std::vector<Transaction>& transactions, const std::string& month) {
+    std::int64_t total = 0;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.date.substr(0, 7) == month) {
+            total = total + transaction.cents;
+        }
+    }
+    return total;
+}
+
+// Command months: the sum of every month, in chronological order.
+int run_months(const std::vector<Transaction>& transactions) {
+    std::vector<std::string> names;
+    for (const Transaction& transaction : transactions) {
+        insert_sorted(names, transaction.date.substr(0, 7));
+    }
+    for (const std::string& name : names) {
+        const std::int64_t total = sum_month(transactions, name);
+        std::cout << name << " " << format_cents(total) << "\n";
+    }
+    return 0;
+}
+
+// The argument count of a command, the command included; 0 if unknown.
+std::size_t command_arity(const std::string& command) {
+    const std::string name = command;
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary" || name == "months") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+=======
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+    if (command == "months") {
+        return run_months(transactions);
+    }
+>>>>>>> REPLACE

@@ -1,0 +1,52 @@
+<<<<<<< FIND
+fn command_arity(command: Ref<String>) -> Int64
+effects: none
+{
+    let name: String = command.clone()
+    if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") {
+=======
+fn sum_month(transactions: Ref<Vector<Transaction>>, month: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.date.slice(0, 7) == month.value {
+            total = total + transaction.cents
+        }
+    }
+    return total
+}
+
+fn run_months(transactions: Ref<Vector<Transaction>>) -> ExitCode
+effects: io.stdout
+{
+    let mut names: Vector<String> = Vector<String>.empty()
+    for transaction: Ref<Transaction> in transactions {
+        insert_sorted(names: mut names, name: transaction.date.slice(0, 7))
+    }
+    for name: Ref<String> in names {
+        let total: Int64 = sum_month(transactions: transactions, month: name)
+        print(name.clone().concat(" ").concat(format_cents(cents: total)))
+    }
+    return ExitCode.Success
+}
+
+fn command_arity(command: Ref<String>) -> Int64
+effects: none
+{
+    let name: String = command.clone()
+    if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") || (name == "months") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "summary" {
+        return run_summary(transactions: transactions)
+    }
+=======
+    if command == "summary" {
+        return run_summary(transactions: transactions)
+    }
+    if command == "months" {
+        return run_months(transactions: transactions)
+    }
+>>>>>>> REPLACE

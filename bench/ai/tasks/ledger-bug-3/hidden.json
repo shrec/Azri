@@ -1,0 +1,7 @@
+[
+  {"name": "balance-no-final-newline", "args": ["balance", "stmt.txt"], "files": {"stmt.txt": "2026-05-01 cash 20.00 gift\n2026-05-02 cash -5.00 food"}, "stdout": "cash         15.00\ntotal        15.00\n", "exit": 0},
+  {"name": "check-bad-last-line", "args": ["check", "stmt.txt"], "files": {"stmt.txt": "2026-05-01 cash 20.00 gift\n2026-05-02 cash oops food"}, "stdout": "error line 2: bad amount\n", "exit": 1},
+  {"name": "budget-no-final-newline", "args": ["budget", "stmt.txt", "budget.txt"], "files": {"stmt.txt": "2026-05-01 cash -12.00 food\n2026-05-02 cash -3.00 rent\n", "budget.txt": "food 10.00\nrent 5.00"}, "stdout": "food spent 12.00 of 10.00 over\nrent spent 3.00 of 5.00\n", "exit": 0},
+  {"name": "single-line", "args": ["check", "stmt.txt"], "files": {"stmt.txt": "2026-05-03 cash 1.00 gift"}, "stdout": "ok 1 transactions\n", "exit": 0},
+  {"name": "final-newline-unchanged", "args": ["check", "stmt.txt"], "files": {"stmt.txt": "2026-05-01 cash 20.00 gift\n\n"}, "stdout": "ok 1 transactions\n", "exit": 0}
+]

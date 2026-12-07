@@ -1,0 +1,27 @@
+<<<<<<< FIND
+        if transaction.category != "transfer":
+            insert_sorted(names, transaction.category)
+=======
+        if transaction.category != "internal":
+            insert_sorted(names, transaction.category)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if prefix == month and transaction.category != "transfer":
+=======
+        if prefix == month and transaction.category != "internal":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        usable = not taken[index] and cents < 0 and transactions[index].category != "transfer"
+=======
+        usable = not taken[index] and cents < 0 and transactions[index].category != "internal"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer":
+            if transaction.cents > 0:
+=======
+        if transaction.category != "internal":
+            if transaction.cents > 0:
+>>>>>>> REPLACE

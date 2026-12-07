@@ -1,0 +1,25 @@
+<<<<<<< FIND
+        std::cout << pad_right(name, 12) << " " << format_cents(amount) << "\n";
+    }
+    std::cout << pad_right("total", 12) << " " << format_cents(total) << "\n";
+=======
+        std::cout << pad_right(name, 16) << " " << format_cents(amount) << "\n";
+    }
+    std::cout << pad_right("total", 16) << " " << format_cents(total) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        std::cout << pad_right(name, 12) << " " << format_cents(amount) << "\n";
+=======
+        std::cout << pad_right(name, 16) << " " << format_cents(amount) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << pad_right("income", 12) << " " << format_cents(income) << "\n";
+    std::cout << pad_right("expenses", 12) << " " << format_cents(expenses) << "\n";
+    std::cout << pad_right("net", 12) << " " << format_cents(income + expenses) << "\n";
+=======
+    std::cout << pad_right("income", 16) << " " << format_cents(income) << "\n";
+    std::cout << pad_right("expenses", 16) << " " << format_cents(expenses) << "\n";
+    std::cout << pad_right("net", 16) << " " << format_cents(income + expenses) << "\n";
+>>>>>>> REPLACE

@@ -1,0 +1,6 @@
+`ledger` turns a bank statement into balances and reports. Money is kept as whole cents in 64-bit integers, never as floating point.
+It is run as `ledger <command> <file> [argument]`. The statement `<file>` holds one transaction per line, `YYYY-MM-DD account amount category`, with fields separated by spaces and amounts written like `-12.50` or `300`; empty lines and lines starting with `#` are skipped.
+Commands: `check` counts the transactions; `balance` prints the balance of each account and the total; `categories` prints the sum of each category; `summary` prints the count, the first and last date, the income and the expenses.
+More commands: `month <YYYY-MM>` prints that month's income, expenses and net; `register <account>` lists an account's transactions with a running balance; `top <n>` lists the n largest expenses; `search <text>` lists the transactions whose account or category contains the text; `budget <budget-file>` compares each category's spending with the limit set in a budget file of `category limit` lines.
+The category `transfer` marks moves between the owner's own accounts and is left out of income, expense and category figures.
+Errors print one message, such as `error line 3: bad amount` or `cannot read <file>`, and exit 1; success exits 0.

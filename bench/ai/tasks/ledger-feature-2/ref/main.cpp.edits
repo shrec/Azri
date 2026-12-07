@@ -1,0 +1,50 @@
+<<<<<<< FIND
+// The argument count of a command, the command included; 0 if unknown.
+=======
+// The transactions dated on or before until.
+std::vector<Transaction> filter_until(const std::vector<Transaction>& transactions,
+                                      const std::string& until) {
+    std::vector<Transaction> kept;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.date <= until) {
+            kept.push_back(transaction);
+        }
+    }
+    return kept;
+}
+
+// The argument count of a command, the command included; 0 if unknown.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "balance") {
+        return run_balance(transactions);
+    }
+=======
+    if (command == "balance") {
+        if (words.size() == 4) {
+            if (!is_valid_date(words[3])) {
+                std::cout << "error: bad date " << words[3] << "\n";
+                return 1;
+            }
+            const std::vector<Transaction> kept = filter_until(transactions, words[3]);
+            return run_balance(kept);
+        }
+        return run_balance(transactions);
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != arity) {
+        std::cout << "usage: ledger <command> <file> [argument]\n";
+        return 1;
+    }
+    return run_file(words);
+=======
+    const bool until_form = words.size() == 4 && words[0] == "balance" && words[2] == "--until";
+    if (words.size() != arity && !until_form) {
+        std::cout << "usage: ledger <command> <file> [argument]\n";
+        return 1;
+    }
+    return run_file(words);
+>>>>>>> REPLACE

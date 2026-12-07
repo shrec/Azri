@@ -1,0 +1,25 @@
+<<<<<<< FIND
+        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+    }
+    print(pad_right(text: "total", width: 12).concat(" ").concat(format_cents(cents: total)))
+=======
+        print(pad_right(text: name.clone(), width: 16).concat(" ").concat(format_cents(cents: amount)))
+    }
+    print(pad_right(text: "total", width: 16).concat(" ").concat(format_cents(cents: total)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+=======
+        print(pad_right(text: name.clone(), width: 16).concat(" ").concat(format_cents(cents: amount)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print(pad_right(text: "income", width: 12).concat(" ").concat(format_cents(cents: income)))
+    print(pad_right(text: "expenses", width: 12).concat(" ").concat(format_cents(cents: expenses)))
+    print(pad_right(text: "net", width: 12).concat(" ").concat(format_cents(cents: income + expenses)))
+=======
+    print(pad_right(text: "income", width: 16).concat(" ").concat(format_cents(cents: income)))
+    print(pad_right(text: "expenses", width: 16).concat(" ").concat(format_cents(cents: expenses)))
+    print(pad_right(text: "net", width: 16).concat(" ").concat(format_cents(cents: income + expenses)))
+>>>>>>> REPLACE

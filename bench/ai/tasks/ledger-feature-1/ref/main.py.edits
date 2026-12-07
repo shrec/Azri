@@ -1,0 +1,39 @@
+<<<<<<< FIND
+def command_arity(command):
+    """The argument count of a command, the command included; 0 if unknown."""
+    name = command
+    if name == "check" or name == "balance" or name == "categories" or name == "summary":
+=======
+def count_account(transactions, account):
+    """The number of transactions of one account."""
+    count = 0
+    for transaction in transactions:
+        if transaction.account == account:
+            count = count + 1
+    return count
+
+
+def run_accounts(transactions):
+    """Command accounts: every account with its number of transactions."""
+    names = collect_accounts(transactions)
+    for name in names:
+        count = count_account(transactions, name)
+        print(name + " " + str(count))
+    return 0
+
+
+def command_arity(command):
+    """The argument count of a command, the command included; 0 if unknown."""
+    name = command
+    if name == "check" or name == "balance" or name == "categories" or name == "summary" or name == "accounts":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "summary":
+        return run_summary(transactions)
+=======
+    if command == "summary":
+        return run_summary(transactions)
+    if command == "accounts":
+        return run_accounts(transactions)
+>>>>>>> REPLACE
