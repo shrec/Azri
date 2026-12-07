@@ -554,6 +554,7 @@ The P1 executor is typed IR running on a bytecode VM. Later native and JIT modes
 
 - A panic is a structured abort of the whole process, with no unwinding and no destructors [spec].
 - Buffered stdout is flushed first. Then one report goes to stderr: code, message, source span, and call stack innermost first (one JSON object with `--json`). The exit code is 4 (§8.2). Under `azri test`, a panic aborts the whole run [proposal].
+- The JSON report is one §7.3 object on one line, with severity `panic`, no `fix`, and the call stack as its `notes`, innermost first: one note per frame, message `at <function>`, span the panic site for the innermost frame and the call site for each caller, exactly the frames of the text report [proposal].
 
 ```text
 panic[AZ-P0002]: calc.azr:12:20-12:25: division by zero
