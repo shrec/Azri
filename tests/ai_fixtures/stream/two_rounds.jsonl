@@ -1,0 +1,8 @@
+{"type":"system","subtype":"init","cwd":"/work/run","session_id":"fixture","tools":["Read","Edit","Write","Bash"],"model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tool-1","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-1","content":"build failed\nerror[AZ-E0301]: main.azr:3:5-3:9: unknown name\nerror[AZ-E0301]: main.azr:4:5-4:9: unknown name\nAZ-E12 is not a code\n","is_error":true}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"AZ-E0301 in my own text is not counted."}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":3,"result":"done","total_cost_usd":0.05,"usage":{"input_tokens":100,"cache_creation_input_tokens":2000,"cache_read_input_tokens":3000,"output_tokens":400}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tool-2","content":[{"type":"text","text":"exit 4\n--- stderr\nwarning[AZ-W0002]: main.azr: changed\npanic[AZ-P0010]: main.azr:2:1-2:5: step limit exceeded\nAZ-Q0001\n"}],"is_error":false}]}}
+not a JSON line
+{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":40,"total_cost_usd":0.09,"usage":{"input_tokens":50,"cache_creation_input_tokens":0,"cache_read_input_tokens":6000,"output_tokens":300}}

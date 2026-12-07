@@ -1,0 +1,458 @@
+// Tests of the `run` driver (bench/ai/driver.hpp) and the stream-json reader
+// (bench/ai/stream.hpp): the exact argv per arm, golden first and repair
+// messages, the seed-1 schedule, resume with a torn last line, records that
+// report.hpp accepts, and usage and AZ-code counting over the hand-written
+// stream lines in tests/ai_fixtures/stream/.
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <doctest.h>
+
+#include "ai/driver.hpp"
+#include "ai/files.hpp"
+#include "ai/process.hpp"
+#include "ai/report.hpp"
+#include "ai/stream.hpp"
+
+namespace {
+
+using azri::ai::Arm;
+using azri::ai::Case;
+using azri::ai::CaseResult;
+using azri::ai::Evaluation;
+using azri::ai::Planned;
+using azri::ai::RoundRecord;
+using azri::ai::RunRecord;
+using azri::ai::Usage;
+
+const std::vector<std::string> models{"claude-opus-5-5", "claude-sonnet-5-5"};
+const std::vector<Arm> arms(azri::ai::all_arms.begin(), azri::ai::all_arms.end());
+const std::vector<std::string> tasks{"t1", "t2", "t3"};
+
+std::vector<std::string> keys_of(const std::vector<Planned>& runs) {
+    std::vector<std::string> keys;
+    for (const Planned& run : runs) {
+        keys.push_back(run.key);
+    }
+    return keys;
+}
+
+azri::ai::Task greenfield_task() {
+    azri::ai::Task task;
+    task.id = "green-x";
+    task.kind = "greenfield";
+    task.category = "greenfield";
+    task.prompt = "Print the arguments in reverse order, one per line.";
+    task.visible = {Case{"three", {"a", "b", "c"}, {}, "c\nb\na\n", 0},
+                    Case{"file", {"in.txt"}, {{"in.txt", "x"}}, "x\n", 0}};
+    return task;
+}
+
+azri::ai::Task brownfield_task() {
+    azri::ai::Task task;
+    task.id = "sum-count";
+    task.kind = "brownfield";
+    task.project = "sum";
+    task.category = "feature";
+    task.prompt = "Add a command `count`.";
+    task.visible = {Case{"count", {"count", "x"}, {}, "1\n", 0}};
+    return task;
+}
+
+RoundRecord round_of(std::size_t number, Usage usage, bool build_ok, std::size_t passed,
+                     std::vector<std::string> failed) {
+    RoundRecord round;
+    round.round = number;
+    round.usage = usage;
+    round.seconds = 12.5;
+    round.build_ok = build_ok;
+    round.passed = passed;
+    round.total = 3;
+    round.failed = std::move(failed);
+    return round;
+}
+
+// Green in round 2: one repair round.
+RunRecord green_record() {
+    RunRecord record;
+    record.key = "claude-opus-5-5/azri-text/t1";
+    record.label = "test";
+    record.task = "t1";
+    record.kind = "greenfield";
+    record.category = "greenfield";
+    record.arm = Arm::azri_text;
+    record.model = "claude-opus-5-5";
+    record.seed = 1;
+    record.order = 3;
+    record.started = "2026-12-08T10:00:00Z";
+    record.reference_bytes = 1234;
+    record.rounds = {round_of(1, Usage{100, 2000, 3000, 400, 3}, true, 2, {"three"}),
+                     round_of(2, Usage{50, 0, 6000, 300, 40}, true, 3, {})};
+    record.diagnostics = {{"AZ-E0301", 2}};
+    record.seconds = 30.25;
+    return record;
+}
+
+// Four rounds, never green; round 1 does not build.
+RunRecord never_green_record() {
+    RunRecord record;
+    record.key = "claude-sonnet-5-5/cpp/t2";
+    record.label = "test";
+    record.task = "t2";
+    record.kind = "brownfield";
+    record.category = "bugfix";
+    record.project = "sum";
+    record.arm = Arm::cpp;
+    record.model = "claude-sonnet-5-5";
+    record.seed = 1;
+    record.order = 7;
+    record.started = "2026-12-08T10:01:00Z";
+    record.rounds = {round_of(1, Usage{10, 0, 0, 1, 1}, false, 0, {"a", "b", "c"}),
+                     round_of(2, Usage{10, 0, 0, 1, 1}, true, 1, {"b", "c"}),
+                     round_of(3, Usage{10, 0, 0, 1, 1}, true, 1, {"b", "c"}),
+                     round_of(4, Usage{10, 0, 0, 1, 1}, true, 2, {"c"})};
+    record.seconds = 61;
+    return record;
+}
+
+}  // namespace
+
+TEST_CASE("claude argv per arm") {
+    const std::filesystem::path claude = azri::ai::utf8_path("claude");
+    const std::filesystem::path azri = azri::ai::utf8_path("C:\\tools\\azri.exe");
+    const std::vector<std::string> common{
+        "claude",       "-p",           "--input-format",     "stream-json",
+        "--output-format", "stream-json", "--verbose",        "--model",
+        "claude-sonnet-5-5", "--restricted", "--strict-mcp-config", "--permission-prompts",
+        "none",         "--no-session-persistence", "--max-turns", "40",
+        "--tools"};
+    std::vector<std::string> text_arm = common;
+    text_arm.insert(text_arm.end(), {"Read,Edit,Write,Bash", "--allowedTools",
+                                     "Read,Edit,Write,Bash(bash test.sh)"});
+    for (const Arm arm : {Arm::python, Arm::cpp, Arm::azri_text}) {
+        CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", arm, azri) == text_arm);
+    }
+    std::vector<std::string> mcp_arm = common;
+    mcp_arm.insert(mcp_arm.end(),
+                   {"Bash", "--allowedTools",
+                    "Bash(bash test.sh),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
+                    "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain",
+                    "--mcp-config",
+                    R"({"mcpServers":{"azri":{"command":"C:\\tools\\azri.exe","args":["mcp","."]}}})"});
+    CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_mcp, azri) == mcp_arm);
+}
+
+TEST_CASE("arm names round-trip") {
+    for (const Arm arm : azri::ai::all_arms) {
+        CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
+    }
+    CHECK(azri::ai::arm_name(Arm::azri_text) == "azri-text");
+    CHECK(azri::ai::arm_name(Arm::azri_mcp) == "azri-mcp");
+    CHECK_FALSE(azri::ai::parse_arm("azri").has_value());
+    CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
+    CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);
+}
+
+TEST_CASE("first message of an AZRI arm, greenfield") {
+    const std::string expected =
+        "The program is written in AZRI, a new language. Its reference follows between the lines "
+        "BEGIN REFERENCE and END REFERENCE.\n"
+        "BEGIN REFERENCE\n"
+        "# AZRI\n"
+        "rules\n"
+        "END REFERENCE\n"
+        "\n"
+        "Write a program in AZRI as the single file main.azr in the current directory.\n"
+        "\n"
+        "The program is run with command-line arguments from a directory holding its input "
+        "files; it writes its answer to stdout, and its exit code is checked.\n"
+        "\n"
+        "Task: Print the arguments in reverse order, one per line.\n"
+        "\n"
+        "Visible tests (hidden tests check more cases):\n"
+        "- three: args [\"a\",\"b\",\"c\"]; exit 0\n"
+        "  stdout:\n"
+        "c\n"
+        "b\n"
+        "a\n"
+        "- file: args [\"in.txt\"]; exit 0\n"
+        "  file in.txt:\n"
+        "x\n"
+        "  stdout:\n"
+        "x\n"
+        "\n"
+        "Use the Read, Edit and Write tools for the source.\n"
+        "\n"
+        "Run `bash test.sh` to build the program and run the visible tests. Stop when you are "
+        "done.\n";
+    CHECK(azri::ai::first_message(Arm::azri_text, greenfield_task(), "", "# AZRI\nrules") ==
+          expected);
+
+    const std::string mcp = azri::ai::first_message(Arm::azri_mcp, greenfield_task(), "", "R\n");
+    CHECK(mcp.find("BEGIN REFERENCE\nR\nEND REFERENCE\n") != std::string::npos);
+    CHECK(mcp.find("Read and change the program only through the azri tools (read, edit, "
+                   "transaction, check, test, run, explain); you have no file tools.\n") !=
+          std::string::npos);
+    CHECK(mcp.find("Use the Read, Edit and Write tools") == std::string::npos);
+}
+
+TEST_CASE("first message of a text arm, brownfield") {
+    const std::string expected =
+        "The current directory holds a program in Python 3: main.py.\n"
+        "Sums numbers.\n"
+        "Two commands.\n"
+        "\n"
+        "The program is run with command-line arguments from a directory holding its input "
+        "files; it writes its answer to stdout, and its exit code is checked.\n"
+        "\n"
+        "Task: Add a command `count`.\n"
+        "\n"
+        "Visible tests (hidden tests check more cases):\n"
+        "- count: args [\"count\",\"x\"]; exit 0\n"
+        "  stdout:\n"
+        "1\n"
+        "\n"
+        "Use the Read, Edit and Write tools for the source.\n"
+        "\n"
+        "Run `bash test.sh` to build the program and run the visible tests. Stop when you are "
+        "done.\n";
+    CHECK(azri::ai::first_message(Arm::python, brownfield_task(), "Sums numbers.\nTwo commands.\n",
+                                  "unused reference") == expected);
+    const std::string cpp = azri::ai::first_message(Arm::cpp, brownfield_task(), "D\n", "R\n");
+    CHECK(cpp.starts_with("The current directory holds a program in C++23: main.cpp.\nD\n\n"));
+    CHECK(cpp.find("REFERENCE") == std::string::npos);
+}
+
+TEST_CASE("repair message shows at most 3 failing cases") {
+    const std::vector<Case> hidden{Case{"c1", {"1"}, {}, "one\n", 0},
+                                   Case{"c2", {"2"}, {}, "two\n", 0},
+                                   Case{"c3", {"3"}, {}, std::string(2500, 'x'), 0},
+                                   Case{"c4", {"4"}, {}, "", 1},
+                                   Case{"c5", {"5"}, {}, "five\n", 0}};
+    const Evaluation evaluation{true,
+                                "",
+                                {CaseResult{"c1", true, 0, "one\n", false},
+                                 CaseResult{"c2", false, 3, "deux\n", false},
+                                 CaseResult{"c3", false, 0, "", false},
+                                 CaseResult{"c4", false, -1, "", true},
+                                 CaseResult{"c5", false, 0, "five?\n", false}},
+                                1};
+    CHECK_FALSE(azri::ai::all_passed(evaluation));
+    const std::string expected = "Hidden tests failed on your program:\n"
+                                 "\n"
+                                 "- c2: args [\"2\"]; expected exit 0, got 3\n"
+                                 "  expected stdout:\n"
+                                 "two\n"
+                                 "  actual stdout:\n"
+                                 "deux\n"
+                                 "- c3: args [\"3\"]; expected exit 0, got 0\n"
+                                 "  expected stdout:\n" +
+                                 std::string(2000, 'x') +
+                                 "\n"
+                                 "  actual stdout:\n"
+                                 "- c4: args [\"4\"]; expected exit 1, got a timeout after 10 s\n"
+                                 "  expected stdout:\n"
+                                 "  actual stdout:\n"
+                                 "\n"
+                                 "(1 more failing cases not shown)\n"
+                                 "\n"
+                                 "Fix the program. Run `bash test.sh` to check the visible tests.\n";
+    CHECK(azri::ai::repair_message(evaluation, hidden) == expected);
+}
+
+TEST_CASE("repair message for a program that does not build") {
+    const std::vector<Case> hidden{Case{"c1", {}, {}, "", 0}};
+    const Evaluation failed{false, "error[AZ-E0301]: main.azr:1:1-1:2: unknown name", {}, 0};
+    CHECK(azri::ai::repair_message(failed, hidden) ==
+          "Hidden tests failed on your program:\n"
+          "\n"
+          "The program does not build:\n"
+          "error[AZ-E0301]: main.azr:1:1-1:2: unknown name\n"
+          "\n"
+          "Fix the program. Run `bash test.sh` to check the visible tests.\n");
+    const Evaluation long_output{false, std::string(9000, 'e'), {}, 0};
+    const std::string message = azri::ai::repair_message(long_output, hidden);
+    CHECK(message.find(std::string(8000, 'e') + "\n") != std::string::npos);
+    CHECK(message.find(std::string(8001, 'e')) == std::string::npos);
+}
+
+TEST_CASE("a message is one stream-json user line") {
+    CHECK(azri::ai::user_line("a\nb \"q\"") ==
+          R"({"type":"user","message":{"role":"user","content":"a\nb \"q\""}})"
+          "\n");
+}
+
+TEST_CASE("seed 1 schedule over 3 tasks x 4 arms x 2 models") {
+    const std::vector<std::string> expected{
+        "claude-sonnet-5-5/azri-text/t3", "claude-sonnet-5-5/azri-mcp/t3",
+        "claude-opus-5-5/cpp/t2",         "claude-opus-5-5/python/t2",
+        "claude-sonnet-5-5/python/t3",    "claude-opus-5-5/python/t3",
+        "claude-opus-5-5/azri-text/t1",   "claude-opus-5-5/azri-mcp/t2",
+        "claude-opus-5-5/python/t1",      "claude-sonnet-5-5/azri-text/t1",
+        "claude-sonnet-5-5/azri-mcp/t2",  "claude-opus-5-5/azri-text/t3",
+        "claude-opus-5-5/cpp/t1",         "claude-sonnet-5-5/cpp/t3",
+        "claude-sonnet-5-5/cpp/t2",       "claude-sonnet-5-5/cpp/t1",
+        "claude-sonnet-5-5/python/t1",    "claude-opus-5-5/azri-mcp/t3",
+        "claude-sonnet-5-5/azri-text/t2", "claude-sonnet-5-5/python/t2",
+        "claude-sonnet-5-5/azri-mcp/t1",  "claude-opus-5-5/azri-mcp/t1",
+        "claude-opus-5-5/azri-text/t2",   "claude-opus-5-5/cpp/t3"};
+    const std::vector<Planned> runs = azri::ai::schedule(models, arms, tasks, 1);
+    CHECK(keys_of(runs) == expected);
+    for (std::size_t index = 0; index < runs.size(); ++index) {
+        const Planned& run = runs[index];
+        CHECK(run.order == index + 1);
+        CHECK(run.key == run.model + "/" + std::string(azri::ai::arm_name(run.arm)) + "/" + run.task);
+    }
+    // The inputs are sorted first, so their order does not matter.
+    const std::vector<Planned> shuffled_inputs = azri::ai::schedule(
+        {"claude-sonnet-5-5", "claude-opus-5-5"},
+        {Arm::azri_mcp, Arm::cpp, Arm::python, Arm::azri_text}, {"t3", "t1", "t2"}, 1);
+    CHECK(keys_of(shuffled_inputs) == expected);
+    CHECK(keys_of(azri::ai::schedule(models, arms, tasks, 2)) != expected);
+    CHECK((azri::ai::schedule({"m"}, {Arm::cpp, Arm::cpp}, {"t"}, 1).size() == 1));
+}
+
+TEST_CASE("run records: derived fields and the exact line") {
+    const azri::ai::RunTotals green = azri::ai::run_totals(green_record());
+    CHECK_FALSE(green.first_pass);
+    CHECK(green.first_build_ok);
+    CHECK(green.green);
+    CHECK((green.repair_rounds == 1));
+    CHECK(green.tokens_input == 11150);
+    CHECK(green.tokens_output == 700);
+    CHECK(green.tokens_total == 11850);
+    CHECK(azri::ai::record_json(green_record()) ==
+          R"({"key":"claude-opus-5-5/azri-text/t1","label":"test","task":"t1","kind":"greenfield",)"
+          R"("category":"greenfield","project":null,"arm":"azri-text","model":"claude-opus-5-5",)"
+          R"("seed":1,"order":3,"started":"2026-12-08T10:00:00Z","status":"ok","error":"",)"
+          R"("reference_bytes":1234,"rounds":[{"round":1,"input":100,"cache_creation":2000,)"
+          R"("cache_read":3000,"output":400,"turns":3,"seconds":12.500,"build_ok":true,"passed":2,)"
+          R"("total":3,"failed":["three"]},{"round":2,"input":50,"cache_creation":0,)"
+          R"("cache_read":6000,"output":300,"turns":40,"seconds":12.500,"build_ok":true,)"
+          R"("passed":3,"total":3,"failed":[]}],"first_pass":false,"first_build_ok":true,)"
+          R"("green":true,"repair_rounds":1,"tokens_input":11150,"tokens_output":700,)"
+          R"("tokens_total":11850,"seconds":30.250,"diagnostics":{"AZ-E0301":2}})");
+
+    const azri::ai::RunTotals never = azri::ai::run_totals(never_green_record());
+    CHECK_FALSE(never.first_pass);
+    CHECK_FALSE(never.first_build_ok);
+    CHECK_FALSE(never.green);
+    CHECK((never.repair_rounds == 4));
+    CHECK(never.tokens_total == 44);
+
+    RunRecord error = never_green_record();
+    error.key = "claude-sonnet-5-5/cpp/t3";
+    error.status = "error";
+    error.error = "claude did not start: no such file";
+    error.rounds.clear();
+    CHECK((azri::ai::run_totals(error).repair_rounds == 4));
+    CHECK_FALSE(azri::ai::run_totals(error).first_pass);
+
+    // The report (P3-03) reads every one of them without an error.
+    const std::string text = azri::ai::record_json(green_record()) + "\n" +
+                             azri::ai::record_json(never_green_record()) + "\n" +
+                             azri::ai::record_json(error) + "\n";
+    const azri::ai::ParsedRecords parsed = azri::ai::parse_records(text);
+    CHECK(parsed.errors.empty());
+    CHECK((parsed.records.size() == 3));
+    CHECK_FALSE(parsed.torn_line.has_value());
+    CHECK(azri::ai::record_errors(parsed.records).empty());
+}
+
+TEST_CASE("resume skips recorded keys and runs a torn last line again") {
+    const std::string green = azri::ai::record_json(green_record()) + "\n";
+    const std::string never = azri::ai::record_json(never_green_record()) + "\n";
+    const std::string torn = R"({"key":"claude-opus-5-5/python/t3","label":"te)";
+    const azri::ai::RecordedRuns recorded = azri::ai::read_recorded(green + never + torn);
+    CHECK(recorded.errors.empty());
+    CHECK(recorded.torn_line == std::optional<std::size_t>(3));
+    CHECK(recorded.keep_bytes == green.size() + never.size());
+    CHECK(recorded.keys == std::set<std::string, std::less<>>{"claude-opus-5-5/azri-text/t1",
+                                                              "claude-sonnet-5-5/cpp/t2"});
+
+    const std::vector<Planned> planned = azri::ai::schedule(models, arms, tasks, 1);
+    const std::vector<Planned> pending = azri::ai::pending_runs(planned, recorded);
+    CHECK(pending.size() == planned.size() - 2);
+    std::vector<std::string> expected;
+    for (const Planned& run : planned) {
+        if (run.key != "claude-opus-5-5/azri-text/t1" && run.key != "claude-sonnet-5-5/cpp/t2") {
+            expected.push_back(run.key);
+        }
+    }
+    CHECK(keys_of(pending) == expected);  // schedule order kept; the torn key runs again
+
+    // Cut at keep_bytes, the next append yields a file the report reads cleanly.
+    RunRecord again = green_record();
+    again.key = "claude-opus-5-5/python/t3";
+    again.arm = Arm::python;
+    again.reference_bytes.reset();
+    const std::string resumed = (green + never + torn).substr(0, recorded.keep_bytes) +
+                                azri::ai::record_json(again) + "\n";
+    const azri::ai::ParsedRecords parsed = azri::ai::parse_records(resumed);
+    CHECK(parsed.errors.empty());
+    CHECK((parsed.records.size() == 3));
+    CHECK_FALSE(parsed.torn_line.has_value());
+
+    const azri::ai::RecordedRuns empty = azri::ai::read_recorded("");
+    CHECK(empty.keys.empty());
+    CHECK((empty.keep_bytes == 0));
+    CHECK_FALSE(empty.torn_line.has_value());
+    CHECK(azri::ai::pending_runs(planned, empty).size() == planned.size());
+}
+
+TEST_CASE("stream lines: usage per round and AZ-codes from tool results") {
+    const std::optional<std::string> text = azri::ai::read_file(
+        azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures/stream/two_rounds.jsonl"));
+    REQUIRE(text.has_value());
+    const azri::ai::StreamSummary summary = azri::ai::summarize_stream(*text);
+    REQUIRE((summary.results.size() == 2));
+    const Usage& first = summary.results[0].usage;
+    CHECK(first.input == 100);
+    CHECK(first.cache_creation == 2000);
+    CHECK(first.cache_read == 3000);
+    CHECK(first.output == 400);
+    CHECK(first.turns == 3);
+    CHECK_FALSE(summary.results[0].is_error);
+    const Usage& second = summary.results[1].usage;
+    CHECK(second.input == 50);
+    CHECK(second.cache_creation == 0);
+    CHECK(second.cache_read == 6000);
+    CHECK(second.output == 300);
+    CHECK(second.turns == 40);
+    CHECK(summary.results[1].is_error);
+    // Only tool_result text counts, not the model's own text.
+    CHECK(summary.diagnostics ==
+          azri::ai::DiagnosticCounts{{"AZ-E0301", 2}, {"AZ-P0010", 1}, {"AZ-W0002", 1}});
+
+    // The rounds of this transcript sum like the green record's.
+    RunRecord record = green_record();
+    record.rounds[0].usage = summary.results[0].usage;
+    record.rounds[1].usage = summary.results[1].usage;
+    CHECK(azri::ai::run_totals(record).tokens_input == 11150);
+    CHECK(azri::ai::run_totals(record).tokens_total == 11850);
+}
+
+TEST_CASE("AZ-code matching and single stream lines") {
+    azri::ai::DiagnosticCounts counts;
+    azri::ai::count_diagnostics("AZ-E0301AZ-W0002 xAZ-P9999 AZ-E030 AZ-X0001 AZ-e0001 AZ-", counts);
+    CHECK(counts == azri::ai::DiagnosticCounts{{"AZ-E0301", 1}, {"AZ-P9999", 1}, {"AZ-W0002", 1}});
+
+    const azri::ai::StreamLine result =
+        azri::ai::read_stream_line("{\"type\":\"result\",\"usage\":{\"input_tokens\":7}}\r");
+    REQUIRE(result.result.has_value());
+    CHECK(result.result->usage.input == 7);
+    CHECK(result.result->usage.output == 0);
+    CHECK_FALSE(result.result->is_error);
+    CHECK_FALSE(azri::ai::read_stream_line("not json").result.has_value());
+    CHECK(azri::ai::read_stream_line(R"({"type":"assistant","message":{"content":[]}})")
+              .tool_texts.empty());
+}

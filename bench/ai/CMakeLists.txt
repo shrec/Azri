@@ -30,9 +30,35 @@ add_dependencies(azri_ai azri)
 add_executable(azri_ai_bench azri_ai_bench.cpp)
 target_link_libraries(azri_ai_bench PRIVATE azri_ai)
 target_compile_options(azri_ai_bench PRIVATE ${AZRI_WARNING_OPTIONS})
-target_compile_definitions(azri_ai_bench PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+# Its own absolute path goes into each workspace's test.sh (`run`).
+target_compile_definitions(azri_ai_bench PRIVATE
+  AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  AZRI_AI_BENCH_EXE="$<TARGET_FILE:azri_ai_bench>")
 
 # Every gate over the tracked corpus; `0 projects, 0 tasks valid` until the data
 # cards land. Without Python it still runs and fails with `python3 not found`.
 add_test(NAME azri_ai_validate
   COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai")
+
+# A stand-in for the claude CLI (fake_claude/fake_claude.cpp): for its k-th stdin
+# message it copies $AZRI_AI_FAKE_DIR/round<k>/* into its cwd and prints one
+# fixed `result` event. It is outside the library's (non-recursive) glob.
+add_executable(azri_ai_fake_claude fake_claude/fake_claude.cpp)
+target_compile_options(azri_ai_fake_claude PRIVATE ${AZRI_WARNING_OPTIONS})
+
+# `run` end to end on the fixture corpus with the fake: round 1 copies a wrong
+# program, round 2 the right one. Outputs live under the build directory.
+add_test(NAME azri_ai_run_fake
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
+
+# `run` refuses a --models element that is not a plain name: each one becomes
+# part of a directory under --work and --transcripts.
+add_test(NAME azri_ai_run_bad_model
+  COMMAND azri_ai_bench run --label check --claude none --models ../outside)
+set_tests_properties(azri_ai_run_bad_model PROPERTIES
+  PASS_REGULAR_EXPRESSION "element '[.][.]/outside' is not a plain name")

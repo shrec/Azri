@@ -1,28 +1,42 @@
 // azri_ai_bench: the AI benchmark harness (Docs/plans/2026-12-07-azri-p3.md;
-// method: Docs/measurements/2026-12-07-p3.md). This file only parses the command
-// line; the subcommands live in the azri_ai library (commands.hpp).
+// method: Docs/measurements/2026-12-07-p3.md). This file parses the command
+// line; validate and test live in the azri_ai library (commands.hpp), and `run`
+// drives one run at a time through driver.hpp.
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "commands.hpp"
+#include "driver.hpp"
 #include "lang.hpp"
 #include "process.hpp"
 #include "report.hpp"
+#include "tasks.hpp"
+
+// bench/ai/CMakeLists.txt compiles in the source tree and this executable's own path.
+#if !defined(AZRI_SOURCE_DIR) || !defined(AZRI_AI_BENCH_EXE)
+#error "bench/ai/CMakeLists.txt must define AZRI_SOURCE_DIR and AZRI_AI_BENCH_EXE"
+#endif
 
 namespace {
 
@@ -31,9 +45,11 @@ using Options = std::map<std::string, std::string, std::less<>>;
 constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
-    "       azri_ai_bench run      (not implemented)\n"
+    "       azri_ai_bench run --label <l> --claude <path> [--models <m,...>] [--arms <a,...>]\n"
+    "                         [--tasks <t,...>] [--seed 1] [--jobs 1] [--results <file>]\n"
+    "                         [--transcripts <dir>] [--work <dir>] [--keep] [--root bench/ai]\n"
     "       azri_ai_bench report <runs.jsonl>\n"
-    "validate and test also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
+    "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
 
@@ -197,6 +213,347 @@ int report(std::span<const std::string_view> args) {
     return 0;
 }
 
+// ---- run (Docs/plans/2026-12-07-azri-p3.md, Contract "`azri_ai_bench run`") ----
+
+constexpr std::string_view source_dir = AZRI_SOURCE_DIR;
+
+const azri::ai::Task* find_task(const azri::ai::Corpus& corpus, std::string_view id) {
+    for (const azri::ai::Task& task : corpus.tasks) {
+        if (task.id == id) {
+            return &task;
+        }
+    }
+    return nullptr;
+}
+
+// The elements of a comma list; nullopt when one is empty.
+std::optional<std::vector<std::string>> split_list(std::string_view text) {
+    std::vector<std::string> items;
+    std::size_t begin = 0;
+    while (true) {
+        const std::size_t end = text.find(',', begin);
+        const std::string_view item =
+            text.substr(begin, end == std::string_view::npos ? std::string_view::npos : end - begin);
+        if (item.empty()) {
+            return std::nullopt;
+        }
+        items.emplace_back(item);
+        if (end == std::string_view::npos) {
+            return items;
+        }
+        begin = end + 1;
+    }
+}
+
+// A label names directories: not empty, and no `/`, `\`, `:` or `..`.
+bool plain_name(std::string_view name) {
+    return !name.empty() && name.find_first_of("/\\:") == std::string_view::npos &&
+           name.find("..") == std::string_view::npos;
+}
+
+std::optional<std::uint64_t> parse_seed(std::string_view text) {
+    std::uint64_t value = 0;
+    const char* const last = text.data() + text.size();
+    const auto [end, error] = std::from_chars(text.data(), last, value);
+    if (text.empty() || error != std::errc() || end != last) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+struct RunRequest {
+    std::filesystem::path root;
+    std::filesystem::path results;
+    std::filesystem::path reference;
+    std::vector<std::string> models;  // empty: both models
+    std::vector<azri::ai::Arm> arms;  // empty: all four arms
+    std::vector<std::string> tasks;   // empty: every task
+    std::size_t jobs = 1;
+    azri::ai::RunSettings settings;
+};
+
+// `--keep` is a flag; every other option is a `--name value` pair.
+std::optional<std::string> run_options(std::span<const std::string_view> args,
+                                       RunRequest& request, Options& options) {
+    constexpr std::array<std::string_view, 11> allowed{
+        "--label", "--claude",  "--models",      "--arms", "--tasks", "--seed",
+        "--jobs",  "--results", "--transcripts", "--work", "--root"};
+    std::vector<std::string_view> pairs;
+    for (std::size_t index = 0; index < args.size(); ++index) {
+        if (args[index] == "--keep") {
+            if (request.settings.keep) {
+                return "option '--keep' is given twice";
+            }
+            request.settings.keep = true;
+            continue;
+        }
+        pairs.push_back(args[index]);
+        if (index + 1 < args.size()) {
+            pairs.push_back(args[++index]);
+        }
+    }
+    return parse_options(pairs, allowed, options);
+}
+
+// --models, --arms, --tasks, --seed and --jobs.
+std::optional<std::string> run_lists(const Options& options, RunRequest& request) {
+    for (const auto& [name, list] : {std::pair{std::string_view("--models"), &request.models},
+                                     std::pair{std::string_view("--tasks"), &request.tasks}}) {
+        if (const std::optional<std::string> text = option(options, name)) {
+            std::optional<std::vector<std::string>> items = split_list(*text);
+            if (!items) {
+                return std::string(name) + " needs a comma list without empty elements";
+            }
+            for (const std::string& item : *items) {
+                if (!plain_name(item)) {  // each one becomes part of a directory name
+                    return std::string(name) + " element '" + item + "' is not a plain name";
+                }
+            }
+            *list = std::move(*items);
+        }
+    }
+    if (const std::optional<std::string> text = option(options, "--arms")) {
+        const std::optional<std::vector<std::string>> names = split_list(*text);
+        if (!names) {
+            return "--arms needs a comma list without empty elements";
+        }
+        for (const std::string& name : *names) {
+            const std::optional<azri::ai::Arm> arm = azri::ai::parse_arm(name);
+            if (!arm) {
+                return "unknown arm '" + name + "'";
+            }
+            request.arms.push_back(*arm);
+        }
+    }
+    if (const std::optional<std::string> text = option(options, "--seed")) {
+        const std::optional<std::uint64_t> seed = parse_seed(*text);
+        if (!seed) {
+            return "--seed needs a non-negative integer";
+        }
+        request.settings.seed = *seed;
+    }
+    if (const std::optional<std::string> text = option(options, "--jobs")) {
+        const std::optional<std::size_t> jobs = parse_count(*text);
+        if (!jobs || *jobs == 0) {
+            return "--jobs needs a positive integer";
+        }
+        request.jobs = *jobs;
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> parse_run(std::span<const std::string_view> args, RunRequest& request) {
+    Options options;
+    if (const std::optional<std::string> reason = run_options(args, request, options)) {
+        return reason;
+    }
+    const std::optional<std::string> label = option(options, "--label");
+    if (!label) {
+        return "missing --label";
+    }
+    if (!plain_name(*label)) {
+        return "--label must be a plain name (no /, \\, : or ..)";
+    }
+    const std::optional<std::string> claude = option(options, "--claude");
+    if (!claude) {
+        return "missing --claude";
+    }
+    if (const std::optional<std::string> reason = run_lists(options, request)) {
+        return reason;
+    }
+    const std::string source(source_dir);
+    azri::ai::RunSettings& settings = request.settings;
+    settings.label = *label;
+    settings.claude = azri::ai::utf8_path(*claude);
+    settings.bench = azri::ai::utf8_path(AZRI_AI_BENCH_EXE);
+    settings.tools = toolchain(options);
+    settings.transcripts = azri::ai::utf8_path(
+        option(options, "--transcripts").value_or(source + "/out/ai-bench/" + *label + "/transcripts"));
+    settings.work = azri::ai::utf8_path(
+        option(options, "--work").value_or(source + "/.scratch/ai-bench/" + *label));
+    request.root = azri::ai::utf8_path(option(options, "--root").value_or(source + "/bench/ai"));
+    request.results = azri::ai::utf8_path(option(options, "--results")
+                                              .value_or(source + "/bench/ai/results/" + *label +
+                                                        "/runs.jsonl"));
+    request.reference = azri::ai::utf8_path(source + "/Docs/reference/azri-mvp.md");
+    return std::nullopt;
+}
+
+// The ids of the selected tasks in corpus order; nullopt after a usage error.
+std::optional<std::vector<std::string>> select_tasks(const azri::ai::Corpus& corpus,
+                                                     const std::vector<std::string>& wanted) {
+    for (const std::string& id : wanted) {
+        if (find_task(corpus, id) == nullptr) {
+            usage_error("unknown task '" + id + "'");
+            return std::nullopt;
+        }
+    }
+    std::vector<std::string> ids;
+    for (const azri::ai::Task& task : corpus.tasks) {
+        if (wanted.empty() || std::find(wanted.begin(), wanted.end(), task.id) != wanted.end()) {
+            ids.push_back(task.id);
+        }
+    }
+    return ids;
+}
+
+// The runs still to do. A torn last line is cut off, so the next append starts
+// on a fresh line; nullopt (with the reason on stderr) when runs.jsonl is unusable.
+std::optional<std::vector<azri::ai::Planned>> resume(const std::filesystem::path& results,
+                                                     const std::vector<azri::ai::Planned>& planned) {
+    const std::string shown = azri::ai::display_path(results);
+    std::error_code error;
+    std::string text;
+    if (std::filesystem::exists(results, error)) {
+        const std::optional<std::string> bytes = read_file(results);
+        if (!bytes) {
+            std::cerr << "invalid " << shown << ": cannot read the file\n";
+            return std::nullopt;
+        }
+        text = *bytes;
+    }
+    const azri::ai::RecordedRuns recorded = azri::ai::read_recorded(text);
+    for (const std::string& line : recorded.errors) {
+        std::cerr << "invalid " << shown << ": " << line << '\n';
+    }
+    if (!recorded.errors.empty()) {
+        return std::nullopt;
+    }
+    if (recorded.torn_line) {
+        std::cerr << "note " << shown << ": line " << *recorded.torn_line
+                  << " has no final LF (an interrupted append) and is run again\n";
+        std::filesystem::resize_file(results, recorded.keep_bytes, error);
+        if (error) {
+            std::cerr << "invalid " << shown << ": cannot cut the torn line: " << error.message()
+                      << '\n';
+            return std::nullopt;
+        }
+    }
+    if (results.has_parent_path()) {
+        std::filesystem::create_directories(results.parent_path(), error);
+    }
+    return azri::ai::pending_runs(planned, recorded);
+}
+
+std::string progress_line(const azri::ai::RunRecord& record) {
+    const azri::ai::RunTotals totals = azri::ai::run_totals(record);
+    std::array<char, 64> seconds{};
+    const int length = std::snprintf(seconds.data(), seconds.size(), "%.1f", record.seconds);
+    const auto flag = [](bool value) { return std::string(value ? "true" : "false"); };
+    return std::to_string(record.order) + " " + record.key + " " + record.status +
+           " first_pass=" + flag(totals.first_pass) + " green=" + flag(totals.green) +
+           " rounds=" + std::to_string(totals.repair_rounds) +
+           " tokens=" + std::to_string(totals.tokens_total) + " " +
+           std::string(seconds.data(), length > 0 ? static_cast<std::size_t>(length) : 0U) + "s\n";
+}
+
+// Runs `pending` on `jobs` threads; the appends and the progress lines are serialized.
+bool run_all(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned>& pending,
+             const azri::ai::RunSettings& settings, const std::filesystem::path& results,
+             std::size_t jobs) {
+    std::ofstream file(results, std::ios::binary | std::ios::app);
+    if (!file) {
+        std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot open for appending\n";
+        return false;
+    }
+    std::mutex mutex;
+    bool ok = true;
+    std::atomic<std::size_t> next{0};
+    const auto work = [&] {
+        for (std::size_t index = next.fetch_add(1); index < pending.size();
+             index = next.fetch_add(1)) {
+            const azri::ai::Planned& run = pending[index];
+            const azri::ai::RunRecord record =
+                azri::ai::run_one(corpus, *find_task(corpus, run.task), run, settings);
+            const std::string line = azri::ai::record_json(record) + "\n";
+            const std::lock_guard<std::mutex> lock(mutex);
+            file.write(line.data(), static_cast<std::streamsize>(line.size()));
+            file.flush();
+            if (!file) {
+                ok = false;
+                std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot append "
+                          << run.key << '\n';
+            }
+            std::cout << progress_line(record) << std::flush;
+        }
+    };
+    {
+        const std::size_t threads = std::min(jobs, pending.size());
+        std::vector<std::jthread> helpers;
+        for (std::size_t helper = 1; helper < threads; ++helper) {
+            helpers.emplace_back(work);
+        }
+        work();
+    }  // the helpers join here
+    return ok;
+}
+
+// A path with a directory part becomes absolute (claude runs in the workspace);
+// a bare name stays a PATH lookup.
+void make_absolute(std::filesystem::path& path) {
+    std::error_code ignored;
+    if (path.has_parent_path()) {
+        path = std::filesystem::absolute(path, ignored);
+    }
+}
+
+// `run`: exit 0 when every scheduled run has a record; 1 when the corpus, the
+// reference or runs.jsonl is unusable or an append failed; 2 for a usage error.
+int run(std::span<const std::string_view> args) {
+    RunRequest request;
+    if (const std::optional<std::string> reason = parse_run(args, request)) {
+        return usage_error(*reason);
+    }
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(request.root, &errors);
+    for (const std::string& error : errors) {
+        std::cerr << "invalid " << error << '\n';
+    }
+    if (!corpus) {
+        std::cerr << "invalid " << azri::ai::display_path(request.root)
+                  << ": needs the directories projects/ and tasks/\n";
+        return 1;
+    }
+    if (!errors.empty()) {
+        return 1;
+    }
+    const std::optional<std::vector<std::string>> tasks = select_tasks(*corpus, request.tasks);
+    if (!tasks) {
+        return 2;
+    }
+    std::vector<azri::ai::Arm> arms = request.arms;
+    if (arms.empty()) {
+        arms.assign(azri::ai::all_arms.begin(), azri::ai::all_arms.end());
+    }
+    std::vector<std::string> models = request.models;
+    if (models.empty()) {
+        models.assign(azri::ai::default_models.begin(), azri::ai::default_models.end());
+    }
+    azri::ai::RunSettings& settings = request.settings;
+    if (std::any_of(arms.begin(), arms.end(), azri::ai::is_azri_arm)) {
+        const std::optional<std::string> reference = azri::ai::read_corpus_text(request.reference);
+        if (!reference) {
+            std::cerr << "invalid " << azri::ai::display_path(request.reference)
+                      << ": cannot read the AZRI reference\n";
+            return 1;
+        }
+        settings.reference = *reference;
+    }
+    for (std::filesystem::path* path : {&settings.claude, &settings.tools.azri, &settings.tools.cxx,
+                                        &settings.tools.python, &settings.work, &settings.transcripts}) {
+        make_absolute(*path);
+    }
+    const std::optional<std::vector<azri::ai::Planned>> pending =
+        resume(request.results, azri::ai::schedule(models, arms, *tasks, settings.seed));
+    if (!pending) {
+        return 1;
+    }
+    std::error_code ignored;
+    std::filesystem::create_directories(settings.work, ignored);
+    std::filesystem::create_directories(settings.transcripts, ignored);
+    return run_all(*corpus, *pending, settings, request.results, request.jobs) ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -216,8 +573,7 @@ int main(int argc, char** argv) {
         return report(rest);
     }
     if (command == "run") {
-        std::cerr << "not implemented\n";
-        return 2;
+        return run(rest);
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

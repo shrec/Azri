@@ -1,0 +1,13 @@
+module Main
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let words: Vector<String> = args()
+    let mut index: Int64 = words.length()
+    while index > 0 {
+        index = index - 1
+        print(words[index].clone())
+    }
+    return ExitCode.Success
+}

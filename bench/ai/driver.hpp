@@ -1,0 +1,159 @@
+#pragma once
+
+// The `run` driver of the AI benchmark (Docs/plans/2026-12-07-azri-p3.md, card
+// P3-02; protocol: Docs/measurements/2026-12-07-p3.md, section Protocol): the
+// four arms, the Claude argv, the first and repair messages, the seeded
+// schedule with resume, one run of up to 4 rounds, and its run record.
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <ostream>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "cases.hpp"
+#include "lang.hpp"
+#include "stream.hpp"
+#include "tasks.hpp"
+
+namespace azri::ai {
+
+enum class Arm { python, cpp, azri_text, azri_mcp };
+
+inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
+inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
+                                                                "claude-sonnet-5-5"};
+inline constexpr std::size_t max_rounds = 4;
+inline constexpr std::chrono::seconds round_limit{900};
+inline constexpr std::chrono::seconds exit_limit{30};
+
+std::string_view arm_name(Arm arm);                // python | cpp | azri-text | azri-mcp
+std::optional<Arm> parse_arm(std::string_view name);
+Lang arm_lang(Arm arm);
+bool is_azri_arm(Arm arm);
+
+// <claude> -p --input-format stream-json --output-format stream-json --verbose
+//   --model <m> --restricted --strict-mcp-config --permission-prompts none
+//   --no-session-persistence --max-turns 40 --tools <T> --allowedTools <A>
+//   [--mcp-config <J>]   (azri-mcp only; J names `azri` as the server command)
+std::vector<std::string> claude_argv(const std::filesystem::path& claude, std::string_view model,
+                                     Arm arm, const std::filesystem::path& azri);
+
+// The first message: the parts of the plan in order, each ending in LF and
+// separated by one empty line. `description` is used for a brownfield task and
+// `reference` (the text of Docs/reference/azri-mvp.md) for the AZRI arms.
+std::string first_message(Arm arm, const Task& task, std::string_view description,
+                          std::string_view reference);
+
+// The hidden-case verdict on the workspace program after one round.
+struct Evaluation {
+    bool build_ok = false;
+    std::string build_output;
+    std::vector<CaseResult> results;  // one per hidden case, in order; empty when not built
+    std::size_t passed = 0;
+};
+bool all_passed(const Evaluation& evaluation);
+
+// The repair message after a round that did not pass: the build output, or at
+// most 3 failing cases (in hidden order) and the count of the rest.
+std::string repair_message(const Evaluation& evaluation, const std::vector<Case>& hidden);
+
+// One stdin line: {"type":"user","message":{"role":"user","content":<text>}} and LF.
+std::string user_line(std::string_view text);
+
+// One scheduled run; `order` is its 1-based position in the shuffled schedule.
+struct Planned {
+    std::string model;
+    Arm arm = Arm::python;
+    std::string task;
+    std::string key;  // <model>/<arm>/<task>
+    std::size_t order = 0;
+};
+
+// models x arms x tasks (duplicates dropped), sorted by (model, arm name, task),
+// then shuffled by Fisher-Yates over std::mt19937_64(seed): for i from n-1 down
+// to 1, j = rng() % (i+1), swap. Independent of the order of the inputs.
+std::vector<Planned> schedule(const std::vector<std::string>& models, const std::vector<Arm>& arms,
+                              const std::vector<std::string>& tasks, std::uint64_t seed);
+
+// The keys a runs.jsonl text already records (parse_records of report.hpp). A
+// last line without a final LF is torn: ignored, and `keep_bytes` (the bytes up
+// to the last LF) is what stays before the next append.
+struct RecordedRuns {
+    std::set<std::string, std::less<>> keys;
+    std::vector<std::string> errors;  // `line <n>: <reason>` of every unusable line
+    std::optional<std::size_t> torn_line;
+    std::size_t keep_bytes = 0;
+};
+RecordedRuns read_recorded(std::string_view text);
+
+// The planned runs whose key is not recorded, in schedule order.
+std::vector<Planned> pending_runs(const std::vector<Planned>& planned, const RecordedRuns& recorded);
+
+struct RoundRecord {
+    std::size_t round = 0;
+    Usage usage;  // zero when the round ended without a result event
+    double seconds = 0;
+    bool build_ok = false;
+    std::size_t passed = 0;
+    std::size_t total = 0;
+    std::vector<std::string> failed;  // every hidden case name when the build failed
+};
+
+struct RunRecord {
+    std::string key, label, task, kind, category;
+    std::optional<std::string> project;
+    Arm arm = Arm::python;
+    std::string model;
+    std::uint64_t seed = 0;
+    std::size_t order = 0;
+    std::string started;  // UTC ISO 8601, seconds, Z
+    std::string status = "ok";  // ok | timeout | error
+    std::string error;
+    std::optional<std::size_t> reference_bytes;  // AZRI arms only
+    std::vector<RoundRecord> rounds;
+    DiagnosticCounts diagnostics;
+    double seconds = 0;
+};
+
+// The derived fields of a run record.
+struct RunTotals {
+    bool first_pass = false;      // round 1 built and passed every hidden case
+    bool first_build_ok = false;  // round 1 built
+    bool green = false;           // some round passed every hidden case
+    std::size_t repair_rounds = max_rounds;  // green round - 1, or 4 when never green
+    std::int64_t tokens_input = 0;  // sum of input + cache_creation + cache_read
+    std::int64_t tokens_output = 0;
+    std::int64_t tokens_total = 0;
+};
+RunTotals run_totals(const RunRecord& record);
+
+// The compact one-line JSON of a record (no LF), fields in the plan's order.
+std::string record_json(const RunRecord& record);
+
+struct RunSettings {
+    std::filesystem::path claude;  // an executable path, never a shell shim
+    std::filesystem::path bench;   // absolute azri_ai_bench, for test.sh
+    Toolchain tools;
+    std::filesystem::path work;         // workspaces: <work>/<key with / -> _>/
+    std::filesystem::path transcripts;  // <transcripts>/<key with / -> _>.jsonl
+    std::string label;
+    std::uint64_t seed = 1;
+    std::string reference;  // Docs/reference/azri-mvp.md for the AZRI arms
+    bool keep = false;      // keep the workspace after the run
+    std::chrono::milliseconds round_timeout = round_limit;
+};
+
+// One run: workspace, claude, up to 4 rounds judged on the hidden cases, then
+// the record. Never throws for a run-level failure; that is status `error`.
+RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned,
+                  const RunSettings& settings);
+
+}  // namespace azri::ai
