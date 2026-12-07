@@ -451,3 +451,84 @@ TEST_CASE("AZ-E0106 a module line that does not match the file stem fails check 
     CHECK(outcome.out.empty());
     CHECK(outcome.err.find("AZ-E0106") != std::string::npos);
 }
+
+TEST_CASE("AZ-E0007 a misformatted file exits 3 for check, run and test and executes nothing") {
+    const Scratch scratch;
+    // kHello with a two-space indent; the module line matches the stem (§5.1).
+    const std::string text = program({
+        "module Layout",
+        "",
+        "entry main() -> ExitCode",
+        "effects: io.stdout",
+        "{",
+        "  print(\"hello\")",
+        "  return ExitCode.Success",
+        "}",
+    });
+    const std::string path = scratch.write("layout.azr", text);
+    for (const char* command : {"check", "run", "test"}) {
+        CAPTURE(command);
+        const Outcome outcome = cli({command, path});
+        CHECK(outcome.code == 3);
+        CHECK(outcome.out.empty());
+        CHECK(outcome.err.find("AZ-E0007") != std::string::npos);
+    }
+    CHECK(read_bytes(path) == text);
+    // `fmt` repairs it and every command then accepts the file.
+    CHECK(cli({"fmt", path}).code == 0);
+    CHECK(cli({"check", path}).code == 0);
+    const Outcome run = cli({"run", path});
+    CHECK(run.code == 0);
+    CHECK(run.out == "hello\n");
+}
+
+TEST_CASE("run --json writes the panic report as one JSON line on stderr") {
+    const Scratch scratch;
+    const std::string path = scratch.write("overflow.azr", kOverflow);
+    const Outcome outcome = cli({"run", "--json", path});
+    CHECK(outcome.code == 4);
+    CHECK(outcome.out == "before\n");
+    const std::vector<std::string> lines = lines_of(outcome.err);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front().front() == '{');
+    CHECK(lines.front().back() == '}');
+    CHECK(lines.front().find("AZ-P0001") != std::string::npos);
+    CHECK(lines.front().find("\"severity\":\"panic\"") != std::string::npos);
+    CHECK(lines.front().find("\"notes\":[{\"message\":\"at main\"") != std::string::npos);
+    // Without --json the text report is unchanged.
+    const Outcome text = cli({"run", path});
+    CHECK(text.code == 4);
+    CHECK(text.err.find("panic[AZ-P0001]") != std::string::npos);
+    CHECK(text.err.front() != '{');
+}
+
+TEST_CASE("run --json lists the call stack innermost first as notes") {
+    const Scratch scratch;
+    const std::string text = program({
+        "module NestedPanic",
+        "",
+        "fn divide(left: Int64, right: Int64) -> Int64",
+        "effects: none",
+        "{",
+        "    return left / right",
+        "}",
+        "",
+        "entry main() -> ExitCode",
+        "effects: io.stdout",
+        "{",
+        "    let quotient: Int64 = divide(left: 10, right: 0)",
+        "    print(quotient.to_string())",
+        "    return ExitCode.Success",
+        "}",
+    });
+    const Outcome outcome = cli({"run", "--json", scratch.write("nested_panic.azr", text)});
+    CHECK(outcome.code == 4);
+    const std::vector<std::string> lines = lines_of(outcome.err);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines.front().find("AZ-P0002") != std::string::npos);
+    const std::size_t inner = lines.front().find("\"message\":\"at divide\"");
+    const std::size_t outer = lines.front().find("\"message\":\"at main\"");
+    REQUIRE(inner != std::string::npos);
+    REQUIRE(outer != std::string::npos);
+    CHECK(inner < outer);
+}

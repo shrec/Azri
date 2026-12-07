@@ -321,6 +321,18 @@ Diagnostic Machine::report(const vm_detail::Panic& panic) {
     out_.flush();
     Diagnostic diagnostic{panic.code, Severity::panic, panic.message, panic.span, {}, std::nullopt};
     const SourceFile file(module_.path, module_.text);
+    if (hooks_.json_panic) {
+        // One object, one line: the call stack is its notes, innermost first, one
+        // `at <function>` note per frame, the same frames and spans as the text report.
+        Diagnostic json = diagnostic;
+        for (std::size_t depth = frames_.size(); depth > 0; --depth) {
+            const Span where = depth == frames_.size() ? panic.span : frames_[depth]->call_span;
+            json.notes.push_back(Note{"at " + frames_[depth - 1]->function->name, where});
+        }
+        err_ << render_json(file, {json});
+        err_.flush();
+        return diagnostic;
+    }
     std::string text = render_text(file, {diagnostic});
     // Innermost first: the panic site, then each caller at its call site.
     for (std::size_t depth = frames_.size(); depth > 0; --depth) {

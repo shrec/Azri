@@ -35,8 +35,11 @@ struct DestroyEvent {
 };
 
 // Observation points for tools and tests; the program cannot see them.
+// json_panic: write the panic report as one JSON object on one line (`--json`,
+// reference §6.3) instead of the text report.
 struct RunHooks {
     std::function<void(const DestroyEvent&)> on_destroy;
+    bool json_panic = false;
 };
 
 // Executes `entry main` (reference §6). Program output goes to `out` (print) and

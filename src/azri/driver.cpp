@@ -1,10 +1,13 @@
 #include "azri/driver.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
+#include "azri/format.hpp"
 #include "azri/lexer.hpp"
 #include "azri/ownership.hpp"
 #include "azri/parser.hpp"
@@ -14,6 +17,23 @@
 namespace azri {
 
 namespace {
+
+// The last stage (reference §1.8, §8.1): the file bytes must equal the
+// formatter output. The one fix replaces the whole file.
+void check_layout(const SourceFile& source, const ast::File& file, DiagnosticSink& sink) {
+    const std::string formatted = format_file(source, file);
+    if (formatted == source.text()) {
+        return;
+    }
+    const Span whole{0, static_cast<std::uint32_t>(source.text().size())};
+    sink.report(Diagnostic{"AZ-E0007",
+                           Severity::error,
+                           "layout differs from the canonical formatter output",
+                           whole,
+                           {},
+                           Fix{"replace the file with the formatter output",
+                               {TextEdit{whole, formatted}}}});
+}
 
 CheckResult run_stages(const SourceFile& source, bool for_run) {
     CheckResult result;
@@ -37,6 +57,11 @@ CheckResult run_stages(const SourceFile& source, bool for_run) {
     }
     if (typed && !sink.has_errors()) {
         check_ownership(source, *file, *resolved, *typed, sink);
+    }
+    // Layout never causes a false error elsewhere, and running it first would
+    // hide real errors, so it runs last.
+    if (typed && !sink.has_errors()) {
+        check_layout(source, *file, sink);
     }
 
     result.diagnostics = sink.all();

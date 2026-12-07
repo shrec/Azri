@@ -12,14 +12,15 @@
 // The driver: the full static check of reference §8.1 as one call.
 //
 // Stages, in order: lex and parse, resolve, check_types (the overload with the
-// SourceFile), check_ownership. A stage runs only when every earlier stage
-// reported no error (warnings do not stop it), so a later stage never reports
-// a false error caused by an earlier one. Lexing and parsing are one stage: the
-// parser always runs after the lexer, so lexical and syntax errors are reported
-// together.
+// SourceFile), check_ownership, layout. A stage runs only when every earlier
+// stage reported no error (warnings do not stop it), so a later stage never
+// reports a false error caused by an earlier one. Lexing and parsing are one
+// stage: the parser always runs after the lexer, so lexical and syntax errors
+// are reported together.
 //
-// What this driver does not report: AZ-E0007 (layout differs from the canonical
-// formatter output, reference §1.8) has no implementation in any stage yet.
+// Layout is the last stage: AZ-E0007 (the file differs from format_file of its
+// tree, reference §1.8) is reported only when every other stage was clean. Its
+// span is the whole file and its fix replaces the whole file.
 namespace azri {
 
 // The outcome of check_source. `diagnostics` holds every diagnostic of every

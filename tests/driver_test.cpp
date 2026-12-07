@@ -167,3 +167,83 @@ TEST_CASE("a moved CheckResult keeps its tree and programs valid") {
     CHECK(out.str() == "hello\n");
     CHECK(err.str().empty());
 }
+
+namespace {
+
+// kHello with a two-space indent: it parses and type-checks, only its layout
+// is wrong (§1.8 L3).
+const std::string kMisformatted = program({
+    "module Test",
+    "",
+    "entry main() -> ExitCode",
+    "effects: io.stdout",
+    "{",
+    "  print(\"hello\")",
+    "  return ExitCode.Success",
+    "}",
+});
+
+}  // namespace
+
+TEST_CASE("AZ-E0007 a misformatted file gets one diagnostic and its fix is accepted") {
+    const azri::SourceFile source("test.azr", kMisformatted);
+    for (const bool for_run : {false, true}) {
+        CAPTURE(for_run);
+        const azri::CheckResult result =
+            for_run ? azri::check_source_for_run(source) : azri::check_source(source);
+        REQUIRE(result.diagnostics.size() == 1);
+        const azri::Diagnostic& diagnostic = result.diagnostics.front();
+        CHECK(diagnostic.code == "AZ-E0007");
+        CHECK(diagnostic.severity == azri::Severity::error);
+        CHECK(diagnostic.message == "layout differs from the canonical formatter output");
+        CHECK(diagnostic.span.start == 0U);
+        CHECK(diagnostic.span.end == source.text().size());
+        CHECK(result.has_errors());
+        CHECK(result.file == nullptr);
+        CHECK(result.typed == nullptr);
+        REQUIRE(diagnostic.fix.has_value());
+        CHECK(diagnostic.fix->edits.size() == 1);
+
+        const std::string fixed = azri::apply_fix(source.text(), *diagnostic.fix);
+        CHECK(fixed == kHello);
+        const azri::SourceFile again("test.azr", fixed);
+        const azri::CheckResult recheck =
+            for_run ? azri::check_source_for_run(again) : azri::check_source(again);
+        CHECK(recheck.diagnostics.empty());
+        CHECK_FALSE(recheck.has_errors());
+    }
+}
+
+TEST_CASE("layout is the last stage: a misformatted file with a type error reports only the type error") {
+    const azri::SourceFile source("test.azr", program({
+        "module Test",
+        "",
+        "entry main() -> ExitCode",
+        "effects: none",
+        "{",
+        "  let value: Int64 = \"text\"",
+        "  return ExitCode.Success",
+        "}",
+    }));
+    const azri::CheckResult result = azri::check_source(source);
+    CHECK(result.has_errors());
+    CHECK(has_code(result, "AZ-E0301"));
+    CHECK_FALSE(has_code(result, "AZ-E0007"));
+}
+
+TEST_CASE("layout is checked after the run-only AZ-E0701") {
+    const azri::SourceFile source("test.azr", program({
+        "module Test",
+        "",
+        "fn double(value: Int64) -> Int64",
+        "effects: none",
+        "{",
+        "  return value * 2",
+        "}",
+    }));
+    const azri::CheckResult checked = azri::check_source(source);
+    CHECK(has_code(checked, "AZ-E0007"));
+    const azri::CheckResult run = azri::check_source_for_run(source);
+    CHECK(has_code(run, "AZ-E0701"));
+    CHECK_FALSE(has_code(run, "AZ-E0007"));
+}

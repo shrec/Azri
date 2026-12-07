@@ -163,8 +163,11 @@ int command_run(const Invocation& invocation, const SourceFile& source, std::ost
     if (!module) {
         return exit_diagnostics;
     }
-    // The VM prints a panic report to `err` and returns exit code 4.
-    return run_module(*module, invocation.program_args, out, err).exit_code;
+    // The VM prints a panic report to `err` (one JSON line under --json) and
+    // returns exit code 4.
+    RunHooks hooks;
+    hooks.json_panic = invocation.json;
+    return run_module(*module, invocation.program_args, out, err, hooks).exit_code;
 }
 
 void print_case(std::ostream& out, std::string_view verdict, const ir::TestCase& test_case) {
@@ -177,11 +180,13 @@ int command_test(const Invocation& invocation, const SourceFile& source, std::os
     if (!module) {
         return exit_diagnostics;
     }
+    RunHooks hooks;
+    hooks.json_panic = invocation.json;
     std::size_t passed = 0;
     std::size_t failed = 0;
     for (std::size_t index = 0; index < module->tests.size(); ++index) {
         const ir::TestCase& test_case = module->tests[index];
-        const TestCaseResult result = run_test_case(*module, index, out, err);
+        const TestCaseResult result = run_test_case(*module, index, out, err, hooks);
         if (result.status == TestStatus::panicked) {
             // A panic aborts the whole run (§6.3); its report is already on `err`.
             return exit_panic;
