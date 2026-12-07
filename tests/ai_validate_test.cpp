@@ -56,13 +56,15 @@ struct Outcome {
     std::string out;
 };
 
-Outcome validate(const fs::path& root, std::size_t min_tasks = 0) {
+// `jobs` 0 is the core-derived default the other tests and the ctest use.
+Outcome validate(const fs::path& root, std::size_t min_tasks = 0, std::size_t jobs = 0) {
     azri::ai::ValidateOptions options;
     options.root = root;
     options.min_lines = 1;
     options.min_tasks = min_tasks;
     options.tools = azri::ai::default_toolchain();
     options.scratch = Scratch::directory() / "build";
+    options.jobs = jobs;
     std::ostringstream out;
     Outcome outcome;
     outcome.code = azri::ai::validate_command(options, out);
@@ -146,6 +148,36 @@ TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks")
           std::string::npos);
     CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: zero") !=
           std::string::npos);
+    CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
+}
+
+TEST_CASE("validate prints the same output and exit code on one worker and on four") {
+    const Scratch scratch;
+    const Outcome one = validate(fixtures(), 0, 1);
+    const Outcome four = validate(fixtures(), 0, 4);
+    CHECK(four.out == one.out);
+    CHECK(four.code == one.code);
+    // The one-worker output is the sequential one the test above expects: the two
+    // invalid tasks in corpus order, one line per language in the order azri,
+    // python, cpp.
+    CHECK(one.code == 1);
+    const std::vector<std::string> lines = lines_of(one.out);
+    REQUIRE(lines.size() == 6);
+    const std::vector<std::string> langs{"azri", "python", "cpp"};
+    const std::vector<std::string> sources{"main.azr", "main.py", "main.cpp"};
+    for (std::size_t index = 0; index < langs.size(); ++index) {
+        const std::string reference = lines.at(index);
+        CAPTURE(reference);
+        CHECK(reference.starts_with("invalid "));
+        CHECK(reference.find("/tasks/green-ref-fails/ref/" + sources[index] +
+                             ": the reference fails hidden cases: ") != std::string::npos);
+        const std::string base = lines.at(langs.size() + index);
+        CAPTURE(base);
+        CHECK(base.starts_with("invalid "));
+        CHECK(base.find("/tasks/sum-base-passes") != std::string::npos);
+        CHECK(base.find(": the base " + langs[index] +
+                        " program already passes every hidden case") != std::string::npos);
+    }
     CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
 }
 

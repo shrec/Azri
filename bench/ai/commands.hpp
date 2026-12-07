@@ -19,11 +19,17 @@ struct ValidateOptions {
     Toolchain tools;
     // Build directories; removed before and after the run.
     std::filesystem::path scratch;
+    // Worker threads for the build-and-run units. 0 derives it from the core
+    // count: max(1, cores - cores / 4), leaving 25% of the cores as headroom
+    // (1 when the core count is unknown). The output never depends on it.
+    std::size_t jobs = 0;
 };
 
 // Gates 1-6. Every failure prints `invalid <path>: <reason>`; after all of them
 // the result is 1. Success prints `<n> projects, <m> tasks valid` and returns 0.
 // Without a Python interpreter it prints `python3 not found` and returns 1.
+// The units (one per project and language, then one per task and language) run
+// on `jobs` threads, and the lines print in the sequential order.
 int validate_command(const ValidateOptions& options, std::ostream& out);
 
 struct TestOptions {

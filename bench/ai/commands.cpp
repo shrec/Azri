@@ -2,12 +2,18 @@
 
 #include "commands.hpp"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstddef>
+#include <exception>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "cases.hpp"
@@ -71,40 +77,129 @@ std::string lang_dir(Lang lang) {
     return std::string(lang_name(lang));
 }
 
-class Validator {
+// The worker count validate uses when ValidateOptions::jobs is 0: the core
+// count minus a quarter of it, so 25% of the cores stay free as headroom for the
+// rest of the machine (an interactive server, the build that runs the gate). At
+// least 1, and 1 when the core count is unknown.
+std::size_t derived_validate_jobs() {
+    const std::size_t cores = std::thread::hardware_concurrency();
+    if (cores == 0) {
+        return 1;
+    }
+    return std::max<std::size_t>(1, cores - cores / 4);
+}
+
+// Calls work(0), ..., work(count - 1), each exactly once, on at most `jobs`
+// threads; the calling thread is one of them. Every index writes only its own
+// state, so the outcome does not depend on `jobs`. An exception is held until
+// every thread has joined; then the one of the lowest index is rethrown.
+template <typename Work>
+void run_parallel(std::size_t count, std::size_t jobs, const Work& work) {
+    std::vector<std::exception_ptr> errors(count);
+    std::atomic<std::size_t> next{0};
+    const auto drain = [&work, &errors, &next, count] {
+        for (std::size_t index = next.fetch_add(1); index < count; index = next.fetch_add(1)) {
+            try {
+                work(index);
+            } catch (...) {
+                errors[index] = std::current_exception();
+            }
+        }
+    };
+    {
+        const std::size_t threads = std::min(std::max<std::size_t>(jobs, 1), count);
+        std::vector<std::jthread> helpers;
+        helpers.reserve(threads);
+        for (std::size_t helper = 1; helper < threads; ++helper) {
+            helpers.emplace_back(drain);
+        }
+        drain();
+    }  // the helpers join here
+    for (const std::exception_ptr& error : errors) {
+        if (error) {
+            std::rethrow_exception(error);
+        }
+    }
+}
+
+// The `invalid` lines of one unit of work, kept apart so that units can run
+// concurrently and still print in the sequential order.
+class Report {
 public:
-    Validator(const ValidateOptions& options, std::ostream& out) : options_(options), out_(out) {}
-
-    std::size_t failures() const { return failures_; }
-
-    void report(const std::string& line) {
-        out_ << "invalid " << line << '\n';
-        ++failures_;
+    void add(const std::string& line) { lines_.push_back("invalid " + line + "\n"); }
+    void add(const fs::path& path, const std::string& reason) {
+        add(display_path(path) + ": " + reason);
     }
-    void report(const fs::path& path, const std::string& reason) {
-        report(display_path(path) + ": " + reason);
+    void append(const Report& other) {
+        lines_.insert(lines_.end(), other.lines_.begin(), other.lines_.end());
     }
-
-    void check_project(const Project& project);
-    void check_task(const Corpus& corpus, const Task& task);
+    bool empty() const { return lines_.empty(); }
+    void print(std::ostream& out) const {
+        for (const std::string& line : lines_) {
+            out << line;
+        }
+    }
 
 private:
-    BuildResult prepare(Lang lang, std::string_view source, const fs::path& dir);
-    void check_base(const Task& task, Lang lang);
-    void check_reference(const Corpus& corpus, const Task& task, Lang lang);
-    std::vector<CaseResult> run(Lang lang, const fs::path& dir, const std::vector<Case>& cases) {
-        return run_cases(lang, dir, cases, options_.tools, options_.scratch / "cases");
+    std::vector<std::string> lines_;
+};
+
+// A phase 1 unit: one program of one project. `cases` is null for a project
+// whose cases.json is unusable; such a unit only carries that report.
+struct ProjectUnit {
+    const Project* project = nullptr;
+    Lang lang = Lang::azri;
+    const std::vector<Case>* cases = nullptr;
+    Report report;
+    std::optional<fs::path> built;  // the directory of the built program
+};
+
+// A phase 2 unit: one task in one language.
+struct TaskUnit {
+    const Task* task = nullptr;
+    Lang lang = Lang::azri;
+    Report report;
+};
+
+// Where a unit runs its cases: next to its own build directory, never shared.
+fs::path cases_dir(const fs::path& home, Lang lang) {
+    return home / ("cases-" + lang_dir(lang));
+}
+
+class Validator {
+public:
+    Validator(const ValidateOptions& options, std::size_t jobs) : options_(options), jobs_(jobs) {}
+
+    void check_projects(const Corpus& corpus, Report& out);
+    std::size_t check_tasks(const Corpus& corpus, Report& out) const;
+
+private:
+    BuildResult prepare(Lang lang, std::string_view source, const fs::path& dir) const;
+    void check_program(ProjectUnit& unit) const;
+    void check_task(const Corpus& corpus, TaskUnit& unit) const;
+    void check_base(const Task& task, Lang lang, const fs::path& cases, Report& report) const;
+    void check_reference(const Corpus& corpus, const Task& task, Lang lang, const fs::path& cases,
+                         Report& report) const;
+    std::vector<CaseResult> run(Lang lang, const fs::path& dir, const std::vector<Case>& cases,
+                                const fs::path& scratch) const {
+        return run_cases(lang, dir, cases, options_.tools, scratch);
+    }
+    fs::path project_home(const Project& project) const {
+        return options_.scratch / "projects" / utf8_path(project.name);
+    }
+    fs::path task_home(const Task& task) const {
+        return options_.scratch / "tasks" / utf8_path(task.id);
     }
 
     const ValidateOptions& options_;
-    std::ostream& out_;
-    std::size_t failures_ = 0;
-    std::map<std::string, fs::path> built_bases_;  // "<project>/<lang>" -> its built program
+    std::size_t jobs_;
+    // "<project>/<lang>" -> its built program; filled after phase 1, read-only in phase 2.
+    std::map<std::string, fs::path> built_bases_;
 };
 
 // Writes `source` into the fresh directory `dir` and builds it there, so no
 // build product ever lands in the corpus.
-BuildResult Validator::prepare(Lang lang, std::string_view source, const fs::path& dir) {
+BuildResult Validator::prepare(Lang lang, std::string_view source, const fs::path& dir) const {
     std::error_code ignored;
     fs::remove_all(dir, ignored);
     fs::create_directories(dir, ignored);
@@ -117,88 +212,159 @@ BuildResult Validator::prepare(Lang lang, std::string_view source, const fs::pat
     return build(lang, dir, options_.tools);
 }
 
-// Gate 1: the three programs build, pass cases.json and have a valid size.
-void Validator::check_project(const Project& project) {
-    const fs::path cases_path = project.dir / "cases.json";
-    const std::optional<std::string> cases_text = read_corpus_text(cases_path);
-    std::string error = "cannot read";
-    std::optional<std::vector<Case>> cases;
-    if (cases_text) {
-        cases = parse_cases(*cases_text, &error);
-    }
-    if (!cases) {
-        report(cases_path, error);
-        return;
-    }
-    for (const Lang lang : all_langs) {
-        const fs::path program = project.dir / std::string(source_name(lang));
-        const std::optional<std::string> source = read_corpus_text(program);
-        if (!source) {
-            report(program, "cannot read");
+// Phase 1, gate 1: one unit per project and language. cases.json is read first,
+// sequentially, so a project whose cases are unusable reports once. Each
+// project's scratch directory is created here, before any unit runs, so
+// concurrent units only ever create their own leaf directories.
+void Validator::check_projects(const Corpus& corpus, Report& out) {
+    std::vector<std::vector<Case>> cases(corpus.projects.size());
+    std::vector<ProjectUnit> units;
+    for (std::size_t index = 0; index < corpus.projects.size(); ++index) {
+        const Project& project = corpus.projects[index];
+        const fs::path cases_path = project.dir / "cases.json";
+        const std::optional<std::string> cases_text = read_corpus_text(cases_path);
+        std::string error = "cannot read";
+        std::optional<std::vector<Case>> parsed;
+        if (cases_text) {
+            parsed = parse_cases(*cases_text, &error);
+        }
+        if (!parsed) {
+            ProjectUnit unit;
+            unit.project = &project;
+            unit.report.add(cases_path, error);
+            units.push_back(std::move(unit));
             continue;
         }
-        const std::size_t lines = count_lines(*source);
-        if (lines < options_.min_lines || lines > max_program_lines) {
-            report(program, "has " + std::to_string(lines) + " lines, not between " +
-                                std::to_string(options_.min_lines) + " and " +
-                                std::to_string(max_program_lines));
+        cases[index] = std::move(*parsed);
+        std::error_code ignored;
+        fs::create_directories(project_home(project), ignored);
+        for (const Lang lang : all_langs) {
+            ProjectUnit unit;
+            unit.project = &project;
+            unit.lang = lang;
+            unit.cases = &cases[index];
+            units.push_back(std::move(unit));
         }
-        const fs::path dir = options_.scratch / "projects" / utf8_path(project.name) / lang_dir(lang);
-        const BuildResult built = prepare(lang, *source, dir);
-        if (!built.ok) {
-            report(program, "does not build: " + first_line(built.output));
-            continue;
-        }
-        built_bases_[project.name + "/" + lang_dir(lang)] = dir;
-        const std::vector<CaseResult> results = run(lang, dir, *cases);
-        if (!all_passed(results)) {
-            report(program, "fails cases.json cases: " + failed_names(results));
+    }
+    run_parallel(units.size(), jobs_,
+                 [this, &units](std::size_t index) { check_program(units[index]); });
+    for (const ProjectUnit& unit : units) {
+        out.append(unit.report);
+        if (unit.built) {
+            built_bases_[unit.project->name + "/" + lang_dir(unit.lang)] = *unit.built;
         }
     }
 }
 
-// Gate 4, first half: the base program fails at least one hidden case.
-void Validator::check_base(const Task& task, Lang lang) {
+// Gate 1 for one program: it has a valid size, builds and passes cases.json.
+void Validator::check_program(ProjectUnit& unit) const {
+    if (unit.cases == nullptr) {
+        return;  // the unit only carries its project's cases.json report
+    }
+    const Lang lang = unit.lang;
+    const fs::path program = unit.project->dir / std::string(source_name(lang));
+    const std::optional<std::string> source = read_corpus_text(program);
+    if (!source) {
+        unit.report.add(program, "cannot read");
+        return;
+    }
+    const std::size_t lines = count_lines(*source);
+    if (lines < options_.min_lines || lines > max_program_lines) {
+        unit.report.add(program, "has " + std::to_string(lines) + " lines, not between " +
+                                     std::to_string(options_.min_lines) + " and " +
+                                     std::to_string(max_program_lines));
+    }
+    const fs::path home = project_home(*unit.project);
+    const fs::path dir = home / lang_dir(lang);
+    const BuildResult built = prepare(lang, *source, dir);
+    if (!built.ok) {
+        unit.report.add(program, "does not build: " + first_line(built.output));
+        return;
+    }
+    unit.built = dir;
+    const std::vector<CaseResult> results = run(lang, dir, *unit.cases, cases_dir(home, lang));
+    if (!all_passed(results)) {
+        unit.report.add(program, "fails cases.json cases: " + failed_names(results));
+    }
+}
+
+// Gate 4, first half: the base program fails at least one hidden case. Bases are
+// only read here, so units of different tasks may run the same base at once,
+// each in its own case directories.
+void Validator::check_base(const Task& task, Lang lang, const fs::path& cases,
+                           Report& report) const {
     const auto found = built_bases_.find(task.project.value_or("") + "/" + lang_dir(lang));
     if (found == built_bases_.end()) {
         return;  // a base that does not build fails every case (reported with its project)
     }
-    if (all_passed(run(lang, found->second, task.hidden))) {
-        report(task.dir, "the base " + lang_dir(lang) + " program already passes every hidden case");
+    if (all_passed(run(lang, found->second, task.hidden, cases))) {
+        report.add(task.dir,
+                   "the base " + lang_dir(lang) + " program already passes every hidden case");
     }
 }
 
 // Gate 4, second half, and gate 5: the reference builds and passes every hidden case.
-void Validator::check_reference(const Corpus& corpus, const Task& task, Lang lang) {
+void Validator::check_reference(const Corpus& corpus, const Task& task, Lang lang,
+                                const fs::path& cases, Report& report) const {
     std::string error;
     const std::optional<std::string> source = reference_source(corpus, task, lang, &error);
     if (!source) {
-        report(error);
+        report.add(error);
         return;
     }
     const std::string suffix = task.kind == "brownfield" ? ".edits" : "";
     const fs::path reference = task.dir / "ref" / (std::string(source_name(lang)) + suffix);
-    const fs::path dir = options_.scratch / "tasks" / utf8_path(task.id) / lang_dir(lang);
+    const fs::path dir = task_home(task) / lang_dir(lang);
     const BuildResult built = prepare(lang, *source, dir);
     if (!built.ok) {
-        report(reference, "the reference does not build: " + first_line(built.output));
+        report.add(reference, "the reference does not build: " + first_line(built.output));
     } else {
-        const std::vector<CaseResult> results = run(lang, dir, task.hidden);
+        const std::vector<CaseResult> results = run(lang, dir, task.hidden, cases);
         if (!all_passed(results)) {
-            report(reference, "the reference fails hidden cases: " + failed_names(results));
+            report.add(reference, "the reference fails hidden cases: " + failed_names(results));
         }
     }
     std::error_code ignored;
     fs::remove_all(dir, ignored);
 }
 
-void Validator::check_task(const Corpus& corpus, const Task& task) {
-    for (const Lang lang : all_langs) {
-        if (task.kind == "brownfield") {
-            check_base(task, lang);
-        }
-        check_reference(corpus, task, lang);
+void Validator::check_task(const Corpus& corpus, TaskUnit& unit) const {
+    const fs::path cases = cases_dir(task_home(*unit.task), unit.lang);
+    if (unit.task->kind == "brownfield") {
+        check_base(*unit.task, unit.lang, cases, unit.report);
     }
+    check_reference(corpus, *unit.task, unit.lang, cases, unit.report);
+}
+
+// Phase 2, gates 4 and 5: one unit per task and language. It runs only after
+// phase 1 has finished, because the base checks run the bases phase 1 built. A
+// task is valid when none of its units reported. Returns the valid task count.
+std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
+    std::vector<TaskUnit> units;
+    units.reserve(corpus.tasks.size() * all_langs.size());
+    for (const Task& task : corpus.tasks) {
+        std::error_code ignored;
+        fs::create_directories(task_home(task), ignored);
+        for (const Lang lang : all_langs) {
+            TaskUnit unit;
+            unit.task = &task;
+            unit.lang = lang;
+            units.push_back(std::move(unit));
+        }
+    }
+    run_parallel(units.size(), jobs_, [this, &corpus, &units](std::size_t index) {
+        check_task(corpus, units[index]);
+    });
+    std::size_t valid_tasks = 0;
+    for (std::size_t first = 0; first < units.size(); first += all_langs.size()) {
+        bool valid = true;
+        for (std::size_t index = first; index < first + all_langs.size(); ++index) {
+            out.append(units[index].report);
+            valid = valid && units[index].report.empty();
+        }
+        valid_tasks += valid ? 1 : 0;
+    }
+    return valid_tasks;
 }
 
 // Prints at most `limit` bytes of `text`, ending with a LF when it is not empty.
@@ -212,6 +378,9 @@ void print_block(std::ostream& out, std::string_view text, std::size_t limit) {
 
 }  // namespace
 
+// Every line is collected per unit and printed after both phases, in the order
+// of the sequential loop (load errors, projects x languages, tasks x languages,
+// base before reference), so the output is the same for every worker count.
 int validate_command(const ValidateOptions& options, std::ostream& out) {
     if (options.tools.python.empty()) {
         out << "python3 not found\n";
@@ -219,30 +388,26 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
     }
     std::error_code ignored;
     fs::remove_all(options.scratch, ignored);
-    Validator validator(options, out);
+    Report report;
     std::vector<std::string> errors;
     const std::optional<Corpus> corpus = load_corpus(options.root, &errors);
     for (const std::string& error : errors) {
-        validator.report(error);
+        report.add(error);
     }
     std::size_t valid_tasks = 0;
     if (corpus) {
-        for (const Project& project : corpus->projects) {
-            validator.check_project(project);
-        }
-        for (const Task& task : corpus->tasks) {
-            const std::size_t before = validator.failures();
-            validator.check_task(*corpus, task);
-            valid_tasks += validator.failures() == before ? 1 : 0;
-        }
+        Validator validator(options, options.jobs == 0 ? derived_validate_jobs() : options.jobs);
+        validator.check_projects(*corpus, report);
+        valid_tasks = validator.check_tasks(*corpus, report);
         if (valid_tasks < options.min_tasks) {
-            validator.report(options.root / "tasks",
-                             std::to_string(valid_tasks) + " valid tasks, fewer than --min-tasks " +
-                                 std::to_string(options.min_tasks));
+            report.add(options.root / "tasks", std::to_string(valid_tasks) +
+                                                   " valid tasks, fewer than --min-tasks " +
+                                                   std::to_string(options.min_tasks));
         }
     }
     fs::remove_all(options.scratch, ignored);
-    if (!corpus || validator.failures() > 0) {
+    report.print(out);
+    if (!corpus || !report.empty()) {
         return 1;
     }
     out << corpus->projects.size() << " projects, " << valid_tasks << " tasks valid\n";
