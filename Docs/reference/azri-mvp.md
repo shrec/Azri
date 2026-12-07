@@ -706,6 +706,8 @@ azri fmt   <file.azr>
 
 - `check` runs the full static check (lexing, layout, syntax, names, types, effects, ownership and references, policy) without executing anything [spec].
 - The check runs in stages: lexing and syntax; names; types, effects, contracts and policy; ownership and references. A stage runs only when every earlier stage reported no error (warnings do not stop it), so a later stage never reports a false error caused by an earlier one [owner decision].
+- Layout (AZ-E0007, §1.8) is the last stage: it runs only when every other stage reported no error [proposal]. A layout difference never causes a false error in another stage, so checking it first would only hide real errors behind one that `azri fmt` removes; checked last, it costs at most one extra round. Like every error, AZ-E0007 stops `run` and `test`.
+- The run-only AZ-E0701 (no `entry main`) belongs to the types stage of `run` [proposal].
 - `run` always performs the full check first and executes only when no error remains [spec]. `program-args` reach the program through `args()` [proposal].
 - `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].

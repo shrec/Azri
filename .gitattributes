@@ -1,0 +1,4 @@
+# AZRI source must be LF on every checkout (reference §1.8 L1); a CRLF copy
+# would fail `azri check` with AZ-E0007 on Windows.
+*.azr  text eol=lf
+*.azrn text eol=lf
