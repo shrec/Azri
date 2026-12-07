@@ -2,3 +2,8 @@
 # would fail `azri check` with AZ-E0007 on Windows.
 *.azr  text eol=lf
 *.azrn text eol=lf
+
+# Benchmark edit blocks (bench/ai, P3) use 7-character <<<<<<< FIND / ======= /
+# >>>>>>> REPLACE markers on purpose. Without this, `git diff --check` reports
+# every block as a leftover merge conflict marker.
+*.edits conflict-marker-size=32
