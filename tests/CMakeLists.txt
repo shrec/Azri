@@ -1,5 +1,7 @@
-add_executable(azri_tests test_main.cpp cli_test.cpp doc_lint.cpp doc_lint_test.cpp
-  source_test.cpp diag_test.cpp lexer_test.cpp)
+# Every tests/*.cpp belongs to azri_tests (globbed so parallel cards never
+# collide on one source list).
+file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
 target_compile_definitions(azri_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
