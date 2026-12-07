@@ -786,7 +786,7 @@ Reply Workspace::execute(Command command, std::string_view file,
         return refuse(loaded.prefix, *loaded.refusal);
     }
     RunHooks hooks;
-    hooks.step_limit = step_limit;
+    hooks.step_limit = step_limit_;
     BoundedOutput out;  // kMaxRunOutputBytes each, so a print loop cannot flood a reply
     BoundedOutput err;
     const int code = run_command_with_receipt(command, *loaded.entry->source, native(root_, file),

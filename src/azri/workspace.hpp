@@ -41,7 +41,11 @@ struct EditRequest {
 class Workspace {
 public:
     // "Run limits" [proposal]: VM instructions per `run`, and per test case of `test`.
-    static constexpr std::uint64_t step_limit = 100'000'000;
+    static constexpr std::uint64_t default_step_limit = 100'000'000;
+
+    // This workspace's limit; starts at default_step_limit (tests lower it).
+    void set_step_limit(std::uint64_t limit) { step_limit_ = limit; }
+    std::uint64_t step_limit() const { return step_limit_; }
 
     explicit Workspace(std::filesystem::path root, std::string default_author = "unknown")
         : root_(std::move(root)), default_author_(std::move(default_author)) {}
@@ -114,6 +118,7 @@ private:
     std::string default_author_;
     std::map<std::string, std::shared_ptr<Entry>> cache_;  // the disk view, by workspace path
     std::optional<Transaction> transaction_;
+    std::uint64_t step_limit_ = default_step_limit;
 };
 
 }  // namespace azri

@@ -168,6 +168,9 @@ public:
                          std::string(text->as_string().value_or(std::string_view{}))};
     }
 
+    // The Workspace every request of this session is served over.
+    azri::Workspace& workspace() { return workspace_; }
+
 private:
     azri::Workspace workspace_;
 };
@@ -348,11 +351,21 @@ TEST_CASE("mcp tools end to end: initialize, list, read, stale and current edit,
         session.tool("edit", R"({"file":"spin.azr","op":"create","text":)" + quote(kSpin) + "}");
     CAPTURE(created.text);
     REQUIRE(created.text.rfind("committed r2\n", 0) == 0);
+    session.workspace().set_step_limit(100'000);
     const ToolReply spun = session.tool("run", R"({"file":"spin.azr"})");
     CAPTURE(spun.text);
     CHECK_FALSE(spun.is_error);
     CHECK(spun.text.rfind("exit 4\n--- stderr\npanic[AZ-P0010]: spin.azr:", 0) == 0);
     CHECK(spun.text.find(": step limit exceeded\n") != std::string::npos);
+}
+
+TEST_CASE("workspace step limit: the production default is pinned at 100,000,000") {
+    static_assert(azri::Workspace::default_step_limit == 100'000'000);
+    CHECK(azri::Workspace::default_step_limit == 100'000'000);
+    azri::Workspace workspace(Scratch::directory());
+    CHECK(workspace.step_limit() == azri::Workspace::default_step_limit);
+    workspace.set_step_limit(5);
+    CHECK(workspace.step_limit() == 5);
 }
 
 TEST_CASE("mcp tools: AZ-W0002 under run names the workspace path") {
