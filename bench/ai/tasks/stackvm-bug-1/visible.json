@@ -1,0 +1,3 @@
+[
+  {"name": "trailing-comment-after-instruction", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 5 # five\nprint\n"}, "stdout": "5\n", "exit": 0}
+]

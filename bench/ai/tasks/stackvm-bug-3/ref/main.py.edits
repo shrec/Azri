@@ -1,0 +1,7 @@
+<<<<<<< FIND
+        if not is_letter(ord(text[index])):
+=======
+        byte = ord(text[index])
+        digit = byte >= 48 and byte <= 57
+        if not (is_letter(byte) or digit):
+>>>>>>> REPLACE

@@ -1,0 +1,3 @@
+[
+  {"name": "tab-indent", "args": ["run", "prog.svm"], "files": {"prog.svm": "\tpush 4\n\tprint\n"}, "stdout": "4\n", "exit": 0}
+]

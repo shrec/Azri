@@ -1,0 +1,12 @@
+[
+  {"name": "runtime-error-format", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 1\npush 0\ndiv\n"}, "stdout": "error: division by zero (line 3)\n", "exit": 1},
+  {"name": "unknown-instruction-format", "args": ["check", "prog.svm"], "files": {"prog.svm": "push 1\nfoo\n"}, "stdout": "error: unknown instruction foo (line 2)\n", "exit": 1},
+  {"name": "wrong-operand-count-format", "args": ["check", "prog.svm"], "files": {"prog.svm": "push 1\npop 2\n"}, "stdout": "error: wrong operand count for pop (line 2)\n", "exit": 1},
+  {"name": "bad-number-format", "args": ["check", "prog.svm"], "files": {"prog.svm": "push abc\n"}, "stdout": "error: bad number abc (line 1)\n", "exit": 1},
+  {"name": "invalid-label-format", "args": ["check", "prog.svm"], "files": {"prog.svm": "my-label:\n"}, "stdout": "error: invalid label my-label (line 1)\n", "exit": 1},
+  {"name": "duplicate-label-format", "args": ["dump", "prog.svm"], "files": {"prog.svm": "start:\nstart:\n"}, "stdout": "error: duplicate label start (line 2)\n", "exit": 1},
+  {"name": "unknown-label-format", "args": ["labels", "prog.svm"], "files": {"prog.svm": "jmp nowhere\n"}, "stdout": "error: unknown label nowhere (line 1)\n", "exit": 1},
+  {"name": "step-limit-format", "args": ["run", "prog.svm"], "files": {"prog.svm": "top:\njmp top\n"}, "stdout": "error: step limit exceeded (line 2)\n", "exit": 1},
+  {"name": "output-then-error-format", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 6\nprint\npop\n"}, "stdout": "6\nerror: stack underflow (line 3)\n", "exit": 1},
+  {"name": "cannot-read-unchanged", "args": ["run", "absent.svm"], "files": {}, "stdout": "error: cannot read absent.svm\n", "exit": 1}
+]

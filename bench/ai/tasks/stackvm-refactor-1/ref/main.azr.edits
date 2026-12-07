@@ -1,0 +1,31 @@
+<<<<<<< FIND
+    if instr.name == "push" {
+        if machine.stack.length() >= 16 {
+=======
+    if instr.name == "push" {
+        if machine.stack.length() >= 32 {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if instr.name == "dup" {
+        if machine.stack.length() >= 16 {
+=======
+    if instr.name == "dup" {
+        if machine.stack.length() >= 32 {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if instr.name == "over" {
+        if machine.stack.length() >= 16 {
+=======
+    if instr.name == "over" {
+        if machine.stack.length() >= 32 {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if is_load {
+        if machine.stack.length() >= 16 {
+=======
+    if is_load {
+        if machine.stack.length() >= 32 {
+>>>>>>> REPLACE

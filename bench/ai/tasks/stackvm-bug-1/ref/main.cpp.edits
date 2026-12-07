@@ -1,0 +1,16 @@
+<<<<<<< FIND
+    std::size_t index = 0;
+    while (index < line.size() && is_space(static_cast<unsigned char>(line[index]))) {
+        index = index + 1;
+    }
+    if (index < line.size() && line[index] == '#') {
+        return "";
+    }
+    return line;
+=======
+    std::size_t end = 0;
+    while (end < line.size() && line[end] != '#') {
+        end = end + 1;
+    }
+    return line.substr(0, end);
+>>>>>>> REPLACE

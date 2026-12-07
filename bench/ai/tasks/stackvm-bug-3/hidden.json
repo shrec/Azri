@@ -1,0 +1,7 @@
+[
+  {"name": "digit-label-jump", "args": ["run", "prog.svm"], "files": {"prog.svm": "jmp skip1\npush 1\nprint\nskip1:\npush 2\nprint\n"}, "stdout": "2\n", "exit": 0},
+  {"name": "digit-label-call", "args": ["run", "prog.svm"], "files": {"prog.svm": "call f2\nhalt\nf2:\npush 8\nprint\nret\n"}, "stdout": "8\n", "exit": 0},
+  {"name": "digit-labels-listing", "args": ["labels", "prog.svm"], "files": {"prog.svm": "a1:\npush 1\nb_2:\npush 2\n"}, "stdout": "a1 0\nb_2 1\n", "exit": 0},
+  {"name": "leading-digit-rejected", "args": ["check", "prog.svm"], "files": {"prog.svm": "2go:\n"}, "stdout": "error: line 1: invalid label 2go\n", "exit": 1},
+  {"name": "digit-label-duplicate", "args": ["check", "prog.svm"], "files": {"prog.svm": "x1:\nx1:\n"}, "stdout": "error: line 2: duplicate label x1\n", "exit": 1}
+]

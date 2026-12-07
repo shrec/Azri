@@ -1,0 +1,7 @@
+[
+  {"name": "trailing-comment-after-instruction", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 5 # five\nprint\n"}, "stdout": "5\n", "exit": 0},
+  {"name": "trailing-comment-after-label", "args": ["run", "prog.svm"], "files": {"prog.svm": "start: # entry point\npush 2\nprint # show it\n"}, "stdout": "2\n", "exit": 0},
+  {"name": "comment-without-space", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 7#seven\nprint\n"}, "stdout": "7\n", "exit": 0},
+  {"name": "trailing-comments-in-dump", "args": ["dump", "prog.svm"], "files": {"prog.svm": "push 1 # one\njmp end # skip the rest\nend:\n"}, "stdout": "0: push 1\n1: jmp 2\n", "exit": 0},
+  {"name": "whole-line-comment", "args": ["run", "prog.svm"], "files": {"prog.svm": "  # note\npush 3\nprint\n"}, "stdout": "3\n", "exit": 0}
+]

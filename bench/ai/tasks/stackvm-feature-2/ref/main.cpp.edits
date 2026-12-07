@@ -1,0 +1,57 @@
+<<<<<<< FIND
+void run_program(const Program& program) {
+=======
+std::string stack_text(const Machine& machine) {
+    std::string text;
+    std::size_t index = 0;
+    while (index < machine.stack.size()) {
+        if (index > 0) {
+            text = text + " ";
+        }
+        text = text + std::to_string(machine.stack[index]);
+        index = index + 1;
+    }
+    return text;
+}
+
+void run_program(const Program& program, bool trace) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        const Instr& current = program.instrs[static_cast<std::size_t>(machine.pc)];
+=======
+        const Instr& current = program.instrs[static_cast<std::size_t>(machine.pc)];
+        if (trace) {
+            std::cout << "trace " << machine.pc << " " << format_instr(current) << " [" << stack_text(machine) << "]\n";
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_run(const std::string& path) {
+=======
+bool command_run(const std::string& path, bool trace) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        run_program(program);
+=======
+        run_program(program, trace);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != 2) {
+=======
+    if (command == "run" && words.size() == 3 && words[1] == "--trace") {
+        if (command_run(words[2], true)) {
+            return 0;
+        }
+        return 1;
+    }
+    if (words.size() != 2) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path);
+=======
+        ok = command_run(path, false);
+>>>>>>> REPLACE

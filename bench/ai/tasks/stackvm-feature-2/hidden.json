@@ -1,0 +1,8 @@
+[
+  {"name": "trace-add", "args": ["run", "--trace", "prog.svm"], "files": {"prog.svm": "push 2\npush 3\nadd\nprint\n"}, "stdout": "trace 0 push 2 []\ntrace 1 push 3 [2]\ntrace 2 add [2 3]\ntrace 3 print [5]\n5\n", "exit": 0},
+  {"name": "trace-jump", "args": ["run", "--trace", "prog.svm"], "files": {"prog.svm": "push 1\njz end\npush 7\nprint\nend:\nhalt\n"}, "stdout": "trace 0 push 1 []\ntrace 1 jz 4 [1]\ntrace 2 push 7 []\ntrace 3 print [7]\n7\ntrace 4 halt []\n", "exit": 0},
+  {"name": "trace-call", "args": ["run", "--trace", "prog.svm"], "files": {"prog.svm": "call f\nhalt\nf:\npush 9\nret\n"}, "stdout": "trace 0 call 2 []\ntrace 2 push 9 []\ntrace 3 ret [9]\ntrace 1 halt [9]\n", "exit": 0},
+  {"name": "trace-negative-stack", "args": ["run", "--trace", "prog.svm"], "files": {"prog.svm": "push -3\npush 4\nswap\n"}, "stdout": "trace 0 push -3 []\ntrace 1 push 4 [-3]\ntrace 2 swap [-3 4]\n", "exit": 0},
+  {"name": "trace-error", "args": ["run", "--trace", "prog.svm"], "files": {"prog.svm": "push 1\nadd\n"}, "stdout": "trace 0 push 1 []\ntrace 1 add [1]\nerror: line 2: stack underflow\n", "exit": 1},
+  {"name": "run-without-trace", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 4\nprint\n"}, "stdout": "4\n", "exit": 0}
+]

@@ -1,0 +1,47 @@
+<<<<<<< FIND
+        throw VmError{"line " + std::to_string(line) + ": invalid label " + name};
+=======
+        throw VmError{"invalid label " + name + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        throw VmError{"line " + std::to_string(line) + ": duplicate label " + name};
+=======
+        throw VmError{"duplicate label " + name + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        throw VmError{"line " + std::to_string(line) + ": unknown instruction " + name};
+=======
+        throw VmError{"unknown instruction " + name + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        throw VmError{"line " + std::to_string(line) + ": wrong operand count for " + name};
+=======
+        throw VmError{"wrong operand count for " + name + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        throw VmError{"line " + std::to_string(line) + ": bad number " + words[1]};
+=======
+        throw VmError{"bad number " + words[1] + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                throw VmError{"line " + std::to_string(instrs[index].line) + ": unknown label " + instrs[index].target};
+=======
+                throw VmError{"unknown label " + instrs[index].target + " (line " + std::to_string(instrs[index].line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            throw VmError{"line " + std::to_string(line) + ": step limit exceeded"};
+=======
+            throw VmError{"step limit exceeded (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            throw VmError{"line " + std::to_string(line) + ": " + error.message};
+=======
+            throw VmError{error.message + " (line " + std::to_string(line) + ")"};
+>>>>>>> REPLACE

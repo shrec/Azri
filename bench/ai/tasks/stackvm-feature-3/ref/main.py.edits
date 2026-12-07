@@ -1,0 +1,46 @@
+<<<<<<< FIND
+        except VmError as error:
+            raise VmError("line " + str(line) + ": " + error.message)
+=======
+        except VmError as error:
+            raise VmError("line " + str(line) + ": " + error.message)
+    return machine.steps
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_run(path):
+    try:
+        program = load_program(path)
+        run_program(program)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+    return True
+=======
+def command_run(path, steps):
+    try:
+        program = load_program(path)
+        count = run_program(program)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+    if steps:
+        print("steps: " + str(count))
+    return True
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != 2:
+=======
+    if command == "run" and len(words) == 3 and words[1] == "--steps":
+        if command_run(words[2], True):
+            return 0
+        return 1
+    if len(words) != 2:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path)
+=======
+        ok = command_run(path, False)
+>>>>>>> REPLACE

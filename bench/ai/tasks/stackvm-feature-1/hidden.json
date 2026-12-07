@@ -1,0 +1,9 @@
+[
+  {"name": "stats-basic", "args": ["stats", "prog.svm"], "files": {"prog.svm": "push 1\npush 2\nadd\nprint\npush 3\nprint\n"}, "stdout": "push 3\nadd 1\nprint 2\ntotal 6\n", "exit": 0},
+  {"name": "stats-labels-not-counted", "args": ["stats", "prog.svm"], "files": {"prog.svm": "start:\npush 1\njz start\n# done\nhalt\n"}, "stdout": "push 1\njz 1\nhalt 1\ntotal 3\n", "exit": 0},
+  {"name": "stats-empty", "args": ["stats", "prog.svm"], "files": {"prog.svm": ""}, "stdout": "total 0\n", "exit": 0},
+  {"name": "stats-error", "args": ["stats", "prog.svm"], "files": {"prog.svm": "push 1\nfoo\n"}, "stdout": "error: line 2: unknown instruction foo\n", "exit": 1},
+  {"name": "stats-missing-file", "args": ["stats", "absent.svm"], "files": {}, "stdout": "error: cannot read absent.svm\n", "exit": 1},
+  {"name": "stats-usage", "args": [], "files": {}, "stdout": "usage: stackvm run|check|dump|labels|fmt|stats <file>\n", "exit": 1},
+  {"name": "stats-extra-argument", "args": ["stats", "prog.svm", "more"], "files": {}, "stdout": "usage: stackvm run|check|dump|labels|fmt|stats <file>\n", "exit": 1}
+]

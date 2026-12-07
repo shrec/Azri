@@ -1,0 +1,69 @@
+<<<<<<< FIND
+int main(int argc, char** argv) {
+=======
+bool command_stats(const std::string& path) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+    std::vector<std::string> names;
+    std::vector<std::int64_t> counts;
+    for (const Instr& instr : program.instrs) {
+        std::size_t slot = 0;
+        while (slot < names.size() && names[slot] != instr.name) {
+            slot = slot + 1;
+        }
+        if (slot == names.size()) {
+            names.push_back(instr.name);
+            counts.push_back(0);
+        }
+        counts[slot] = counts[slot] + 1;
+    }
+    std::size_t index = 0;
+    while (index < names.size()) {
+        std::cout << names[index] << " " << counts[index] << "\n";
+        index = index + 1;
+    }
+    std::cout << "total " << program.instrs.size() << "\n";
+    return true;
+}
+
+int main(int argc, char** argv) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+=======
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|stats <file>\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt";
+=======
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt" || command == "stats";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != 2) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+=======
+    if (words.size() != 2) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|stats <file>\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else {
+        ok = command_fmt(path);
+    }
+=======
+    } else if (command == "fmt") {
+        ok = command_fmt(path);
+    } else {
+        ok = command_stats(path);
+    }
+>>>>>>> REPLACE

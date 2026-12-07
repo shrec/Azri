@@ -1,0 +1,7 @@
+[
+  {"name": "tab-indent", "args": ["run", "prog.svm"], "files": {"prog.svm": "\tpush 4\n\tprint\n"}, "stdout": "4\n", "exit": 0},
+  {"name": "tab-separator", "args": ["run", "prog.svm"], "files": {"prog.svm": "push\t9\nprint\n"}, "stdout": "9\n", "exit": 0},
+  {"name": "tab-before-comment", "args": ["run", "prog.svm"], "files": {"prog.svm": "\t# note\npush 3\nprint\n"}, "stdout": "3\n", "exit": 0},
+  {"name": "tab-after-label", "args": ["run", "prog.svm"], "files": {"prog.svm": "loop:\t\npush 1\nprint\n"}, "stdout": "1\n", "exit": 0},
+  {"name": "tab-check", "args": ["check", "prog.svm"], "files": {"prog.svm": "start:\n\tpush 1\n\tjmp start\n"}, "stdout": "ok: instructions 2, labels 1\n", "exit": 0}
+]

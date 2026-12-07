@@ -1,0 +1,5 @@
+<<<<<<< FIND
+    return byte == 32
+=======
+    return (byte == 32) || (byte == 9)
+>>>>>>> REPLACE

@@ -1,0 +1,651 @@
+module Main
+
+struct Instr { name: String, arg: Int64, target: String, line: Int64 }
+
+struct Label { name: String, address: Int64 }
+
+struct Program { instrs: Vector<Instr>, labels: Vector<Label> }
+
+struct Machine { stack: Vector<Int64>, calls: Vector<Int64>, memory: Vector<Int64>, pc: Int64, steps: Int64, halted: Bool }
+
+fn is_space(byte: Int64) -> Bool
+effects: none
+{
+    return byte == 32
+}
+
+fn is_letter(byte: Int64) -> Bool
+effects: none
+{
+    let upper: Bool = (byte >= 65) && (byte <= 90)
+    let lower: Bool = (byte >= 97) && (byte <= 122)
+    return upper || lower || (byte == 95)
+}
+
+fn is_name(text: Ref<String>) -> Bool
+effects: none
+{
+    if text.length() == 0 {
+        return false
+    }
+    if !is_letter(byte: text.byte_at(0)) {
+        return false
+    }
+    let mut valid: Bool = true
+    let mut index: Int64 = 1
+    while index < text.length() {
+        if !is_letter(byte: text.byte_at(index)) {
+            valid = false
+        }
+        index = index + 1
+    }
+    return valid
+}
+
+fn strip_comment(line: Ref<String>) -> String
+effects: none
+{
+    let mut index: Int64 = 0
+    while (index < line.length()) && is_space(byte: line.byte_at(index)) {
+        index = index + 1
+    }
+    if (index < line.length()) && (line.byte_at(index) == 35) {
+        return ""
+    }
+    return line.clone()
+}
+
+fn split_words(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut words: Vector<String> = Vector<String>.empty()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if is_space(byte: text.byte_at(index)) {
+            if index > start {
+                words.push(text.slice(start, index))
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if index > start {
+        words.push(text.slice(start, index))
+    }
+    return words
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    lines.push(text.slice(start, index))
+    return lines
+}
+
+fn operand_kind(name: String) -> Int64
+effects: none
+{
+    if (name == "push") || (name == "load") || (name == "store") {
+        return 1
+    }
+    if (name == "jmp") || (name == "jz") || (name == "jnz") || (name == "call") {
+        return 2
+    }
+    let stack: Bool = (name == "pop") || (name == "dup") || (name == "swap") || (name == "over")
+    let math: Bool = (name == "add") || (name == "sub") || (name == "mul") || (name == "div") || (name == "mod") || (name == "neg")
+    let logic: Bool = (name == "eq") || (name == "lt") || (name == "gt") || (name == "not")
+    let flow: Bool = (name == "ret") || (name == "print") || (name == "halt")
+    if stack || math || logic || flow {
+        return 0
+    }
+    return -1
+}
+
+fn parse_number(text: String) -> Option<Int64>
+effects: none
+{
+    return text.to_int64()
+}
+
+fn find_label(labels: Ref<Vector<Label>>, name: String) -> Option<Int64>
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < labels.length() {
+        if labels[index].name == name {
+            return Some(labels[index].address)
+        }
+        index = index + 1
+    }
+    return None
+}
+
+fn parse_label(word: Ref<String>, line: Int64, labels: Mut<Vector<Label>>, address: Int64) -> Result<Unit, String>
+effects: none
+{
+    let name: String = word.slice(0, word.length() - 1)
+    if !is_name(text: ref name) {
+        return Error("line ".concat(line.to_string()).concat(": invalid label ").concat(name.clone()))
+    }
+    if find_label(labels: ref labels, name: name.clone()).is_some() {
+        return Error("line ".concat(line.to_string()).concat(": duplicate label ").concat(name.clone()))
+    }
+    labels.push(Label { name: move name, address: address })
+    return Ok(())
+}
+
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+effects: none
+{
+    let name: String = words[0].clone()
+    let kind: Int64 = operand_kind(name: name.clone())
+    if kind < 0 {
+        return Error("line ".concat(line.to_string()).concat(": unknown instruction ").concat(name.clone()))
+    }
+    let mut expected: Int64 = 2
+    if kind == 0 {
+        expected = 1
+    }
+    if words.length() != expected {
+        return Error("line ".concat(line.to_string()).concat(": wrong operand count for ").concat(name.clone()))
+    }
+    if kind == 0 {
+        return Ok(Instr { name: name.clone(), arg: 0, target: "", line: line })
+    }
+    if kind == 2 {
+        return Ok(Instr { name: name.clone(), arg: 0, target: words[1].clone(), line: line })
+    }
+    let parsed: Option<Int64> = parse_number(text: words[1].clone())
+    match parsed {
+        Some(value) => return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[1].clone()))
+    }
+}
+
+fn resolve_targets(instrs: Mut<Vector<Instr>>, labels: Ref<Vector<Label>>) -> Result<Unit, String>
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < instrs.length() {
+        if operand_kind(name: instrs[index].name.clone()) == 2 {
+            let found: Option<Int64> = find_label(labels: labels, name: instrs[index].target.clone())
+            match found {
+                Some(address) => instrs[index].arg = address
+                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown label ").concat(instrs[index].target.clone()))
+            }
+        }
+        index = index + 1
+    }
+    return Ok(())
+}
+
+fn assemble(text: Ref<String>) -> Result<Program, String>
+effects: none
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut instrs: Vector<Instr> = Vector<Instr>.empty()
+    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut number: Int64 = 0
+    for line: Ref<String> in lines {
+        number = number + 1
+        let content: String = strip_comment(line: line)
+        let words: Vector<String> = split_words(text: ref content)
+        if words.length() > 0 {
+            let first: String = words[0].clone()
+            let colon: Bool = first.byte_at(first.length() - 1) == 58
+            if (words.length() == 1) && colon {
+                try parse_label(word: ref first, line: number, labels: mut labels, address: instrs.length())
+            } else {
+                let instr: Instr = try parse_instruction(words: ref words, line: number)
+                instrs.push(move instr)
+            }
+        }
+    }
+    try resolve_targets(instrs: mut instrs, labels: ref labels)
+    return Ok(Program { instrs: move instrs, labels: move labels })
+}
+
+fn format_instr(instr: Ref<Instr>) -> String
+effects: none
+{
+    if operand_kind(name: instr.name.clone()) == 0 {
+        return instr.name.clone()
+    }
+    return instr.name.concat(" ").concat(instr.arg.to_string())
+}
+
+fn source_text(instr: Ref<Instr>) -> String
+effects: none
+{
+    let kind: Int64 = operand_kind(name: instr.name.clone())
+    if kind == 0 {
+        return instr.name.clone()
+    }
+    if kind == 2 {
+        return instr.name.concat(" ").concat(instr.target.clone())
+    }
+    return instr.name.concat(" ").concat(instr.arg.to_string())
+}
+
+fn new_machine() -> Machine
+effects: none
+{
+    let mut memory: Vector<Int64> = Vector<Int64>.empty()
+    while memory.length() < 8 {
+        memory.push(0)
+    }
+    return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false }
+}
+
+fn pop_value(machine: Mut<Machine>) -> Result<Int64, String>
+effects: none
+{
+    let top: Option<Int64> = machine.stack.pop()
+    match top {
+        Some(value) => return Ok(value)
+        None => return Error("stack underflow")
+    }
+}
+
+fn push_value(machine: Mut<Machine>, value: Int64) -> Unit
+effects: none
+{
+    machine.stack.push(value)
+}
+
+fn step_stack(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Bool, String>
+effects: none
+{
+    if instr.name == "push" {
+        if machine.stack.length() >= 16 {
+            return Error("stack overflow")
+        }
+        push_value(machine: mut machine, value: instr.arg)
+        return Ok(true)
+    }
+    if instr.name == "pop" {
+        let _: Int64 = try pop_value(machine: mut machine)
+        return Ok(true)
+    }
+    if instr.name == "dup" {
+        if machine.stack.length() >= 16 {
+            return Error("stack overflow")
+        }
+        let value: Int64 = try pop_value(machine: mut machine)
+        push_value(machine: mut machine, value: value)
+        push_value(machine: mut machine, value: value)
+        return Ok(true)
+    }
+    if instr.name == "swap" {
+        let top: Int64 = try pop_value(machine: mut machine)
+        let below: Int64 = try pop_value(machine: mut machine)
+        push_value(machine: mut machine, value: top)
+        push_value(machine: mut machine, value: below)
+        return Ok(true)
+    }
+    if instr.name == "over" {
+        if machine.stack.length() >= 16 {
+            return Error("stack overflow")
+        }
+        let upper: Int64 = try pop_value(machine: mut machine)
+        let lower: Int64 = try pop_value(machine: mut machine)
+        push_value(machine: mut machine, value: lower)
+        push_value(machine: mut machine, value: upper)
+        push_value(machine: mut machine, value: lower)
+        return Ok(true)
+    }
+    return Ok(false)
+}
+
+fn step_memory(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Bool, String>
+effects: none
+{
+    let is_load: Bool = instr.name == "load"
+    if (!is_load) && (instr.name != "store") {
+        return Ok(false)
+    }
+    if (instr.arg < 0) || (instr.arg >= 8) {
+        return Error("bad address ".concat(instr.arg.to_string()))
+    }
+    if is_load {
+        if machine.stack.length() >= 16 {
+            return Error("stack overflow")
+        }
+        let loaded: Int64 = machine.memory[instr.arg]
+        push_value(machine: mut machine, value: loaded)
+        return Ok(true)
+    }
+    let stored: Int64 = try pop_value(machine: mut machine)
+    machine.memory[instr.arg] = stored
+    return Ok(true)
+}
+
+fn binary_result(name: String, left: Int64, right: Int64) -> Result<Int64, String>
+effects: none
+{
+    let mut outcome: Option<Int64> = None
+    if name == "add" {
+        outcome = checked_add(left, right)
+    } else if name == "sub" {
+        outcome = checked_sub(left, right)
+    } else if name == "mul" {
+        outcome = checked_mul(left, right)
+    } else if (name == "div") || (name == "mod") {
+        if right == 0 {
+            return Error("division by zero")
+        }
+        if (left == -9223372036854775808) && (right == -1) {
+            return Error("overflow")
+        }
+        if name == "div" {
+            outcome = checked_div(left, right)
+        } else {
+            outcome = checked_rem(left, right)
+        }
+    } else {
+        let mut flag: Int64 = 0
+        if (name == "eq") && (left == right) {
+            flag = 1
+        }
+        if (name == "lt") && (left < right) {
+            flag = 1
+        }
+        if (name == "gt") && (left > right) {
+            flag = 1
+        }
+        outcome = Some(flag)
+    }
+    match outcome {
+        Some(value) => return Ok(value)
+        None => return Error("overflow")
+    }
+}
+
+fn step_arith(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Bool, String>
+effects: none
+{
+    let binary: Bool = (instr.name == "add") || (instr.name == "sub") || (instr.name == "mul") || (instr.name == "div") || (instr.name == "mod") || (instr.name == "eq") || (instr.name == "lt") || (instr.name == "gt")
+    if binary {
+        let right: Int64 = try pop_value(machine: mut machine)
+        let left: Int64 = try pop_value(machine: mut machine)
+        let value: Int64 = try binary_result(name: instr.name.clone(), left: left, right: right)
+        push_value(machine: mut machine, value: value)
+        return Ok(true)
+    }
+    if instr.name == "neg" {
+        let operand: Int64 = try pop_value(machine: mut machine)
+        let negated: Int64 = try checked_neg(operand).ok_or("overflow")
+        push_value(machine: mut machine, value: negated)
+        return Ok(true)
+    }
+    if instr.name == "not" {
+        let operand: Int64 = try pop_value(machine: mut machine)
+        if operand == 0 {
+            push_value(machine: mut machine, value: 1)
+        } else {
+            push_value(machine: mut machine, value: 0)
+        }
+        return Ok(true)
+    }
+    return Ok(false)
+}
+
+fn step_flow(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Bool, String>
+effects: io.stdout
+{
+    if instr.name == "jmp" {
+        machine.pc = instr.arg
+        return Ok(true)
+    }
+    if (instr.name == "jz") || (instr.name == "jnz") {
+        let value: Int64 = try pop_value(machine: mut machine)
+        if (instr.name == "jz") && (value == 0) {
+            machine.pc = instr.arg
+        }
+        if (instr.name == "jnz") && (value != 0) {
+            machine.pc = instr.arg
+        }
+        return Ok(true)
+    }
+    if instr.name == "call" {
+        if machine.calls.length() >= 64 {
+            return Error("call stack overflow")
+        }
+        let back: Int64 = machine.pc
+        machine.calls.push(back)
+        machine.pc = instr.arg
+        return Ok(true)
+    }
+    if instr.name == "ret" {
+        let back: Option<Int64> = machine.calls.pop()
+        match back {
+            Some(address) => machine.pc = address
+            None => return Error("return without call")
+        }
+        return Ok(true)
+    }
+    if instr.name == "print" {
+        let value: Int64 = try pop_value(machine: mut machine)
+        print(value.to_string())
+        return Ok(true)
+    }
+    if instr.name == "halt" {
+        machine.halted = true
+        return Ok(true)
+    }
+    return Ok(false)
+}
+
+fn execute(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Unit, String>
+effects: io.stdout
+{
+    let stack_done: Bool = try step_stack(machine: mut machine, instr: instr)
+    if stack_done {
+        return Ok(())
+    }
+    let memory_done: Bool = try step_memory(machine: mut machine, instr: instr)
+    if memory_done {
+        return Ok(())
+    }
+    let arith_done: Bool = try step_arith(machine: mut machine, instr: instr)
+    if arith_done {
+        return Ok(())
+    }
+    let flow_done: Bool = try step_flow(machine: mut machine, instr: instr)
+    if flow_done {
+        return Ok(())
+    }
+    return Error("unknown instruction ".concat(instr.name.clone()))
+}
+
+fn run_program(program: Ref<Program>) -> Result<Unit, String>
+effects: io.stdout
+{
+    let mut machine: Machine = new_machine()
+    let count: Int64 = program.instrs.length()
+    while (!machine.halted) && (machine.pc < count) {
+        let line: Int64 = program.instrs[machine.pc].line
+        if machine.steps == 10000 {
+            return Error("line ".concat(line.to_string()).concat(": step limit exceeded"))
+        }
+        machine.steps = machine.steps + 1
+        let current: Ref<Instr> = ref program.instrs[machine.pc]
+        machine.pc = machine.pc + 1
+        let outcome: Result<Unit, String> = execute(machine: mut machine, instr: current)
+        if outcome.is_error() {
+            match move outcome {
+                Ok(_) => return Ok(())
+                Error(message) => return Error("line ".concat(line.to_string()).concat(": ").concat(message.clone()))
+            }
+        }
+    }
+    return Ok(())
+}
+
+fn load_program(path: String) -> Result<Program, String>
+effects: io.fs
+{
+    let loaded: Result<String, IoError> = read_text_file(path.clone())
+    match move loaded {
+        Ok(text) => return assemble(text: ref text)
+        Error(_) => return Error("cannot read ".concat(path.clone()))
+    }
+}
+
+fn command_run(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let outcome: Result<Unit, String> = run_program(program: ref program)
+            match move outcome {
+                Ok(_) => return true
+                Error(message) => {
+                    print("error: ".concat(message.clone()))
+                    return false
+                }
+            }
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+fn command_check(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let instructions: String = program.instrs.length().to_string()
+            let labels: String = program.labels.length().to_string()
+            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+fn command_dump(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print(index.to_string().concat(": ").concat(format_instr(instr: ref program.instrs[index])))
+                index = index + 1
+            }
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+fn command_labels(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            for label: Ref<Label> in program.labels {
+                print(label.name.concat(" ").concat(label.address.to_string()))
+            }
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+fn print_labels_at(labels: Ref<Vector<Label>>, address: Int64) -> Unit
+effects: io.stdout
+{
+    for label: Ref<Label> in labels {
+        if label.address == address {
+            print(label.name.concat(":"))
+        }
+    }
+}
+
+fn command_fmt(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print_labels_at(labels: ref program.labels, address: index)
+                print("    ".concat(source_text(instr: ref program.instrs[index])))
+                index = index + 1
+            }
+            print_labels_at(labels: ref program.labels, address: program.instrs.length())
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
+    }
+    let command: String = words[0].clone()
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
+    if !known {
+        print("unknown command ".concat(command.clone()))
+        return ExitCode.Failure
+    }
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
+    }
+    let path: String = words[1].clone()
+    let mut ok: Bool = false
+    if command == "run" {
+        ok = command_run(path: move path)
+    } else if command == "check" {
+        ok = command_check(path: move path)
+    } else if command == "dump" {
+        ok = command_dump(path: move path)
+    } else if command == "labels" {
+        ok = command_labels(path: move path)
+    } else {
+        ok = command_fmt(path: move path)
+    }
+    if ok {
+        return ExitCode.Success
+    }
+    return ExitCode.Failure
+}

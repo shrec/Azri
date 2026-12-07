@@ -1,0 +1,3 @@
+[
+  {"name": "stats-basic", "args": ["stats", "prog.svm"], "files": {"prog.svm": "push 1\npush 2\nadd\nprint\npush 3\nprint\n"}, "stdout": "push 3\nadd 1\nprint 2\ntotal 6\n", "exit": 0}
+]

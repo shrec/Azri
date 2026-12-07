@@ -1,0 +1,62 @@
+<<<<<<< FIND
+fn run_program(program: Ref<Program>) -> Result<Unit, String>
+=======
+fn run_program(program: Ref<Program>) -> Result<Int64, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                Ok(_) => return Ok(())
+=======
+                Ok(_) => return Ok(machine.steps)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Ok(())
+}
+
+fn load_program(path: String) -> Result<Program, String>
+=======
+    return Ok(machine.steps)
+}
+
+fn load_program(path: String) -> Result<Program, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_run(path: String) -> Bool
+=======
+fn command_run(path: String, steps: Bool) -> Bool
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let outcome: Result<Unit, String> = run_program(program: ref program)
+            match move outcome {
+                Ok(_) => return true
+=======
+            let outcome: Result<Int64, String> = run_program(program: ref program)
+            match move outcome {
+                Ok(count) => {
+                    if steps {
+                        print("steps: ".concat(count.to_string()))
+                    }
+                    return true
+                }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != 2 {
+=======
+    if (command == "run") && (words.length() == 3) && (words[1] == "--steps") {
+        if command_run(path: words[2].clone(), steps: true) {
+            return ExitCode.Success
+        }
+        return ExitCode.Failure
+    }
+    if words.length() != 2 {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path: move path)
+=======
+        ok = command_run(path: move path, steps: false)
+>>>>>>> REPLACE

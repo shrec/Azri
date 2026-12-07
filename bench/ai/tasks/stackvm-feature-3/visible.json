@@ -1,0 +1,3 @@
+[
+  {"name": "steps-simple", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": "push 2\nprint\n"}, "stdout": "2\nsteps: 2\n", "exit": 0}
+]

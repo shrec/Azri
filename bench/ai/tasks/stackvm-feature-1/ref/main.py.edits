@@ -1,0 +1,61 @@
+<<<<<<< FIND
+def main():
+=======
+def command_stats(path):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+    names = []
+    counts = []
+    for instr in program.instrs:
+        slot = 0
+        while slot < len(names) and names[slot] != instr.name:
+            slot = slot + 1
+        if slot == len(names):
+            names.append(instr.name)
+            counts.append(0)
+        counts[slot] = counts[slot] + 1
+    index = 0
+    while index < len(names):
+        print(names[index] + " " + str(counts[index]))
+        index = index + 1
+    print("total " + str(len(program.instrs)))
+    return True
+
+
+def main():
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt|stats <file>")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt"
+=======
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt" or command == "stats"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != 2:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if len(words) != 2:
+        print("usage: stackvm run|check|dump|labels|fmt|stats <file>")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    else:
+        ok = command_fmt(path)
+=======
+    elif command == "fmt":
+        ok = command_fmt(path)
+    else:
+        ok = command_stats(path)
+>>>>>>> REPLACE

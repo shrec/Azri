@@ -1,0 +1,8 @@
+[
+  {"name": "steps-simple", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": "push 2\nprint\n"}, "stdout": "2\nsteps: 2\n", "exit": 0},
+  {"name": "steps-loop", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": "push 3\nloop:\npush 1\nsub\ndup\njnz loop\nprint\n"}, "stdout": "0\nsteps: 14\n", "exit": 0},
+  {"name": "steps-halt", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": "push 1\nhalt\nprint\n"}, "stdout": "steps: 2\n", "exit": 0},
+  {"name": "steps-empty", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": ""}, "stdout": "steps: 0\n", "exit": 0},
+  {"name": "steps-error", "args": ["run", "--steps", "prog.svm"], "files": {"prog.svm": "push 5\nprint\npop\n"}, "stdout": "5\nerror: line 3: stack underflow\n", "exit": 1},
+  {"name": "run-without-steps", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 4\nprint\n"}, "stdout": "4\n", "exit": 0}
+]

@@ -1,0 +1,13 @@
+<<<<<<< FIND
+    index = 0
+    while index < len(line) and is_space(ord(line[index])):
+        index = index + 1
+    if index < len(line) and ord(line[index]) == 35:
+        return ""
+    return line
+=======
+    end = 0
+    while end < len(line) and ord(line[end]) != 35:
+        end = end + 1
+    return line[0:end]
+>>>>>>> REPLACE

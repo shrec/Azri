@@ -1,0 +1,73 @@
+<<<<<<< FIND
+entry main() -> ExitCode
+=======
+fn command_stats(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let mut names: Vector<String> = Vector<String>.empty()
+            let mut counts: Vector<Int64> = Vector<Int64>.empty()
+            for instr: Ref<Instr> in program.instrs {
+                let mut slot: Int64 = 0
+                while (slot < names.length()) && (names[slot] != instr.name) {
+                    slot = slot + 1
+                }
+                if slot == names.length() {
+                    names.push(instr.name.clone())
+                    counts.push(0)
+                }
+                counts[slot] = counts[slot] + 1
+            }
+            let mut index: Int64 = 0
+            while index < names.length() {
+                print(names[index].concat(" ").concat(counts[index].to_string()))
+                index = index + 1
+            }
+            print("total ".concat(program.instrs.length().to_string()))
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+entry main() -> ExitCode
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt|stats <file>")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
+=======
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt") || (command == "stats")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt|stats <file>")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else {
+        ok = command_fmt(path: move path)
+    }
+=======
+    } else if command == "fmt" {
+        ok = command_fmt(path: move path)
+    } else {
+        ok = command_stats(path: move path)
+    }
+>>>>>>> REPLACE

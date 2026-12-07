@@ -1,0 +1,7 @@
+<<<<<<< FIND
+        if !is_letter(byte: text.byte_at(index)) {
+=======
+        let byte: Int64 = text.byte_at(index)
+        let digit: Bool = (byte >= 48) && (byte <= 57)
+        if !(is_letter(byte: byte) || digit) {
+>>>>>>> REPLACE

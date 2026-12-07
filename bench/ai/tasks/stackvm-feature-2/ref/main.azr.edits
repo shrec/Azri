@@ -1,0 +1,59 @@
+<<<<<<< FIND
+fn run_program(program: Ref<Program>) -> Result<Unit, String>
+=======
+fn stack_text(machine: Ref<Machine>) -> String
+effects: none
+{
+    let mut text: String = ""
+    let mut index: Int64 = 0
+    while index < machine.stack.length() {
+        if index > 0 {
+            text = text.concat(" ")
+        }
+        text = text.concat(machine.stack[index].to_string())
+        index = index + 1
+    }
+    return text
+}
+
+fn run_program(program: Ref<Program>, trace: Bool) -> Result<Unit, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        let current: Ref<Instr> = ref program.instrs[machine.pc]
+=======
+        let current: Ref<Instr> = ref program.instrs[machine.pc]
+        if trace {
+            print("trace ".concat(machine.pc.to_string()).concat(" ").concat(format_instr(instr: current)).concat(" [").concat(stack_text(machine: ref machine)).concat("]"))
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_run(path: String) -> Bool
+=======
+fn command_run(path: String, trace: Bool) -> Bool
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let outcome: Result<Unit, String> = run_program(program: ref program)
+=======
+            let outcome: Result<Unit, String> = run_program(program: ref program, trace: trace)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != 2 {
+=======
+    if (command == "run") && (words.length() == 3) && (words[1] == "--trace") {
+        if command_run(path: words[2].clone(), trace: true) {
+            return ExitCode.Success
+        }
+        return ExitCode.Failure
+    }
+    if words.length() != 2 {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path: move path)
+=======
+        ok = command_run(path: move path, trace: false)
+>>>>>>> REPLACE

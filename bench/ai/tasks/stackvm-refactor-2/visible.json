@@ -1,0 +1,4 @@
+[
+  {"name": "runtime-error-format", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 1\npush 0\ndiv\n"}, "stdout": "error: division by zero (line 3)\n", "exit": 1},
+  {"name": "unknown-instruction-format", "args": ["check", "prog.svm"], "files": {"prog.svm": "push 1\nfoo\n"}, "stdout": "error: unknown instruction foo (line 2)\n", "exit": 1}
+]

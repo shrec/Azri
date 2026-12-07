@@ -1,0 +1,47 @@
+<<<<<<< FIND
+        raise VmError("line " + str(line) + ": invalid label " + name)
+=======
+        raise VmError("invalid label " + name + " (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        raise VmError("line " + str(line) + ": duplicate label " + name)
+=======
+        raise VmError("duplicate label " + name + " (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        raise VmError("line " + str(line) + ": unknown instruction " + name)
+=======
+        raise VmError("unknown instruction " + name + " (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        raise VmError("line " + str(line) + ": wrong operand count for " + name)
+=======
+        raise VmError("wrong operand count for " + name + " (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        raise VmError("line " + str(line) + ": bad number " + words[1])
+=======
+        raise VmError("bad number " + words[1] + " (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                raise VmError("line " + str(instrs[index].line) + ": unknown label " + instrs[index].target)
+=======
+                raise VmError("unknown label " + instrs[index].target + " (line " + str(instrs[index].line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            raise VmError("line " + str(line) + ": step limit exceeded")
+=======
+            raise VmError("step limit exceeded (line " + str(line) + ")")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            raise VmError("line " + str(line) + ": " + error.message)
+=======
+            raise VmError(error.message + " (line " + str(line) + ")")
+>>>>>>> REPLACE

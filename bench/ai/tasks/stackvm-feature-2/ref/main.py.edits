@@ -1,0 +1,52 @@
+<<<<<<< FIND
+def run_program(program):
+=======
+def stack_text(machine):
+    text = ""
+    index = 0
+    while index < len(machine.stack):
+        if index > 0:
+            text = text + " "
+        text = text + str(machine.stack[index])
+        index = index + 1
+    return text
+
+
+def run_program(program, trace):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        current = program.instrs[machine.pc]
+=======
+        current = program.instrs[machine.pc]
+        if trace:
+            print("trace " + str(machine.pc) + " " + format_instr(current) + " [" + stack_text(machine) + "]")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_run(path):
+=======
+def command_run(path, trace):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        run_program(program)
+=======
+        run_program(program, trace)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != 2:
+=======
+    if command == "run" and len(words) == 3 and words[1] == "--trace":
+        if command_run(words[2], True):
+            return 0
+        return 1
+    if len(words) != 2:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path)
+=======
+        ok = command_run(path, False)
+>>>>>>> REPLACE

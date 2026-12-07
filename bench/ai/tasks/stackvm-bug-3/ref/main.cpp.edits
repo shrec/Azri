@@ -1,0 +1,7 @@
+<<<<<<< FIND
+        if (!is_letter(static_cast<unsigned char>(text[index]))) {
+=======
+        const std::int64_t byte = static_cast<unsigned char>(text[index]);
+        const bool digit = byte >= 48 && byte <= 57;
+        if (!(is_letter(byte) || digit)) {
+>>>>>>> REPLACE

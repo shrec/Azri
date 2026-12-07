@@ -1,0 +1,47 @@
+<<<<<<< FIND
+        return Error("line ".concat(line.to_string()).concat(": invalid label ").concat(name.clone()))
+=======
+        return Error("invalid label ".concat(name.clone()).concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        return Error("line ".concat(line.to_string()).concat(": duplicate label ").concat(name.clone()))
+=======
+        return Error("duplicate label ".concat(name.clone()).concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        return Error("line ".concat(line.to_string()).concat(": unknown instruction ").concat(name.clone()))
+=======
+        return Error("unknown instruction ".concat(name.clone()).concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        return Error("line ".concat(line.to_string()).concat(": wrong operand count for ").concat(name.clone()))
+=======
+        return Error("wrong operand count for ".concat(name.clone()).concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[1].clone()))
+=======
+        None => return Error("bad number ".concat(words[1].clone()).concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown label ").concat(instrs[index].target.clone()))
+=======
+                None => return Error("unknown label ".concat(instrs[index].target.clone()).concat(" (line ").concat(instrs[index].line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            return Error("line ".concat(line.to_string()).concat(": step limit exceeded"))
+=======
+            return Error("step limit exceeded (line ".concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                Error(message) => return Error("line ".concat(line.to_string()).concat(": ").concat(message.clone()))
+=======
+                Error(message) => return Error(message.concat(" (line ").concat(line.to_string()).concat(")"))
+>>>>>>> REPLACE

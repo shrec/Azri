@@ -1,0 +1,64 @@
+<<<<<<< FIND
+void run_program(const Program& program) {
+=======
+std::int64_t run_program(const Program& program) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            throw VmError{"line " + std::to_string(line) + ": " + error.message};
+        }
+    }
+}
+=======
+            throw VmError{"line " + std::to_string(line) + ": " + error.message};
+        }
+    }
+    return machine.steps;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_run(const std::string& path) {
+    try {
+        const Program program = load_program(path);
+        run_program(program);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+    return true;
+}
+=======
+bool command_run(const std::string& path, bool steps) {
+    std::int64_t count = 0;
+    try {
+        const Program program = load_program(path);
+        count = run_program(program);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+    if (steps) {
+        std::cout << "steps: " << count << "\n";
+    }
+    return true;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != 2) {
+=======
+    if (command == "run" && words.size() == 3 && words[1] == "--steps") {
+        if (command_run(words[2], true)) {
+            return 0;
+        }
+        return 1;
+    }
+    if (words.size() != 2) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_run(path);
+=======
+        ok = command_run(path, false);
+>>>>>>> REPLACE
