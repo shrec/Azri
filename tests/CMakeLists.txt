@@ -1,0 +1,23 @@
+add_executable(azri_tests test_main.cpp cli_test.cpp)
+target_link_libraries(azri_tests PRIVATE azri_core)
+target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
+# The vendored doctest header is a system include so its own warnings do not break the build.
+target_include_directories(azri_tests SYSTEM PRIVATE
+  "${PROJECT_SOURCE_DIR}/third_party/doctest")
+if(MSVC)
+  target_compile_options(azri_tests PRIVATE /external:W0)
+endif()
+
+# doctest's TEST_CASE expands __COUNTER__, which clang >= 21 reports under
+# -Wpedantic as a C2y extension; silence only that diagnostic, only where known.
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag(-Wc2y-extensions AZRI_HAS_WC2Y_EXTENSIONS)
+if(AZRI_HAS_WC2Y_EXTENSIONS)
+  # Must follow AZRI_WARNING_OPTIONS: a later -Wpedantic would re-enable it.
+  target_compile_options(azri_tests PRIVATE -Wno-c2y-extensions)
+endif()
+
+add_test(NAME azri_tests COMMAND azri_tests)
+
+add_test(NAME azri_cli_version COMMAND azri --version)
+set_tests_properties(azri_cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^azri 0\\.0\\.0")

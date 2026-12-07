@@ -3,3 +3,6 @@ Research/
 
 # MSYS bash crash dumps
 *.stackdump
+
+# Build outputs: every CMake preset builds under out/<preset>/
+out/
