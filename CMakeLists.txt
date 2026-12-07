@@ -29,4 +29,5 @@ target_link_libraries(azri PRIVATE azri_core)
 target_compile_options(azri PRIVATE ${AZRI_WARNING_OPTIONS})
 
 enable_testing()
+add_subdirectory(bench)
 add_subdirectory(tests)

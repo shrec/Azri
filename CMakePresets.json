@@ -11,15 +11,31 @@
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Debug"
       }
+    },
+    {
+      "name": "release",
+      "displayName": "GCC/Clang via g++ (Ninja, Release)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/${presetName}",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "gnu", "configurePreset": "gnu" }
+    { "name": "gnu", "configurePreset": "gnu" },
+    { "name": "release", "configurePreset": "release" }
   ],
   "testPresets": [
     {
       "name": "gnu",
       "configurePreset": "gnu",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
       "output": { "outputOnFailure": true }
     }
   ],
@@ -30,6 +46,14 @@
         { "type": "configure", "name": "gnu" },
         { "type": "build", "name": "gnu" },
         { "type": "test", "name": "gnu" }
+      ]
+    },
+    {
+      "name": "release",
+      "steps": [
+        { "type": "configure", "name": "release" },
+        { "type": "build", "name": "release" },
+        { "type": "test", "name": "release" }
       ]
     }
   ]
