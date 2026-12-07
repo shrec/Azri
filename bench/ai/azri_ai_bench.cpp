@@ -6,11 +6,14 @@
 #include <array>
 #include <charconv>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,6 +22,7 @@
 #include "commands.hpp"
 #include "lang.hpp"
 #include "process.hpp"
+#include "report.hpp"
 
 namespace {
 
@@ -28,7 +32,7 @@ constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
     "       azri_ai_bench run      (not implemented)\n"
-    "       azri_ai_bench report   (not implemented)\n"
+    "       azri_ai_bench report <runs.jsonl>\n"
     "validate and test also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
@@ -148,6 +152,51 @@ int test(std::span<const std::string_view> args) {
     return azri::ai::test_command(settings, std::cout);
 }
 
+// The whole file in binary, or nullopt when it cannot be read.
+std::optional<std::string> read_file(const std::filesystem::path& path) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) {
+        return std::nullopt;
+    }
+    std::ostringstream buffer;
+    buffer << stream.rdbuf();
+    if (stream.bad()) {
+        return std::nullopt;
+    }
+    return buffer.str();
+}
+
+// `report <runs.jsonl>`: exit 0 with the report on stdout; exit 1 with one line per
+// malformed record on stderr and no report; exit 2 for a usage error or an
+// unreadable file.
+int report(std::span<const std::string_view> args) {
+    if (args.size() != 1) {
+        return usage_error("report needs exactly one argument: <runs.jsonl>");
+    }
+    const std::string name(args.front());
+    if (name.starts_with("--")) {
+        return usage_error("unknown option '" + name + "'");
+    }
+    const std::optional<std::string> text = read_file(azri::ai::utf8_path(name));
+    if (!text) {
+        std::cerr << "invalid " << name << ": cannot read the file\n";
+        return 2;
+    }
+    const azri::ai::ParsedRecords parsed = azri::ai::parse_records(*text);
+    if (parsed.torn_line) {
+        std::cerr << "note " << name << ": line " << *parsed.torn_line
+                  << " has no final LF (an interrupted append) and is ignored\n";
+    }
+    if (!parsed.errors.empty()) {
+        for (const std::string& error : parsed.errors) {
+            std::cerr << "invalid " << name << ": " << error << '\n';
+        }
+        return 1;
+    }
+    std::cout << azri::ai::render_report(parsed.records);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -163,7 +212,10 @@ int main(int argc, char** argv) {
     if (command == "test") {
         return test(rest);
     }
-    if (command == "run" || command == "report") {
+    if (command == "report") {
+        return report(rest);
+    }
+    if (command == "run") {
         std::cerr << "not implemented\n";
         return 2;
     }
