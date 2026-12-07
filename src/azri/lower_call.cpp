@@ -1,0 +1,200 @@
+#include <cstdint>
+#include <utility>
+#include <vector>
+
+#include "azri/lower_internal.hpp"
+
+// Calls (reference §6.1: arguments in written order, which the checker made
+// the declaration order; the receiver before its arguments), the built-ins of
+// §4.6, `try` and `map_error` (§5.2).
+namespace azri::lower_detail {
+
+using ir::Builtin;
+using ir::Op;
+
+namespace {
+
+// The built-ins whose instruction needs nothing beyond its operands.
+Builtin plain_builtin(BuiltinOp op) {
+    switch (op) {
+        case BuiltinOp::to_string: return Builtin::to_string;
+        case BuiltinOp::int64_from: return Builtin::int64_from_int32;
+        case BuiltinOp::float64_from: return Builtin::float64_from_int32;
+        case BuiltinOp::round_from: return Builtin::round_from;
+        case BuiltinOp::checked_add: return Builtin::checked_add;
+        case BuiltinOp::checked_sub: return Builtin::checked_sub;
+        case BuiltinOp::checked_mul: return Builtin::checked_mul;
+        case BuiltinOp::checked_div: return Builtin::checked_div;
+        case BuiltinOp::checked_rem: return Builtin::checked_rem;
+        case BuiltinOp::checked_neg: return Builtin::checked_neg;
+        case BuiltinOp::wrapping_add: return Builtin::wrapping_add;
+        case BuiltinOp::wrapping_sub: return Builtin::wrapping_sub;
+        case BuiltinOp::wrapping_mul: return Builtin::wrapping_mul;
+        case BuiltinOp::wrapping_neg: return Builtin::wrapping_neg;
+        case BuiltinOp::string_length: return Builtin::string_length;
+        case BuiltinOp::string_slice: return Builtin::string_slice;
+        case BuiltinOp::string_byte_at: return Builtin::string_byte_at;
+        case BuiltinOp::string_concat: return Builtin::string_concat;
+        case BuiltinOp::string_clone: return Builtin::string_clone;
+        case BuiltinOp::string_to_float64: return Builtin::string_to_float64;
+        case BuiltinOp::vector_empty: return Builtin::vector_empty;
+        case BuiltinOp::vector_length: return Builtin::vector_length;
+        case BuiltinOp::vector_push: return Builtin::vector_push;
+        case BuiltinOp::vector_pop: return Builtin::vector_pop;
+        case BuiltinOp::is_some: return Builtin::is_some;
+        case BuiltinOp::is_none: return Builtin::is_none;
+        case BuiltinOp::is_ok: return Builtin::is_ok;
+        case BuiltinOp::is_error: return Builtin::is_error;
+        case BuiltinOp::ok_or: return Builtin::ok_or;
+        case BuiltinOp::shared_clone: return Builtin::shared_clone;
+        case BuiltinOp::print: return Builtin::print;
+        case BuiltinOp::print_error: return Builtin::print_error;
+        case BuiltinOp::read_text_file: return Builtin::read_text_file;
+        case BuiltinOp::write_text_file: return Builtin::write_text_file;
+        case BuiltinOp::args: return Builtin::args;
+        case BuiltinOp::panic: return Builtin::panic;
+        default: break;
+    }
+    internal_error("a built-in operation without a plain instruction");
+}
+
+}  // namespace
+
+void FunctionLowerer::arguments(const std::vector<ast::Arg>& args) {
+    for (const ast::Arg& arg : args) {
+        value(*arg.value);
+    }
+}
+
+void FunctionLowerer::expr_node(const ast::CallExpr& node, const ast::Expr& expr) {
+    const Signature& signature = cx_.call_of(expr);
+    arguments(node.args);
+    if (signature.function != nullptr) {
+        emit(ir::make_operand(Op::call, cx_.function_index(signature.function), expr.span));
+        return;
+    }
+    builtin(signature, expr);
+}
+
+void FunctionLowerer::expr_node(const ast::StaticCallExpr& node, const ast::Expr& expr) {
+    const Signature& signature = cx_.call_of(expr);
+    arguments(node.args);
+    switch (signature.op) {
+        case BuiltinOp::semantic_from:
+            return;  // `S.from(x)` has the representation of x
+        case BuiltinOp::own_create:
+        case BuiltinOp::shared_create:
+            emit(ir::make_operand(Op::make_struct, static_cast<std::uint32_t>(node.args.size())));
+            emit(ir::make(Op::make_box));
+            return;
+        default:
+            builtin(signature, expr);
+            return;
+    }
+}
+
+void FunctionLowerer::expr_node(const ast::MethodCallExpr& node, const ast::Expr& expr) {
+    const Signature& signature = cx_.call_of(expr);
+    receiver(*node.receiver, signature);
+    if (signature.op == BuiltinOp::map_error) {
+        map_error(node, expr);
+        return;
+    }
+    arguments(node.args);
+    if (signature.op != BuiltinOp::semantic_raw) {  // `s.raw()` has the representation of s
+        builtin(signature, expr);
+    }
+}
+
+// A consumed receiver (`ok_or`, `map_error`) and `raw()` are values; a
+// mutating one is an address; any other is read through its address when it
+// is a place (built-ins read through an address).
+void FunctionLowerer::receiver(const ast::Expr& receiver, const Signature& signature) {
+    if (signature.consumes_receiver || signature.op == BuiltinOp::semantic_raw) {
+        if (signature.receiver_derefs) {
+            base(receiver, true, false);
+            emit(ir::make(Op::load));
+        } else {
+            value(receiver);
+        }
+        return;
+    }
+    base(receiver, signature.receiver_derefs, signature.mutating);
+}
+
+// [Result] -> Ok stays; Error(e) becomes Error(converter(e)).
+void FunctionLowerer::map_error(const ast::MethodCallExpr& node, const ast::Expr& expr) {
+    if (node.args.size() != 1) {
+        internal_error("map_error without exactly one converter");
+    }
+    const ast::Expr& argument = *node.args.front().value;
+    const auto found = cx_.typed.converters.find(&argument);
+    if (found == cx_.typed.converters.end()) {
+        internal_error("a map_error converter that did not check");
+    }
+    const Converter& converter = found->second;
+    const std::uint32_t branch = emit(ir::make(Op::branch_tag, expr.span));
+    const std::uint32_t failure = emit(ir::make(Op::unwrap_payload));
+    if (converter.function != nullptr) {
+        emit(ir::make_operand(Op::call, cx_.function_index(converter.function), argument.span));
+    } else if (converter.enum_item != nullptr) {
+        emit(ir::make_variant(converter.variant, true));
+    } else {
+        internal_error("a map_error converter without a function or a variant");
+    }
+    emit(ir::make_variant(ir::kErrorTag, true));
+    std::vector<std::uint32_t> targets(2);
+    targets[ir::kOkTag] = next();
+    targets[ir::kErrorTag] = failure;
+    set_targets(branch, std::move(targets));
+}
+
+// `try e`: Ok(v)/Some(v) continue with v; Error(err)/None is returned as is,
+// since it has the same representation in the function's result type.
+void FunctionLowerer::expr_node(const ast::TryExpr& node, const ast::Expr& expr) {
+    value(*node.operand);
+    const TypeTag tag = cx_.type_of(*node.operand).tag;
+    if (tag != TypeTag::result && tag != TypeTag::option) {
+        internal_error("try on a value that is not a Result or an Option");
+    }
+    const bool is_result = tag == TypeTag::result;
+    const std::uint32_t branch = emit(ir::make(Op::branch_tag, expr.span));
+    const std::uint32_t success = emit(ir::make(Op::unwrap_payload));
+    const std::uint32_t skip = emit(ir::make(Op::jump));
+    const std::uint32_t failure = next();
+    emit_return();
+    patch(skip, next());
+    std::vector<std::uint32_t> targets(2);
+    targets[is_result ? ir::kOkTag : ir::kSomeTag] = success;
+    targets[is_result ? ir::kErrorTag : ir::kNoneTag] = failure;
+    set_targets(branch, std::move(targets));
+}
+
+void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr) {
+    switch (signature.op) {
+        case BuiltinOp::checked_from:
+            emit(ir::make_builtin(Builtin::checked_from, num_of(signature.result.args.at(0)),
+                                  expr.span));
+            return;
+        case BuiltinOp::string_to_int32:
+            emit(ir::make_builtin(Builtin::string_to_int, ir::Num::int32, expr.span));
+            return;
+        case BuiltinOp::string_to_int64:
+            emit(ir::make_builtin(Builtin::string_to_int, ir::Num::int64, expr.span));
+            return;
+        case BuiltinOp::string_to_uint64:
+            emit(ir::make_builtin(Builtin::string_to_int, ir::Num::uint64, expr.span));
+            return;
+        case BuiltinOp::enum_name: {
+            ir::Instruction instruction = ir::make_builtin(Builtin::enum_name, expr.span);
+            instruction.a = cx_.enum_decl(signature.receiver);
+            emit(std::move(instruction));
+            return;
+        }
+        default:
+            emit(ir::make_builtin(plain_builtin(signature.op), expr.span));
+            return;
+    }
+}
+
+}  // namespace azri::lower_detail
