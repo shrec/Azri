@@ -1,0 +1,129 @@
+module Main
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if start < length {
+        lines.push(text.slice(start, length))
+    }
+    return lines
+}
+
+fn split_fields(line: String) -> Vector<String>
+effects: none
+{
+    let mut fields: Vector<String> = Vector<String>.empty()
+    let length: Int64 = line.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if line.byte_at(index) == 44 {
+            fields.push(line.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    fields.push(line.slice(start, length))
+    return fields
+}
+
+fn find_column(fields: Ref<Vector<String>>, name: String) -> Int64
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < fields.length() {
+        if fields[index] == name {
+            return index
+        }
+        index = index + 1
+    }
+    return -1
+}
+
+fn sum_rows(lines: Ref<Vector<String>>, column: Int64) -> Bool
+effects: io.stdout
+{
+    let mut total: Int64 = 0
+    let mut row: Int64 = 1
+    while row < lines.length() {
+        if lines[row].length() > 0 {
+            let fields: Vector<String> = split_fields(line: lines[row].clone())
+            let number: Int64 = row + 1
+            if column >= fields.length() {
+                print("line ".concat(number.to_string()).concat(": missing field"))
+                return false
+            }
+            let parsed: Option<Int64> = fields[column].to_int64()
+            match parsed {
+                Some(value) => {
+                    let next: Option<Int64> = checked_add(total, value)
+                    match next {
+                        Some(sum) => total = sum
+                        None => {
+                            print("overflow")
+                            return false
+                        }
+                    }
+                }
+                None => {
+                    print("line ".concat(number.to_string()).concat(": bad number"))
+                    return false
+                }
+            }
+        }
+        row = row + 1
+    }
+    print(total.to_string())
+    return true
+}
+
+fn run_csv(text: Ref<String>, name: String) -> Bool
+effects: io.stdout
+{
+    if text.length() == 0 {
+        print("empty file")
+        return false
+    }
+    let lines: Vector<String> = split_lines(text: text)
+    let header: Vector<String> = split_fields(line: lines[0].clone())
+    let column: Int64 = find_column(fields: ref header, name: name.clone())
+    if column < 0 {
+        print("no such column: ".concat(name.clone()))
+        return false
+    }
+    return sum_rows(lines: ref lines, column: column)
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 2 {
+        print("usage: csvsum <file> <column>")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    match move loaded {
+        Ok(text) => {
+            if run_csv(text: ref text, name: words[1].clone()) {
+                return ExitCode.Success
+            }
+            return ExitCode.Failure
+        }
+        Error(_) => {
+            print("cannot read file")
+            return ExitCode.Failure
+        }
+    }
+}

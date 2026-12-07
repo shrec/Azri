@@ -1,0 +1,93 @@
+module Main
+
+fn is_opener(byte: Int64) -> Bool
+effects: none
+{
+    return (byte == 40) || (byte == 91) || (byte == 123)
+}
+
+fn opener_for(byte: Int64) -> Int64
+effects: none
+{
+    if byte == 41 {
+        return 40
+    }
+    if byte == 93 {
+        return 91
+    }
+    if byte == 125 {
+        return 123
+    }
+    return 0
+}
+
+fn report_error(kind: String, symbol: String, line: Int64, column: Int64) -> Unit
+effects: io.stdout
+{
+    print("error: ".concat(kind.clone()).concat(" '").concat(symbol.clone()).concat("' at ").concat(line.to_string()).concat(":").concat(column.to_string()))
+}
+
+fn check_text(text: Ref<String>) -> Bool
+effects: io.stdout
+{
+    let length: Int64 = text.length()
+    let mut stack: Vector<Int64> = Vector<Int64>.empty()
+    let mut lines: Vector<Int64> = Vector<Int64>.empty()
+    let mut columns: Vector<Int64> = Vector<Int64>.empty()
+    let mut line: Int64 = 1
+    let mut column: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        let byte: Int64 = text.byte_at(index)
+        column = column + 1
+        if is_opener(byte: byte) {
+            stack.push(index)
+            lines.push(line)
+            columns.push(column)
+        } else if opener_for(byte: byte) != 0 {
+            let top: Int64 = stack.length() - 1
+            if (top < 0) || (text.byte_at(stack[top]) != opener_for(byte: byte)) {
+                report_error(kind: "unexpected", symbol: text.slice(index, index + 1), line: line, column: column)
+                return false
+            }
+            let _: Option<Int64> = stack.pop()
+            let _: Option<Int64> = lines.pop()
+            let _: Option<Int64> = columns.pop()
+        }
+        if byte == 10 {
+            line = line + 1
+            column = 0
+        }
+        index = index + 1
+    }
+    let last: Int64 = stack.length() - 1
+    if last >= 0 {
+        report_error(kind: "unclosed", symbol: text.slice(stack[last], stack[last] + 1), line: lines[last], column: columns[last])
+        return false
+    }
+    print("ok")
+    return true
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 1 {
+        print("usage: brackets <file>")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    match move loaded {
+        Ok(text) => {
+            if check_text(text: ref text) {
+                return ExitCode.Success
+            }
+            return ExitCode.Failure
+        }
+        Error(_) => {
+            print("cannot read file")
+            return ExitCode.Failure
+        }
+    }
+}

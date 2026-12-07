@@ -1,0 +1,130 @@
+module Main
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn is_letter(byte: Int64) -> Bool
+effects: none
+{
+    return ((byte >= 65) && (byte <= 90)) || ((byte >= 97) && (byte <= 122))
+}
+
+fn first_line(text: Ref<String>) -> String
+effects: none
+{
+    let length: Int64 = text.length()
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            return text.slice(0, index)
+        }
+        index = index + 1
+    }
+    return text.slice(0, length)
+}
+
+fn encode(line: Ref<String>) -> Option<String>
+effects: none
+{
+    let length: Int64 = line.length()
+    let mut output: String = ""
+    let mut index: Int64 = 0
+    while index < length {
+        let byte: Int64 = line.byte_at(index)
+        if !is_letter(byte: byte) {
+            return None
+        }
+        let mut run: Int64 = 1
+        while ((index + run) < length) && (line.byte_at(index + run) == byte) {
+            run = run + 1
+        }
+        output = output.concat(run.to_string()).concat(line.slice(index, index + 1))
+        index = index + run
+    }
+    return Some(move output)
+}
+
+fn decode(line: Ref<String>) -> Option<String>
+effects: none
+{
+    let length: Int64 = line.length()
+    let mut output: String = ""
+    let mut index: Int64 = 0
+    while index < length {
+        let start: Int64 = index
+        let mut count: Int64 = 0
+        while (index < length) && ((index - start) < 4) && is_digit(byte: line.byte_at(index)) {
+            count = (count * 10) + (line.byte_at(index) - 48)
+            index = index + 1
+        }
+        let digits: Int64 = index - start
+        if (digits < 1) || (digits > 3) {
+            return None
+        }
+        if line.byte_at(start) == 48 {
+            return None
+        }
+        if index >= length {
+            return None
+        }
+        if !is_letter(byte: line.byte_at(index)) {
+            return None
+        }
+        let letter: String = line.slice(index, index + 1)
+        let mut copies: Int64 = 0
+        while copies < count {
+            output = output.concat(letter.clone())
+            copies = copies + 1
+        }
+        index = index + 1
+    }
+    return Some(move output)
+}
+
+fn convert(mode: String, line: String) -> Option<String>
+effects: none
+{
+    if mode == "encode" {
+        return encode(line: ref line)
+    }
+    return decode(line: ref line)
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 2 {
+        print("usage: rle <encode|decode> <file>")
+        return ExitCode.Failure
+    }
+    let mode: String = words[0].clone()
+    if (mode != "encode") && (mode != "decode") {
+        print("usage: rle <encode|decode> <file>")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[1].clone())
+    match move loaded {
+        Ok(text) => {
+            let line: String = first_line(text: ref text)
+            let converted: Option<String> = convert(mode: mode.clone(), line: move line)
+            match move converted {
+                Some(output) => {
+                    print(output.clone())
+                    return ExitCode.Success
+                }
+                None => {
+                    print("invalid input")
+                    return ExitCode.Failure
+                }
+            }
+        }
+        Error(_) => {
+            print("cannot read file")
+            return ExitCode.Failure
+        }
+    }
+}

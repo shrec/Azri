@@ -1,0 +1,16 @@
+[
+  {"name": "basic", "args": ["text.txt", "3"], "files": {"text.txt": "the cat and the dog and the bird\n"}, "stdout": "the 3\nand 2\nbird 1\n", "exit": 0},
+  {"name": "case-folding", "args": ["notes.txt", "2"], "files": {"notes.txt": "Go go GO! Stop, stop.\n"}, "stdout": "go 3\nstop 2\n", "exit": 0},
+  {"name": "fewer-words-than-n", "args": ["text.txt", "10"], "files": {"text.txt": "pear apple fig\n"}, "stdout": "apple 1\nfig 1\npear 1\n", "exit": 0},
+  {"name": "ties-by-word", "args": ["text.txt", "2"], "files": {"text.txt": "b a c a b c\n"}, "stdout": "a 2\nb 2\n", "exit": 0},
+  {"name": "digits-separate-words", "args": ["text.txt", "5"], "files": {"text.txt": "abc123def abc\n"}, "stdout": "abc 2\ndef 1\n", "exit": 0},
+  {"name": "leading-zero-count", "args": ["text.txt", "02"], "files": {"text.txt": "x y x\n"}, "stdout": "x 2\ny 1\n", "exit": 0},
+  {"name": "zero-count", "args": ["text.txt", "0"], "files": {"text.txt": "x y x\n"}, "stdout": "", "exit": 0},
+  {"name": "empty-file", "args": ["text.txt", "3"], "files": {"text.txt": ""}, "stdout": "", "exit": 0},
+  {"name": "no-words", "args": ["text.txt", "2"], "files": {"text.txt": "123 !!! ---\n"}, "stdout": "", "exit": 0},
+  {"name": "bad-count-letters", "args": ["text.txt", "abc"], "files": {"text.txt": "x\n"}, "stdout": "invalid count\n", "exit": 1},
+  {"name": "bad-count-too-long", "args": ["text.txt", "1234567890"], "files": {"text.txt": "x\n"}, "stdout": "invalid count\n", "exit": 1},
+  {"name": "bad-count-before-file", "args": ["nofile.txt", "x"], "files": {}, "stdout": "invalid count\n", "exit": 1},
+  {"name": "missing-file", "args": ["nofile.txt", "2"], "files": {}, "stdout": "cannot read file\n", "exit": 1},
+  {"name": "usage-one-argument", "args": ["text.txt"], "files": {"text.txt": "x\n"}, "stdout": "usage: wordfreq <file> <n>\n", "exit": 1}
+]

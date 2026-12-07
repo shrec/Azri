@@ -1,0 +1,176 @@
+module Main
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn value_table() -> Vector<Int64>
+effects: none
+{
+    let mut values: Vector<Int64> = Vector<Int64>.empty()
+    values.push(1000)
+    values.push(900)
+    values.push(500)
+    values.push(400)
+    values.push(100)
+    values.push(90)
+    values.push(50)
+    values.push(40)
+    values.push(10)
+    values.push(9)
+    values.push(5)
+    values.push(4)
+    values.push(1)
+    return values
+}
+
+fn symbol_table() -> Vector<String>
+effects: none
+{
+    let mut symbols: Vector<String> = Vector<String>.empty()
+    symbols.push("M")
+    symbols.push("CM")
+    symbols.push("D")
+    symbols.push("CD")
+    symbols.push("C")
+    symbols.push("XC")
+    symbols.push("L")
+    symbols.push("XL")
+    symbols.push("X")
+    symbols.push("IX")
+    symbols.push("V")
+    symbols.push("IV")
+    symbols.push("I")
+    return symbols
+}
+
+fn to_roman(number: Int64) -> String
+effects: none
+{
+    let values: Vector<Int64> = value_table()
+    let symbols: Vector<String> = symbol_table()
+    let mut remaining: Int64 = number
+    let mut output: String = ""
+    let mut index: Int64 = 0
+    while index < values.length() {
+        while remaining >= values[index] {
+            output = output.concat(symbols[index].clone())
+            remaining = remaining - values[index]
+        }
+        index = index + 1
+    }
+    return output
+}
+
+fn roman_value(byte: Int64) -> Int64
+effects: none
+{
+    if byte == 73 {
+        return 1
+    }
+    if byte == 86 {
+        return 5
+    }
+    if byte == 88 {
+        return 10
+    }
+    if byte == 76 {
+        return 50
+    }
+    if byte == 67 {
+        return 100
+    }
+    if byte == 68 {
+        return 500
+    }
+    if byte == 77 {
+        return 1000
+    }
+    return 0
+}
+
+fn from_roman(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    let mut total: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        let current: Int64 = roman_value(byte: text.byte_at(index))
+        if current == 0 {
+            return 0
+        }
+        let mut following: Int64 = 0
+        if (index + 1) < length {
+            following = roman_value(byte: text.byte_at(index + 1))
+        }
+        if current < following {
+            total = total - current
+        } else {
+            total = total + current
+        }
+        index = index + 1
+    }
+    return total
+}
+
+fn parse_number(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 1) || (length > 4) {
+        return 0
+    }
+    if text.byte_at(0) == 48 {
+        return 0
+    }
+    let mut value: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        let byte: Int64 = text.byte_at(index)
+        if !is_digit(byte: byte) {
+            return 0
+        }
+        value = (value * 10) + (byte - 48)
+        index = index + 1
+    }
+    return value
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 2 {
+        print("usage: roman <to|from> <value>")
+        return ExitCode.Failure
+    }
+    let mode: String = words[0].clone()
+    if mode == "to" {
+        let value: Int64 = parse_number(text: ref words[1])
+        if (value < 1) || (value > 3999) {
+            print("invalid number")
+            return ExitCode.Failure
+        }
+        print(to_roman(number: value))
+        return ExitCode.Success
+    }
+    if mode == "from" {
+        let numeral: String = words[1].clone()
+        let parsed: Int64 = from_roman(text: ref numeral)
+        if (parsed < 1) || (parsed > 3999) {
+            print("invalid numeral")
+            return ExitCode.Failure
+        }
+        if to_roman(number: parsed) != numeral {
+            print("invalid numeral")
+            return ExitCode.Failure
+        }
+        print(parsed.to_string())
+        return ExitCode.Success
+    }
+    print("usage: roman <to|from> <value>")
+    return ExitCode.Failure
+}

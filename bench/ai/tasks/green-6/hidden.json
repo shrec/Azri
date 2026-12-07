@@ -1,0 +1,17 @@
+[
+  {"name": "balanced", "args": ["code.txt"], "files": {"code.txt": "(a[b]{c})\n"}, "stdout": "ok\n", "exit": 0},
+  {"name": "unexpected-closer", "args": ["code.txt"], "files": {"code.txt": "(]\n"}, "stdout": "error: unexpected ']' at 1:2\n", "exit": 1},
+  {"name": "balanced-multiline", "args": ["code.txt"], "files": {"code.txt": "int main() {\n  return (a[0]);\n}\n"}, "stdout": "ok\n", "exit": 0},
+  {"name": "no-brackets", "args": ["code.txt"], "files": {"code.txt": "hello world\n"}, "stdout": "ok\n", "exit": 0},
+  {"name": "empty-file", "args": ["code.txt"], "files": {"code.txt": ""}, "stdout": "ok\n", "exit": 0},
+  {"name": "closer-without-opener", "args": ["code.txt"], "files": {"code.txt": ")"}, "stdout": "error: unexpected ')' at 1:1\n", "exit": 1},
+  {"name": "closer-after-balanced-pair", "args": ["code.txt"], "files": {"code.txt": "()]\n"}, "stdout": "error: unexpected ']' at 1:3\n", "exit": 1},
+  {"name": "wrong-closer-on-line-3", "args": ["code.txt"], "files": {"code.txt": "{\n  [\n  )\n}"}, "stdout": "error: unexpected ')' at 3:3\n", "exit": 1},
+  {"name": "first-error-wins", "args": ["code.txt"], "files": {"code.txt": "(]]\n"}, "stdout": "error: unexpected ']' at 1:2\n", "exit": 1},
+  {"name": "unclosed-innermost-reported", "args": ["code.txt"], "files": {"code.txt": "((\n"}, "stdout": "error: unclosed '(' at 1:2\n", "exit": 1},
+  {"name": "unclosed-on-line-2", "args": ["code.txt"], "files": {"code.txt": "foo(bar\n[x"}, "stdout": "error: unclosed '[' at 2:1\n", "exit": 1},
+  {"name": "unclosed-outer-after-inner-pair", "args": ["code.txt"], "files": {"code.txt": "{ ( ) \n"}, "stdout": "error: unclosed '{' at 1:1\n", "exit": 1},
+  {"name": "missing-file", "args": ["nofile.txt"], "files": {}, "stdout": "cannot read file\n", "exit": 1},
+  {"name": "usage-no-arguments", "args": [], "files": {}, "stdout": "usage: brackets <file>\n", "exit": 1},
+  {"name": "usage-two-arguments", "args": ["a.txt", "b.txt"], "files": {"a.txt": "()\n"}, "stdout": "usage: brackets <file>\n", "exit": 1}
+]

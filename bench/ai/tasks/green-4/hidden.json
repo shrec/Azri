@@ -1,0 +1,22 @@
+[
+  {"name": "encode", "args": ["encode", "in.txt"], "files": {"in.txt": "aaabccdddd\n"}, "stdout": "3a1b2c4d\n", "exit": 0},
+  {"name": "decode", "args": ["decode", "in.txt"], "files": {"in.txt": "3a1b2c4d\n"}, "stdout": "aaabccdddd\n", "exit": 0},
+  {"name": "encode-case-sensitive", "args": ["encode", "in.txt"], "files": {"in.txt": "AAaa\n"}, "stdout": "2A2a\n", "exit": 0},
+  {"name": "encode-no-final-newline", "args": ["encode", "in.txt"], "files": {"in.txt": "zz"}, "stdout": "2z\n", "exit": 0},
+  {"name": "encode-first-line-only", "args": ["encode", "in.txt"], "files": {"in.txt": "ab\ncd\n"}, "stdout": "1a1b\n", "exit": 0},
+  {"name": "decode-two-digit-count", "args": ["decode", "in.txt"], "files": {"in.txt": "12x\n"}, "stdout": "xxxxxxxxxxxx\n", "exit": 0},
+  {"name": "encode-empty-file", "args": ["encode", "in.txt"], "files": {"in.txt": ""}, "stdout": "\n", "exit": 0},
+  {"name": "encode-empty-first-line", "args": ["encode", "in.txt"], "files": {"in.txt": "\nab\n"}, "stdout": "\n", "exit": 0},
+  {"name": "decode-empty-file", "args": ["decode", "in.txt"], "files": {"in.txt": ""}, "stdout": "\n", "exit": 0},
+  {"name": "encode-digit-rejected", "args": ["encode", "in.txt"], "files": {"in.txt": "a1b\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "encode-space-rejected", "args": ["encode", "in.txt"], "files": {"in.txt": "a b\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-letter-without-count", "args": ["decode", "in.txt"], "files": {"in.txt": "abc\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-zero-count", "args": ["decode", "in.txt"], "files": {"in.txt": "0a\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-leading-zero", "args": ["decode", "in.txt"], "files": {"in.txt": "01a\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-count-without-letter", "args": ["decode", "in.txt"], "files": {"in.txt": "3\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-four-digit-count", "args": ["decode", "in.txt"], "files": {"in.txt": "1000a\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "decode-trailing-digits", "args": ["decode", "in.txt"], "files": {"in.txt": "2a3\n"}, "stdout": "invalid input\n", "exit": 1},
+  {"name": "unknown-mode", "args": ["pack", "in.txt"], "files": {"in.txt": "a\n"}, "stdout": "usage: rle <encode|decode> <file>\n", "exit": 1},
+  {"name": "missing-file", "args": ["encode", "nofile.txt"], "files": {}, "stdout": "cannot read file\n", "exit": 1},
+  {"name": "usage-one-argument", "args": ["encode"], "files": {}, "stdout": "usage: rle <encode|decode> <file>\n", "exit": 1}
+]

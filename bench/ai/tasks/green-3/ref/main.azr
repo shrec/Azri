@@ -1,0 +1,114 @@
+module Main
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if start < length {
+        lines.push(text.slice(start, length))
+    }
+    return lines
+}
+
+fn valid_mode(mode: String) -> Bool
+effects: none
+{
+    return (mode == "contains") || (mode == "starts") || (mode == "ends") || (mode == "exact")
+}
+
+fn matches_at(line: String, pattern: String, offset: Int64) -> Bool
+effects: none
+{
+    let end: Int64 = offset + pattern.length()
+    if end > line.length() {
+        return false
+    }
+    return line.slice(offset, end) == pattern
+}
+
+fn contains_text(line: String, pattern: String) -> Bool
+effects: none
+{
+    let mut start: Int64 = 0
+    while (start + pattern.length()) <= line.length() {
+        if matches_at(line: line.clone(), pattern: pattern.clone(), offset: start) {
+            return true
+        }
+        start = start + 1
+    }
+    return false
+}
+
+fn line_matches(mode: String, pattern: String, line: String) -> Bool
+effects: none
+{
+    if mode == "contains" {
+        return contains_text(line: line.clone(), pattern: pattern.clone())
+    }
+    if mode == "starts" {
+        return matches_at(line: line.clone(), pattern: pattern.clone(), offset: 0)
+    }
+    if mode == "ends" {
+        let offset: Int64 = line.length() - pattern.length()
+        if offset < 0 {
+            return false
+        }
+        return matches_at(line: line.clone(), pattern: pattern.clone(), offset: offset)
+    }
+    return line == pattern
+}
+
+fn run_filter(text: Ref<String>, mode: String, pattern: String) -> Bool
+effects: io.stdout
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut found: Bool = false
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        if line_matches(mode: mode.clone(), pattern: pattern.clone(), line: lines[index].clone()) {
+            let number: Int64 = index + 1
+            print(number.to_string().concat(":").concat(lines[index].clone()))
+            found = true
+        }
+        index = index + 1
+    }
+    return found
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 3 {
+        print("usage: linefilter <mode> <pattern> <file>")
+        return ExitCode.Failure
+    }
+    let mode: String = words[0].clone()
+    if !valid_mode(mode: mode.clone()) {
+        print("unknown mode: ".concat(mode.clone()))
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[2].clone())
+    match move loaded {
+        Ok(text) => {
+            if run_filter(text: ref text, mode: mode.clone(), pattern: words[1].clone()) {
+                return ExitCode.Success
+            }
+            return ExitCode.Failure
+        }
+        Error(_) => {
+            print("cannot read file")
+            return ExitCode.Failure
+        }
+    }
+}

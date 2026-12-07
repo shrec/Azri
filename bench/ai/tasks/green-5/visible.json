@@ -1,0 +1,4 @@
+[
+  {"name": "to-1994", "args": ["to", "1994"], "files": {}, "stdout": "MCMXCIV\n", "exit": 0},
+  {"name": "from-1994", "args": ["from", "MCMXCIV"], "files": {}, "stdout": "1994\n", "exit": 0}
+]

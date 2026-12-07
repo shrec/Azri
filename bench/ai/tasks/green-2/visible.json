@@ -1,0 +1,4 @@
+[
+  {"name": "sum-price", "args": ["data.csv", "price"], "files": {"data.csv": "name,price,qty\napple,3,10\npear,5,2\nfig,7,1\n"}, "stdout": "15\n", "exit": 0},
+  {"name": "negative-no-final-newline", "args": ["numbers.csv", "b"], "files": {"numbers.csv": "a,b\n1,-2\n3,10"}, "stdout": "8\n", "exit": 0}
+]

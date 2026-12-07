@@ -1,0 +1,4 @@
+[
+  {"name": "balanced", "args": ["code.txt"], "files": {"code.txt": "(a[b]{c})\n"}, "stdout": "ok\n", "exit": 0},
+  {"name": "unexpected-closer", "args": ["code.txt"], "files": {"code.txt": "(]\n"}, "stdout": "error: unexpected ']' at 1:2\n", "exit": 1}
+]

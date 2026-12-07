@@ -1,0 +1,4 @@
+[
+  {"name": "contains", "args": ["contains", "alpha", "log.txt"], "files": {"log.txt": "alpha one\nbeta two\nalpha three\n"}, "stdout": "1:alpha one\n3:alpha three\n", "exit": 0},
+  {"name": "starts", "args": ["starts", "be", "log.txt"], "files": {"log.txt": "alpha one\nbeta two\nalpha three\n"}, "stdout": "2:beta two\n", "exit": 0}
+]

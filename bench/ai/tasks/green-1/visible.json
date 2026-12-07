@@ -1,0 +1,4 @@
+[
+  {"name": "basic", "args": ["text.txt", "3"], "files": {"text.txt": "the cat and the dog and the bird\n"}, "stdout": "the 3\nand 2\nbird 1\n", "exit": 0},
+  {"name": "case-folding", "args": ["notes.txt", "2"], "files": {"notes.txt": "Go go GO! Stop, stop.\n"}, "stdout": "go 3\nstop 2\n", "exit": 0}
+]

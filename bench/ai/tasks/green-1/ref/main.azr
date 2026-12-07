@@ -1,0 +1,195 @@
+module Main
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn parse_count(text: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 1) || (length > 9) {
+        return None
+    }
+    let mut index: Int64 = 0
+    while index < length {
+        if !is_digit(byte: text.byte_at(index)) {
+            return None
+        }
+        index = index + 1
+    }
+    return text.to_int64()
+}
+
+fn letter_index(byte: Int64) -> Int64
+effects: none
+{
+    if (byte >= 97) && (byte <= 122) {
+        return byte - 97
+    }
+    if (byte >= 65) && (byte <= 90) {
+        return byte - 65
+    }
+    return -1
+}
+
+fn split_words(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let alphabet: String = "abcdefghijklmnopqrstuvwxyz"
+    let mut words: Vector<String> = Vector<String>.empty()
+    let mut current: String = ""
+    let length: Int64 = text.length()
+    let mut index: Int64 = 0
+    while index < length {
+        let letter: Int64 = letter_index(byte: text.byte_at(index))
+        if letter >= 0 {
+            current = current.concat(alphabet.slice(letter, letter + 1))
+        } else if current.length() > 0 {
+            words.push(current.clone())
+            current = ""
+        }
+        index = index + 1
+    }
+    if current.length() > 0 {
+        words.push(current.clone())
+    }
+    return words
+}
+
+fn count_of(words: Ref<Vector<String>>, word: String) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut index: Int64 = 0
+    while index < words.length() {
+        if words[index] == word {
+            total = total + 1
+        }
+        index = index + 1
+    }
+    return total
+}
+
+fn is_first(words: Ref<Vector<String>>, index: Int64) -> Bool
+effects: none
+{
+    let mut before: Int64 = 0
+    while before < index {
+        if words[before] == words[index] {
+            return false
+        }
+        before = before + 1
+    }
+    return true
+}
+
+fn beats(count: Int64, word: String, other_count: Int64, other_word: String) -> Bool
+effects: none
+{
+    if count != other_count {
+        return count > other_count
+    }
+    return word < other_word
+}
+
+fn rank_of(words: Ref<Vector<String>>, index: Int64) -> Int64
+effects: none
+{
+    let own_count: Int64 = count_of(words: words, word: words[index].clone())
+    let mut rank: Int64 = 0
+    let mut other: Int64 = 0
+    while other < words.length() {
+        if is_first(words: words, index: other) {
+            let other_total: Int64 = count_of(words: words, word: words[other].clone())
+            if beats(count: other_total, word: words[other].clone(), other_count: own_count, other_word: words[index].clone()) {
+                rank = rank + 1
+            }
+        }
+        other = other + 1
+    }
+    return rank
+}
+
+fn find_ranked(words: Ref<Vector<String>>, wanted: Int64) -> Int64
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < words.length() {
+        if is_first(words: words, index: index) && (rank_of(words: words, index: index) == wanted) {
+            return index
+        }
+        index = index + 1
+    }
+    return -1
+}
+
+fn distinct_count(words: Ref<Vector<String>>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut index: Int64 = 0
+    while index < words.length() {
+        if is_first(words: words, index: index) {
+            total = total + 1
+        }
+        index = index + 1
+    }
+    return total
+}
+
+fn print_top(words: Ref<Vector<String>>, limit: Int64) -> Unit
+effects: io.stdout
+{
+    let mut rank: Int64 = 0
+    while rank < limit {
+        let index: Int64 = find_ranked(words: words, wanted: rank)
+        let count: Int64 = count_of(words: words, word: words[index].clone())
+        print(words[index].clone().concat(" ").concat(count.to_string()))
+        rank = rank + 1
+    }
+}
+
+fn run_wordfreq(text: Ref<String>, n: Int64) -> Unit
+effects: io.stdout
+{
+    let words: Vector<String> = split_words(text: text)
+    let distinct: Int64 = distinct_count(words: ref words)
+    let mut limit: Int64 = n
+    if distinct < limit {
+        limit = distinct
+    }
+    print_top(words: ref words, limit: limit)
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 2 {
+        print("usage: wordfreq <file> <n>")
+        return ExitCode.Failure
+    }
+    let parsed: Option<Int64> = parse_count(text: ref words[1])
+    match parsed {
+        Some(limit) => {
+            let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+            match move loaded {
+                Ok(text) => {
+                    run_wordfreq(text: ref text, n: limit)
+                    return ExitCode.Success
+                }
+                Error(_) => {
+                    print("cannot read file")
+                    return ExitCode.Failure
+                }
+            }
+        }
+        None => {
+            print("invalid count")
+            return ExitCode.Failure
+        }
+    }
+}

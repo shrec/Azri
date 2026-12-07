@@ -1,0 +1,4 @@
+[
+  {"name": "encode", "args": ["encode", "in.txt"], "files": {"in.txt": "aaabccdddd\n"}, "stdout": "3a1b2c4d\n", "exit": 0},
+  {"name": "decode", "args": ["decode", "in.txt"], "files": {"in.txt": "3a1b2c4d\n"}, "stdout": "aaabccdddd\n", "exit": 0}
+]

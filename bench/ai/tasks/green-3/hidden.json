@@ -1,0 +1,18 @@
+[
+  {"name": "contains", "args": ["contains", "alpha", "log.txt"], "files": {"log.txt": "alpha one\nbeta two\nalpha three\n"}, "stdout": "1:alpha one\n3:alpha three\n", "exit": 0},
+  {"name": "starts", "args": ["starts", "be", "log.txt"], "files": {"log.txt": "alpha one\nbeta two\nalpha three\n"}, "stdout": "2:beta two\n", "exit": 0},
+  {"name": "ends", "args": ["ends", "ee", "log.txt"], "files": {"log.txt": "alpha one\nbeta two\nalpha three\n"}, "stdout": "3:alpha three\n", "exit": 0},
+  {"name": "exact", "args": ["exact", "a", "log.txt"], "files": {"log.txt": "a\nab\na\n"}, "stdout": "1:a\n3:a\n", "exit": 0},
+  {"name": "blank-lines-count", "args": ["contains", "a", "log.txt"], "files": {"log.txt": "a\n\nab\n"}, "stdout": "1:a\n3:ab\n", "exit": 0},
+  {"name": "no-final-newline", "args": ["contains", "y", "log.txt"], "files": {"log.txt": "x\ny"}, "stdout": "2:y\n", "exit": 0},
+  {"name": "overlapping-pattern", "args": ["contains", "aa", "log.txt"], "files": {"log.txt": "aaa\n"}, "stdout": "1:aaa\n", "exit": 0},
+  {"name": "colon-in-line", "args": ["contains", ":", "log.txt"], "files": {"log.txt": "a:b\n"}, "stdout": "1:a:b\n", "exit": 0},
+  {"name": "no-match", "args": ["contains", "zzz", "log.txt"], "files": {"log.txt": "alpha\nbeta\n"}, "stdout": "", "exit": 1},
+  {"name": "case-sensitive", "args": ["contains", "alpha", "log.txt"], "files": {"log.txt": "Alpha\n"}, "stdout": "", "exit": 1},
+  {"name": "pattern-longer-than-line", "args": ["ends", "abc", "log.txt"], "files": {"log.txt": "ab\n"}, "stdout": "", "exit": 1},
+  {"name": "empty-file", "args": ["contains", "x", "log.txt"], "files": {"log.txt": ""}, "stdout": "", "exit": 1},
+  {"name": "unknown-mode", "args": ["regex", "a", "log.txt"], "files": {"log.txt": "a\n"}, "stdout": "unknown mode: regex\n", "exit": 1},
+  {"name": "unknown-mode-before-file", "args": ["regex", "a", "nofile.txt"], "files": {}, "stdout": "unknown mode: regex\n", "exit": 1},
+  {"name": "missing-file", "args": ["contains", "a", "nofile.txt"], "files": {}, "stdout": "cannot read file\n", "exit": 1},
+  {"name": "usage-two-arguments", "args": ["contains", "a"], "files": {}, "stdout": "usage: linefilter <mode> <pattern> <file>\n", "exit": 1}
+]
