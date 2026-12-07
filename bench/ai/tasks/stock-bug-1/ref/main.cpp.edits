@@ -1,0 +1,5 @@
+<<<<<<< FIND
+        if (record.quantity >= item.on_hand) {
+=======
+        if (record.quantity > item.on_hand) {
+>>>>>>> REPLACE

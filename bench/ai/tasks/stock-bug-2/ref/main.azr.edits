@@ -1,0 +1,5 @@
+<<<<<<< FIND
+        if available < item.low {
+=======
+        if available <= item.low {
+>>>>>>> REPLACE

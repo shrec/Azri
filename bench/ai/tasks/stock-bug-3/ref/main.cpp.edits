@@ -1,0 +1,11 @@
+<<<<<<< FIND
+        if (item.on_order > 0) {
+            item.on_order = item.on_order - record.quantity;
+        }
+=======
+        if (item.on_order > record.quantity) {
+            item.on_order = item.on_order - record.quantity;
+        } else {
+            item.on_order = 0;
+        }
+>>>>>>> REPLACE

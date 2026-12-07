@@ -1,0 +1,6 @@
+[
+  {"name": "ship-all", "args": ["levels", "j.txt"], "files": {"j.txt": "item CLIP 2 10\nreceive CLIP 5\nship CLIP 5\n"}, "stdout": "CLIP on_hand 0 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "ship-all-history", "args": ["history", "j.txt", "CLIP"], "files": {"j.txt": "item CLIP 2 10\nreceive CLIP 8\nship CLIP 3\nship CLIP 5\n"}, "stdout": "line 2 receive 8 -> 8\nline 3 ship 3 -> 5\nline 4 ship 5 -> 0\n", "exit": 0},
+  {"name": "ship-all-then-receive", "args": ["summary", "j.txt"], "files": {"j.txt": "item CLIP 2 10\nreceive CLIP 4\nship CLIP 4\nreceive CLIP 1\n"}, "stdout": "records 4\nitems 1\non_hand 1\non_order 0\nreserved 0\nopen_orders 0\n", "exit": 0},
+  {"name": "ship-too-much", "args": ["levels", "j.txt"], "files": {"j.txt": "item CLIP 2 10\nreceive CLIP 5\nship CLIP 6\n"}, "stdout": "error line 3: not enough CLIP\n", "exit": 1}
+]

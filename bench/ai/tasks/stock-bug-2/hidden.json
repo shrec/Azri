@@ -1,0 +1,6 @@
+[
+  {"name": "at-reorder-point", "args": ["reorder", "j.txt"], "files": {"j.txt": "item PIN 10 50\nreceive PIN 10\n"}, "stdout": "PIN order 40\n", "exit": 0},
+  {"name": "at-point-with-orders", "args": ["reorder", "j.txt"], "files": {"j.txt": "item PIN 10 50\nitem CAP 4 20\nreceive PIN 6\nbuy PIN 7\norder 7 PIN 3\nreceive CAP 9\n"}, "stdout": "PIN order 40\n", "exit": 0},
+  {"name": "below-and-at", "args": ["reorder", "j.txt"], "files": {"j.txt": "item A 5 9\nitem B 5 9\nreceive A 4\nreceive B 5\n"}, "stdout": "A order 5\nB order 4\n", "exit": 0},
+  {"name": "above-point", "args": ["reorder", "j.txt"], "files": {"j.txt": "item A 5 9\nreceive A 6\n"}, "stdout": "nothing to reorder\n", "exit": 0}
+]

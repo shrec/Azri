@@ -1,0 +1,65 @@
+<<<<<<< FIND
+        self.cost = 0
+=======
+        self.cost = 0
+        self.received = 0
+        self.shipped = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if record.kind == "receive":
+        item.on_hand = item.on_hand + record.quantity
+=======
+    if record.kind == "receive":
+        item.on_hand = item.on_hand + record.quantity
+        item.received = item.received + record.quantity
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand - record.quantity
+    elif record.kind == "return":
+        item.on_hand = item.on_hand + record.quantity
+=======
+        item.on_hand = item.on_hand - record.quantity
+        item.shipped = item.shipped + record.quantity
+    elif record.kind == "return":
+        item.on_hand = item.on_hand + record.quantity
+        item.received = item.received + record.quantity
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand - order.quantity
+=======
+        item.on_hand = item.on_hand - order.quantity
+        item.shipped = item.shipped + order.quantity
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def run_item_command(words):
+=======
+def show_moves(store):
+    """Prints the `moves` command."""
+    if len(store.items) == 0:
+        print("no items")
+    for item in store.items:
+        print(item.sku + " in " + str(item.received) + " out " + str(item.shipped))
+
+
+def run_item_command(words):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command != "levels" and command != "reorder" and command != "orders" and command != "summary" and command != "value":
+=======
+    if command != "levels" and command != "reorder" and command != "orders" and command != "summary" and command != "value" and command != "moves":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    elif command == "value":
+        show_value(store)
+=======
+    elif command == "value":
+        show_value(store)
+    elif command == "moves":
+        show_moves(store)
+>>>>>>> REPLACE

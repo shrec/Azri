@@ -1,0 +1,559 @@
+module Main
+
+struct Record { line: Int64, kind: String, sku: String, key: String, quantity: Int64, extra: Int64 }
+
+struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64 }
+
+struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool }
+
+struct Store { items: Vector<Item>, orders: Vector<Order> }
+
+fn fail_at(line: Int64, message: String) -> String
+effects: none
+{
+    return "error line ".concat(line.to_string()).concat(": ").concat(move message)
+}
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn is_upper(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 65) && (byte <= 90)
+}
+
+fn parse_number(text: Ref<String>) -> Option<Int64>
+effects: none
+{
+    return text.to_int64()
+}
+
+fn sku_chars_ok(text: Ref<String>) -> Bool
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < text.length() {
+        let byte: Int64 = text.byte_at(index)
+        if !is_upper(byte: byte) && !is_digit(byte: byte) && (byte != 45) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn key_chars_ok(text: Ref<String>) -> Bool
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if !is_digit(byte: text.byte_at(index)) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn format_cents(cents: Int64) -> String
+effects: none
+{
+    let whole: Int64 = cents / 100
+    let rest: Int64 = cents % 100
+    let mut text: String = whole.to_string().concat(".")
+    if rest < 10 {
+        text = text.concat("0")
+    }
+    return text.concat(rest.to_string())
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if index > start {
+        lines.push(text.slice(start, index))
+    }
+    return lines
+}
+
+fn split_words(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut words: Vector<String> = Vector<String>.empty()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if text.byte_at(index) == 32 {
+            if index > start {
+                words.push(text.slice(start, index))
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if index > start {
+        words.push(text.slice(start, index))
+    }
+    return words
+}
+
+fn parse_item(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+effects: none
+{
+    if words.length() != 4 {
+        return Error(fail_at(line: line, message: "wrong field count"))
+    }
+    if words[1].length() > 8 {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    if !sku_chars_ok(text: ref words[1]) {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    let low: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+    let high: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    if (low < 0) || (high > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
+    }
+    if high < low {
+        return Error(fail_at(line: line, message: "bad levels"))
+    }
+    return Ok(Record { line: line, kind: "item", sku: words[1].clone(), key: "", quantity: low, extra: high })
+}
+
+fn parse_movement(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+effects: none
+{
+    if words.length() != 3 {
+        return Error(fail_at(line: line, message: "wrong field count"))
+    }
+    if words[1].length() > 8 {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    if !sku_chars_ok(text: ref words[1]) {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    let quantity: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+    let mut least: Int64 = 1
+    if (words[0] == "count") || (words[0] == "price") {
+        least = 0
+    }
+    if (quantity < least) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
+    }
+    return Ok(Record { line: line, kind: words[0].clone(), sku: words[1].clone(), key: "", quantity: quantity, extra: 0 })
+}
+
+fn parse_order(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+effects: none
+{
+    if words.length() != 4 {
+        return Error(fail_at(line: line, message: "wrong field count"))
+    }
+    if words[1].length() > 6 {
+        return Error(fail_at(line: line, message: "bad order id"))
+    }
+    if !key_chars_ok(text: ref words[1]) {
+        return Error(fail_at(line: line, message: "bad order id"))
+    }
+    if words[2].length() > 8 {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    if !sku_chars_ok(text: ref words[2]) {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
+    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    if (quantity < 1) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
+    }
+    return Ok(Record { line: line, kind: "order", sku: words[2].clone(), key: words[1].clone(), quantity: quantity, extra: 0 })
+}
+
+fn parse_close(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+effects: none
+{
+    if words.length() != 2 {
+        return Error(fail_at(line: line, message: "wrong field count"))
+    }
+    if words[1].length() > 6 {
+        return Error(fail_at(line: line, message: "bad order id"))
+    }
+    if !key_chars_ok(text: ref words[1]) {
+        return Error(fail_at(line: line, message: "bad order id"))
+    }
+    return Ok(Record { line: line, kind: words[0].clone(), sku: "", key: words[1].clone(), quantity: 0, extra: 0 })
+}
+
+fn parse_record(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+effects: none
+{
+    let kind: String = words[0].clone()
+    if kind == "item" {
+        return parse_item(words: words, line: line)
+    }
+    if kind == "order" {
+        return parse_order(words: words, line: line)
+    }
+    if (kind == "fill") || (kind == "cancel") {
+        return parse_close(words: words, line: line)
+    }
+    if (kind == "receive") || (kind == "ship") || (kind == "return") || (kind == "buy") || (kind == "count") || (kind == "price") {
+        return parse_movement(words: words, line: line)
+    }
+    return Error(fail_at(line: line, message: "unknown record ".concat(move kind)))
+}
+
+fn load_journal(path: String) -> Result<Vector<Record>, String>
+effects: io.fs
+{
+    let loaded: Result<String, IoError> = read_text_file(path.clone())
+    match move loaded {
+        Ok(text) => {
+            let lines: Vector<String> = split_lines(text: ref text)
+            let mut records: Vector<Record> = Vector<Record>.empty()
+            let mut index: Int64 = 0
+            while index < lines.length() {
+                let words: Vector<String> = split_words(text: ref lines[index])
+                if (words.length() > 0) && (words[0].byte_at(0) != 35) {
+                    let record: Record = try parse_record(words: ref words, line: index + 1)
+                    records.push(move record)
+                }
+                index = index + 1
+            }
+            return Ok(move records)
+        }
+        Error(_) => return Error("cannot read ".concat(move path))
+    }
+}
+
+fn find_item(items: Ref<Vector<Item>>, sku: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < items.length() {
+        if items[index].sku == sku.value {
+            return Some(index)
+        }
+        index = index + 1
+    }
+    return None
+}
+
+fn find_order(orders: Ref<Vector<Order>>, key: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < orders.length() {
+        if orders[index].key == key.value {
+            return Some(index)
+        }
+        index = index + 1
+    }
+    return None
+}
+
+fn apply_item(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
+effects: none
+{
+    if find_item(items: ref store.items, sku: ref record.sku).is_some() {
+        return Error(fail_at(line: record.line, message: "duplicate item ".concat(record.sku.clone())))
+    }
+    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    return Ok(())
+}
+
+fn apply_movement(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
+effects: none
+{
+    let index: Int64 = try find_item(items: ref store.items, sku: ref record.sku).ok_or(fail_at(line: record.line, message: "unknown item ".concat(record.sku.clone())))
+    if record.kind == "receive" {
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+        if store.items[index].on_order > 0 {
+            store.items[index].on_order = store.items[index].on_order - record.quantity
+        }
+    } else if record.kind == "ship" {
+        if record.quantity >= store.items[index].on_hand {
+            return Error(fail_at(line: record.line, message: "not enough ".concat(record.sku.clone())))
+        }
+        store.items[index].on_hand = store.items[index].on_hand - record.quantity
+    } else if record.kind == "return" {
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+    } else if record.kind == "buy" {
+        store.items[index].on_order = store.items[index].on_order + record.quantity
+    } else if record.kind == "count" {
+        store.items[index].on_hand = record.quantity
+    } else {
+        store.items[index].cost = record.quantity
+    }
+    return Ok(())
+}
+
+fn apply_order(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
+effects: none
+{
+    if find_order(orders: ref store.orders, key: ref record.key).is_some() {
+        return Error(fail_at(line: record.line, message: "duplicate order ".concat(record.key.clone())))
+    }
+    let index: Int64 = try find_item(items: ref store.items, sku: ref record.sku).ok_or(fail_at(line: record.line, message: "unknown item ".concat(record.sku.clone())))
+    store.items[index].reserved = store.items[index].reserved + record.quantity
+    store.orders.push(Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+    return Ok(())
+}
+
+fn apply_close(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
+effects: none
+{
+    let position: Int64 = try find_order(orders: ref store.orders, key: ref record.key).ok_or(fail_at(line: record.line, message: "unknown order ".concat(record.key.clone())))
+    if !store.orders[position].open {
+        return Error(fail_at(line: record.line, message: "order ".concat(record.key.clone()).concat(" is closed")))
+    }
+    let index: Int64 = store.orders[position].item
+    let quantity: Int64 = store.orders[position].quantity
+    if record.kind == "fill" {
+        if quantity > store.items[index].on_hand {
+            return Error(fail_at(line: record.line, message: "not enough ".concat(store.items[index].sku.clone())))
+        }
+        store.items[index].on_hand = store.items[index].on_hand - quantity
+    }
+    store.items[index].reserved = store.items[index].reserved - quantity
+    store.orders[position].open = false
+    return Ok(())
+}
+
+fn apply_record(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
+effects: none
+{
+    if record.kind == "item" {
+        return apply_item(store: mut store, record: record)
+    }
+    if record.kind == "order" {
+        return apply_order(store: mut store, record: record)
+    }
+    if (record.kind == "fill") || (record.kind == "cancel") {
+        return apply_close(store: mut store, record: record)
+    }
+    return apply_movement(store: mut store, record: record)
+}
+
+fn new_store() -> Store
+effects: none
+{
+    return Store { items: Vector<Item>.empty(), orders: Vector<Order>.empty() }
+}
+
+fn build_store(records: Ref<Vector<Record>>) -> Result<Store, String>
+effects: none
+{
+    let mut store: Store = new_store()
+    for record: Ref<Record> in records {
+        try apply_record(store: mut store, record: record)
+    }
+    return Ok(move store)
+}
+
+fn available_of(item: Ref<Item>) -> Int64
+effects: none
+{
+    return item.on_hand + item.on_order - item.reserved
+}
+
+fn show_levels(store: Ref<Store>) -> Unit
+effects: io.stdout
+{
+    if store.items.length() == 0 {
+        print("no items")
+    }
+    for item: Ref<Item> in store.items {
+        print(item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string()))
+    }
+}
+
+fn show_reorder(store: Ref<Store>) -> Unit
+effects: io.stdout
+{
+    let mut listed: Int64 = 0
+    for item: Ref<Item> in store.items {
+        let available: Int64 = available_of(item: item)
+        if available < item.low {
+            let amount: Int64 = item.high - available
+            print(item.sku.concat(" order ").concat(amount.to_string()))
+            listed = listed + 1
+        }
+    }
+    if listed == 0 {
+        print("nothing to reorder")
+    }
+}
+
+fn show_orders(store: Ref<Store>) -> Unit
+effects: io.stdout
+{
+    let mut listed: Int64 = 0
+    for order: Ref<Order> in store.orders {
+        if order.open {
+            print(order.key.concat(" ").concat(order.sku.clone()).concat(" ").concat(order.quantity.to_string()))
+            listed = listed + 1
+        }
+    }
+    if listed == 0 {
+        print("no open orders")
+    }
+}
+
+fn show_summary(store: Ref<Store>, records: Ref<Vector<Record>>) -> Unit
+effects: io.stdout
+{
+    let mut total_on_hand: Int64 = 0
+    let mut total_on_order: Int64 = 0
+    let mut total_reserved: Int64 = 0
+    for item: Ref<Item> in store.items {
+        total_on_hand = total_on_hand + item.on_hand
+        total_on_order = total_on_order + item.on_order
+        total_reserved = total_reserved + item.reserved
+    }
+    let mut open_orders: Int64 = 0
+    for order: Ref<Order> in store.orders {
+        if order.open {
+            open_orders = open_orders + 1
+        }
+    }
+    print("records ".concat(records.length().to_string()))
+    print("items ".concat(store.items.length().to_string()))
+    print("on_hand ".concat(total_on_hand.to_string()))
+    print("on_order ".concat(total_on_order.to_string()))
+    print("reserved ".concat(total_reserved.to_string()))
+    print("open_orders ".concat(open_orders.to_string()))
+}
+
+fn show_value(store: Ref<Store>) -> Unit
+effects: io.stdout
+{
+    let mut total: Int64 = 0
+    for item: Ref<Item> in store.items {
+        let worth: Int64 = item.on_hand * item.cost
+        print(item.sku.concat(" ").concat(item.on_hand.to_string()).concat(" x ").concat(format_cents(cents: item.cost)).concat(" = ").concat(format_cents(cents: worth)))
+        total = total + worth
+    }
+    print("total ".concat(format_cents(cents: total)))
+}
+
+fn show_status(store: Ref<Store>, index: Int64) -> Unit
+effects: io.stdout
+{
+    let mut open_orders: Int64 = 0
+    for order: Ref<Order> in store.orders {
+        if (order.item == index) && order.open {
+            open_orders = open_orders + 1
+        }
+    }
+    let available: Int64 = available_of(item: ref store.items[index])
+    print("sku ".concat(store.items[index].sku.clone()))
+    print("on_hand ".concat(store.items[index].on_hand.to_string()))
+    print("on_order ".concat(store.items[index].on_order.to_string()))
+    print("reserved ".concat(store.items[index].reserved.to_string()))
+    print("available ".concat(available.to_string()))
+    print("reorder_point ".concat(store.items[index].low.to_string()))
+    print("target ".concat(store.items[index].high.to_string()))
+    print("unit_cost ".concat(format_cents(cents: store.items[index].cost)))
+    print("open_orders ".concat(open_orders.to_string()))
+}
+
+fn show_history(records: Ref<Vector<Record>>, sku: Ref<String>) -> Result<Unit, String>
+effects: io.stdout
+{
+    let mut store: Store = new_store()
+    let mut listed: Int64 = 0
+    for record: Ref<Record> in records {
+        try apply_record(store: mut store, record: record)
+        if (record.sku == sku.value) && (record.kind != "item") && (record.kind != "order") && (record.kind != "price") {
+            let index: Int64 = try find_item(items: ref store.items, sku: sku).ok_or("unknown item")
+            print("line ".concat(record.line.to_string()).concat(" ").concat(record.kind.clone()).concat(" ").concat(record.quantity.to_string()).concat(" -> ").concat(store.items[index].on_hand.to_string()))
+            listed = listed + 1
+        }
+    }
+    if listed == 0 {
+        print("no movements")
+    }
+    return Ok(())
+}
+
+fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+effects: io.stdout, io.fs
+{
+    if words.length() != 3 {
+        return Error("usage: ".concat(words[0].clone()).concat(" <journal> <sku>"))
+    }
+    if words[2].length() > 8 {
+        return Error("bad sku ".concat(words[2].clone()))
+    }
+    if !sku_chars_ok(text: ref words[2]) {
+        return Error("bad sku ".concat(words[2].clone()))
+    }
+    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let store: Store = try build_store(records: ref records)
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or("unknown item ".concat(words[2].clone()))
+    if words[0] == "status" {
+        show_status(store: ref store, index: index)
+        return Ok(())
+    }
+    return show_history(records: ref records, sku: ref words[2])
+}
+
+fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+effects: io.stdout, io.fs
+{
+    if words.length() == 0 {
+        return Error("usage: stock <command> <journal> [sku]")
+    }
+    let command: String = words[0].clone()
+    if (command == "history") || (command == "status") {
+        return run_item_command(words: words)
+    }
+    if (command != "levels") && (command != "reorder") && (command != "orders") && (command != "summary") && (command != "value") {
+        return Error("unknown command ".concat(command.clone()))
+    }
+    if words.length() != 2 {
+        return Error("usage: ".concat(command.clone()).concat(" <journal>"))
+    }
+    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let store: Store = try build_store(records: ref records)
+    if command == "levels" {
+        show_levels(store: ref store)
+    } else if command == "reorder" {
+        show_reorder(store: ref store)
+    } else if command == "orders" {
+        show_orders(store: ref store)
+    } else if command == "value" {
+        show_value(store: ref store)
+    } else {
+        show_summary(store: ref store, records: ref records)
+    }
+    return Ok(())
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    let outcome: Result<Unit, String> = run_command(words: ref words)
+    match move outcome {
+        Ok(_) => return ExitCode.Success
+        Error(message) => {
+            print(message.clone())
+            return ExitCode.Failure
+        }
+    }
+}

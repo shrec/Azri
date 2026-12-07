@@ -1,0 +1,10 @@
+[
+  {"name": "pack-sample", "args": ["reorder", "stock.txt", "--pack", "25"], "files": {"stock.txt": "# warehouse journal\nitem BOLT-10 20 100\nitem NUT-10 25 80\nitem WASHER 5 40\nprice BOLT-10 12\nprice NUT-10 8\nreceive BOLT-10 60\nreceive NUT-10 30\nbuy WASHER 30\nship BOLT-10 25\norder 1001 NUT-10 10\norder 1002 BOLT-10 5\nfill 1001\nreturn BOLT-10 2\ncount WASHER 3\n"}, "stdout": "NUT-10 order 75\n", "exit": 0},
+  {"name": "pack-seven", "args": ["reorder", "j.txt", "--pack", "7"], "files": {"j.txt": "item A 10 50\nitem B 6 30\nreceive A 3\nreceive B 2\n"}, "stdout": "A order 49\nB order 28\n", "exit": 0},
+  {"name": "pack-one", "args": ["reorder", "j.txt", "--pack", "1"], "files": {"j.txt": "item A 10 50\nitem B 6 30\nreceive A 3\nreceive B 2\n"}, "stdout": "A order 47\nB order 28\n", "exit": 0},
+  {"name": "pack-plain", "args": ["reorder", "j.txt"], "files": {"j.txt": "item A 10 50\nitem B 6 30\nreceive A 3\nreceive B 2\n"}, "stdout": "A order 47\nB order 28\n", "exit": 0},
+  {"name": "pack-zero", "args": ["reorder", "j.txt", "--pack", "0"], "files": {"j.txt": "item A 10 50\n"}, "stdout": "bad pack size\n", "exit": 1},
+  {"name": "pack-too-big", "args": ["reorder", "j.txt", "--pack", "1001"], "files": {"j.txt": "item A 10 50\n"}, "stdout": "bad pack size\n", "exit": 1},
+  {"name": "pack-not-a-number", "args": ["reorder", "j.txt", "--pack", "x"], "files": {"j.txt": "item A 10 50\n"}, "stdout": "bad pack size\n", "exit": 1},
+  {"name": "pack-other-option", "args": ["reorder", "j.txt", "--size", "5"], "files": {"j.txt": "item A 10 50\n"}, "stdout": "usage: reorder <journal>\n", "exit": 1}
+]

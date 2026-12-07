@@ -1,0 +1,43 @@
+<<<<<<< FIND
+Record parse_item(const std::vector<std::string>& words, std::int64_t line) {
+    if (words.size() != 4) {
+        throw StockError{fail_at(line, "wrong field count")};
+    }
+    if (words[1].size() > 8) {
+=======
+Record parse_item(const std::vector<std::string>& words, std::int64_t line) {
+    if (words.size() != 4) {
+        throw StockError{fail_at(line, "wrong field count")};
+    }
+    if (words[1].size() > 12) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+Record parse_movement(const std::vector<std::string>& words, std::int64_t line) {
+    if (words.size() != 3) {
+        throw StockError{fail_at(line, "wrong field count")};
+    }
+    if (words[1].size() > 8) {
+=======
+Record parse_movement(const std::vector<std::string>& words, std::int64_t line) {
+    if (words.size() != 3) {
+        throw StockError{fail_at(line, "wrong field count")};
+    }
+    if (words[1].size() > 12) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words[2].size() > 8) {
+        throw StockError{fail_at(line, "bad sku")};
+=======
+    if (words[2].size() > 12) {
+        throw StockError{fail_at(line, "bad sku")};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words[2].size() > 8) {
+        throw StockError{"bad sku " + words[2]};
+=======
+    if (words[2].size() > 12) {
+        throw StockError{"bad sku " + words[2]};
+>>>>>>> REPLACE

@@ -1,0 +1,72 @@
+<<<<<<< FIND
+    std::int64_t cost = 0;
+=======
+    std::int64_t cost = 0;
+    std::int64_t received = 0;
+    std::int64_t shipped = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    store.items.push_back(Item{record.sku, record.quantity, record.extra, 0, 0, 0, 0});
+=======
+    store.items.push_back(Item{record.sku, record.quantity, record.extra, 0, 0, 0, 0, 0, 0});
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (record.kind == "receive") {
+        item.on_hand = item.on_hand + record.quantity;
+=======
+    if (record.kind == "receive") {
+        item.on_hand = item.on_hand + record.quantity;
+        item.received = item.received + record.quantity;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand - record.quantity;
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+=======
+        item.on_hand = item.on_hand - record.quantity;
+        item.shipped = item.shipped + record.quantity;
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+        item.received = item.received + record.quantity;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand - order.quantity;
+=======
+        item.on_hand = item.on_hand - order.quantity;
+        item.shipped = item.shipped + order.quantity;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void run_item_command(const std::vector<std::string>& words) {
+=======
+void show_moves(const Store& store) {
+    if (store.items.empty()) {
+        std::cout << "no items\n";
+    }
+    for (const Item& item : store.items) {
+        std::cout << item.sku << " in " << item.received << " out " << item.shipped << "\n";
+    }
+}
+
+void run_item_command(const std::vector<std::string>& words) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command != "levels" && command != "reorder" && command != "orders" && command != "summary" && command != "value") {
+=======
+    if (command != "levels" && command != "reorder" && command != "orders" && command != "summary" && command != "value" && command != "moves") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (command == "value") {
+        show_value(store);
+=======
+    } else if (command == "value") {
+        show_value(store);
+    } else if (command == "moves") {
+        show_moves(store);
+>>>>>>> REPLACE

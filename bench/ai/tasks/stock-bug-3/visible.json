@@ -1,0 +1,3 @@
+[
+  {"name": "over-receipt", "args": ["levels", "j.txt"], "files": {"j.txt": "item BOX 2 20\nbuy BOX 5\nreceive BOX 8\n"}, "stdout": "BOX on_hand 8 on_order 0 reserved 0\n", "exit": 0}
+]

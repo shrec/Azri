@@ -1,0 +1,6 @@
+[
+  {"name": "over-receipt", "args": ["levels", "j.txt"], "files": {"j.txt": "item BOX 2 20\nbuy BOX 5\nreceive BOX 8\n"}, "stdout": "BOX on_hand 8 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "over-receipt-reorder", "args": ["reorder", "j.txt"], "files": {"j.txt": "item BOX 10 20\nbuy BOX 5\nreceive BOX 8\n"}, "stdout": "BOX order 12\n", "exit": 0},
+  {"name": "over-receipt-summary", "args": ["summary", "j.txt"], "files": {"j.txt": "item BOX 2 20\nitem TAPE 1 9\nbuy BOX 5\nbuy TAPE 4\nreceive BOX 8\nreceive TAPE 4\n"}, "stdout": "records 6\nitems 2\non_hand 12\non_order 0\nreserved 0\nopen_orders 0\n", "exit": 0},
+  {"name": "partial-receipt", "args": ["levels", "j.txt"], "files": {"j.txt": "item BOX 2 20\nbuy BOX 9\nreceive BOX 4\n"}, "stdout": "BOX on_hand 4 on_order 5 reserved 0\n", "exit": 0}
+]

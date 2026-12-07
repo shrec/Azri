@@ -1,0 +1,50 @@
+<<<<<<< FIND
+void show_reorder(const Store& store) {
+=======
+void show_reorder(const Store& store, std::int64_t pack) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            const std::int64_t amount = item.high - available;
+=======
+            const std::int64_t needed = item.high - available;
+            const std::int64_t amount = ((needed + pack - 1) / pack) * pack;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void run_command(const std::vector<std::string>& words) {
+=======
+std::int64_t parse_pack(const std::string& text) {
+    const std::optional<std::int64_t> pack = parse_number(text);
+    if (!pack) {
+        throw StockError{"bad pack size"};
+    }
+    if (*pack < 1 || *pack > 1000) {
+        throw StockError{"bad pack size"};
+    }
+    return *pack;
+}
+
+void run_command(const std::vector<std::string>& words) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != 2) {
+        throw StockError{"usage: " + command + " <journal>"};
+    }
+=======
+    std::int64_t pack = 1;
+    const bool packed = command == "reorder" && words.size() == 4 && words[2] == "--pack";
+    if (packed) {
+        pack = parse_pack(words[3]);
+    }
+    if (words.size() != 2 && !packed) {
+        throw StockError{"usage: " + command + " <journal>"};
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        show_reorder(store);
+=======
+        show_reorder(store, pack);
+>>>>>>> REPLACE

@@ -1,0 +1,3 @@
+[
+  {"name": "ship-all", "args": ["levels", "j.txt"], "files": {"j.txt": "item CLIP 2 10\nreceive CLIP 5\nship CLIP 5\n"}, "stdout": "CLIP on_hand 0 on_order 0 reserved 0\n", "exit": 0}
+]

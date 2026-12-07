@@ -1,0 +1,43 @@
+<<<<<<< FIND
+def parse_item(words, line):
+    """Parses `item SKU LOW HIGH`."""
+    if len(words) != 4:
+        raise StockError(fail_at(line, "wrong field count"))
+    if len(words[1]) > 8:
+=======
+def parse_item(words, line):
+    """Parses `item SKU LOW HIGH`."""
+    if len(words) != 4:
+        raise StockError(fail_at(line, "wrong field count"))
+    if len(words[1]) > 12:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_movement(words, line):
+    """Parses `receive|ship|return|buy|count|price SKU QUANTITY`."""
+    if len(words) != 3:
+        raise StockError(fail_at(line, "wrong field count"))
+    if len(words[1]) > 8:
+=======
+def parse_movement(words, line):
+    """Parses `receive|ship|return|buy|count|price SKU QUANTITY`."""
+    if len(words) != 3:
+        raise StockError(fail_at(line, "wrong field count"))
+    if len(words[1]) > 12:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words[2]) > 8:
+        raise StockError(fail_at(line, "bad sku"))
+=======
+    if len(words[2]) > 12:
+        raise StockError(fail_at(line, "bad sku"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words[2]) > 8:
+        raise StockError("bad sku " + words[2])
+=======
+    if len(words[2]) > 12:
+        raise StockError("bad sku " + words[2])
+>>>>>>> REPLACE

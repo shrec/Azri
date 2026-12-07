@@ -1,0 +1,49 @@
+<<<<<<< FIND
+fn show_reorder(store: Ref<Store>) -> Unit
+=======
+fn show_reorder(store: Ref<Store>, pack: Int64) -> Unit
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let amount: Int64 = item.high - available
+=======
+            let needed: Int64 = item.high - available
+            let amount: Int64 = ((needed + pack - 1) / pack) * pack
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+=======
+fn parse_pack(text: Ref<String>) -> Result<Int64, String>
+effects: none
+{
+    let pack: Int64 = try parse_number(text: text).ok_or("bad pack size")
+    if (pack < 1) || (pack > 1000) {
+        return Error("bad pack size")
+    }
+    return Ok(pack)
+}
+
+fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != 2 {
+        return Error("usage: ".concat(command.clone()).concat(" <journal>"))
+    }
+=======
+    let mut pack: Int64 = 1
+    let packed: Bool = (command == "reorder") && (words.length() == 4) && (words[2] == "--pack")
+    if packed {
+        pack = try parse_pack(text: ref words[3])
+    }
+    if (words.length() != 2) && !packed {
+        return Error("usage: ".concat(command.clone()).concat(" <journal>"))
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        show_reorder(store: ref store)
+=======
+        show_reorder(store: ref store, pack: pack)
+>>>>>>> REPLACE

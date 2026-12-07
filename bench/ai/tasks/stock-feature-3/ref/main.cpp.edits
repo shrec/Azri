@@ -1,0 +1,45 @@
+<<<<<<< FIND
+void run_item_command(const std::vector<std::string>& words) {
+=======
+void show_audit(const std::vector<Record>& records) {
+    Store store = new_store();
+    std::int64_t listed = 0;
+    for (const Record& record : records) {
+        if (record.kind == "count") {
+            const std::optional<std::size_t> index = find_item(store.items, record.sku);
+            if (!index) {
+                throw StockError{"unknown item"};
+            }
+            const std::int64_t change = record.quantity - store.items[*index].on_hand;
+            std::string sign;
+            if (change > 0) {
+                sign = "+";
+            }
+            std::cout << "line " << record.line << " " << record.sku << " " << sign << change << "\n";
+            listed = listed + 1;
+        }
+        apply_record(store, record);
+    }
+    if (listed == 0) {
+        std::cout << "no counts\n";
+    }
+}
+
+void run_item_command(const std::vector<std::string>& words) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command != "levels" && command != "reorder" && command != "orders" && command != "summary" && command != "value") {
+=======
+    if (command != "levels" && command != "reorder" && command != "orders" && command != "summary" && command != "value" && command != "audit") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (command == "value") {
+        show_value(store);
+=======
+    } else if (command == "value") {
+        show_value(store);
+    } else if (command == "audit") {
+        show_audit(records);
+>>>>>>> REPLACE

@@ -1,0 +1,9 @@
+[
+  {"name": "long-sku-receive", "args": ["levels", "j.txt"], "files": {"j.txt": "item BRACKET-12 5 50\nreceive BRACKET-12 9\n"}, "stdout": "BRACKET-12 on_hand 9 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "long-sku-item", "args": ["levels", "j.txt"], "files": {"j.txt": "item ANCHOR-BOLT1 1 9\n"}, "stdout": "ANCHOR-BOLT1 on_hand 0 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "long-sku-order", "args": ["orders", "j.txt"], "files": {"j.txt": "item HINGE-LARGE 1 9\norder 3 HINGE-LARGE 2\n"}, "stdout": "3 HINGE-LARGE 2\n", "exit": 0},
+  {"name": "long-sku-history", "args": ["history", "j.txt", "HINGE-LARGE"], "files": {"j.txt": "item HINGE-LARGE 1 9\nreceive HINGE-LARGE 4\n"}, "stdout": "line 2 receive 4 -> 4\n", "exit": 0},
+  {"name": "long-sku-status", "args": ["status", "j.txt", "ANCHOR-BOLT1"], "files": {"j.txt": "item ANCHOR-BOLT1 3 9\nreceive ANCHOR-BOLT1 5\n"}, "stdout": "sku ANCHOR-BOLT1\non_hand 5\non_order 0\nreserved 0\navailable 5\nreorder_point 3\ntarget 9\nunit_cost 0.00\nopen_orders 0\n", "exit": 0},
+  {"name": "too-long-record", "args": ["levels", "j.txt"], "files": {"j.txt": "item ANCHOR-BOLTS1 1 9\n"}, "stdout": "error line 1: bad sku\n", "exit": 1},
+  {"name": "too-long-argument", "args": ["history", "j.txt", "ANCHOR-BOLTS1"], "files": {"j.txt": "item A 1 9\n"}, "stdout": "bad sku ANCHOR-BOLTS1\n", "exit": 1}
+]

@@ -1,0 +1,46 @@
+<<<<<<< FIND
+def show_reorder(store):
+=======
+def show_reorder(store, pack):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            amount = item.high - available
+=======
+            needed = item.high - available
+            amount = ((needed + pack - 1) // pack) * pack
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def run_command(words):
+=======
+def parse_pack(text):
+    """Parses the size given to --pack."""
+    pack = parse_number(text)
+    if pack is None:
+        raise StockError("bad pack size")
+    if pack < 1 or pack > 1000:
+        raise StockError("bad pack size")
+    return pack
+
+
+def run_command(words):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != 2:
+        raise StockError("usage: " + command + " <journal>")
+=======
+    pack = 1
+    packed = command == "reorder" and len(words) == 4 and words[2] == "--pack"
+    if packed:
+        pack = parse_pack(words[3])
+    if len(words) != 2 and not packed:
+        raise StockError("usage: " + command + " <journal>")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        show_reorder(store)
+=======
+        show_reorder(store, pack)
+>>>>>>> REPLACE

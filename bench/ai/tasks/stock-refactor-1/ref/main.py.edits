@@ -1,0 +1,17 @@
+<<<<<<< FIND
+    if low < 0 or high > 1000000:
+=======
+    if low < 0 or high > 5000000:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if quantity < least or quantity > 1000000:
+=======
+    if quantity < least or quantity > 5000000:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if quantity < 1 or quantity > 1000000:
+=======
+    if quantity < 1 or quantity > 5000000:
+>>>>>>> REPLACE

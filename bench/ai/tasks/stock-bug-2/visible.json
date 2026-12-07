@@ -1,0 +1,3 @@
+[
+  {"name": "at-reorder-point", "args": ["reorder", "j.txt"], "files": {"j.txt": "item PIN 10 50\nreceive PIN 10\n"}, "stdout": "PIN order 40\n", "exit": 0}
+]

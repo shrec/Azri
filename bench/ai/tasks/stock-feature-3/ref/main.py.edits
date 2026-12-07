@@ -1,0 +1,41 @@
+<<<<<<< FIND
+def run_item_command(words):
+=======
+def show_audit(records):
+    """Prints the `audit` command: the change made by every stocktake."""
+    store = new_store()
+    listed = 0
+    for record in records:
+        if record.kind == "count":
+            index = find_item(store.items, record.sku)
+            if index is None:
+                raise StockError("unknown item")
+            change = record.quantity - store.items[index].on_hand
+            sign = ""
+            if change > 0:
+                sign = "+"
+            print("line " + str(record.line) + " " + record.sku + " " + sign + str(change))
+            listed = listed + 1
+        apply_record(store, record)
+    if listed == 0:
+        print("no counts")
+
+
+def run_item_command(words):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command != "levels" and command != "reorder" and command != "orders" and command != "summary" and command != "value":
+=======
+    if command != "levels" and command != "reorder" and command != "orders" and command != "summary" and command != "value" and command != "audit":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    elif command == "value":
+        show_value(store)
+=======
+    elif command == "value":
+        show_value(store)
+    elif command == "audit":
+        show_audit(records)
+>>>>>>> REPLACE

@@ -1,0 +1,3 @@
+[
+  {"name": "moves-sample", "args": ["moves", "stock.txt"], "files": {"stock.txt": "# warehouse journal\nitem BOLT-10 20 100\nitem NUT-10 25 80\nitem WASHER 5 40\nprice BOLT-10 12\nprice NUT-10 8\nreceive BOLT-10 60\nreceive NUT-10 30\nbuy WASHER 30\nship BOLT-10 25\norder 1001 NUT-10 10\norder 1002 BOLT-10 5\nfill 1001\nreturn BOLT-10 2\ncount WASHER 3\n"}, "stdout": "BOLT-10 in 62 out 25\nNUT-10 in 30 out 10\nWASHER in 0 out 0\n", "exit": 0}
+]

@@ -1,0 +1,10 @@
+[
+  {"name": "bulk-receive", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 2000000\nreceive BULK 1500000\n"}, "stdout": "BULK on_hand 1500000 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "item-limit", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 5000000\n"}, "stdout": "BULK on_hand 0 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "movement-limit", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 900\nreceive BULK 5000000\n"}, "stdout": "BULK on_hand 5000000 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "count-limit", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 900\ncount BULK 3000000\n"}, "stdout": "BULK on_hand 3000000 on_order 0 reserved 0\n", "exit": 0},
+  {"name": "order-limit", "args": ["orders", "j.txt"], "files": {"j.txt": "item BULK 10 900\norder 5 BULK 2000000\n"}, "stdout": "5 BULK 2000000\n", "exit": 0},
+  {"name": "item-over-limit", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 5000001\n"}, "stdout": "error line 1: bad quantity\n", "exit": 1},
+  {"name": "movement-over-limit", "args": ["levels", "j.txt"], "files": {"j.txt": "item BULK 10 900\nreceive BULK 5000001\n"}, "stdout": "error line 2: bad quantity\n", "exit": 1},
+  {"name": "order-over-limit", "args": ["orders", "j.txt"], "files": {"j.txt": "item BULK 10 900\norder 5 BULK 5000001\n"}, "stdout": "error line 2: bad quantity\n", "exit": 1}
+]
