@@ -1,0 +1,52 @@
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "azri/ast.hpp"
+#include "azri/diag.hpp"
+#include "azri/resolve.hpp"
+#include "azri/source.hpp"
+#include "azri/typecheck.hpp"
+
+// The driver: the full static check of reference §8.1 as one call.
+//
+// Stages, in order: lex and parse, resolve, check_types (the overload with the
+// SourceFile), check_ownership. A stage runs only when every earlier stage
+// reported no error (warnings do not stop it), so a later stage never reports
+// a false error caused by an earlier one. Lexing and parsing are one stage: the
+// parser always runs after the lexer, so lexical and syntax errors are reported
+// together.
+//
+// What this driver does not report: AZ-E0007 (layout differs from the canonical
+// formatter output, reference §1.8) has no implementation in any stage yet.
+namespace azri {
+
+// The outcome of check_source. `diagnostics` holds every diagnostic of every
+// stage that ran, in report order (render_text and render_json sort them).
+//
+// When no error was reported, `file`, `resolved` and `typed` are set. They are
+// heap objects held by pointer on purpose: the maps of ResolvedProgram and
+// TypedProgram are keyed by node addresses of `*file`, so moving a CheckResult
+// moves the pointers and never an object they point into. They stay valid as
+// long as the CheckResult that owns them, and as long as the SourceFile that
+// was checked is not needed again by the caller. When an error was reported all
+// three are null.
+struct CheckResult {
+    std::vector<Diagnostic> diagnostics;
+    std::unique_ptr<ast::File> file;
+    std::unique_ptr<ResolvedProgram> resolved;
+    std::unique_ptr<TypedProgram> typed;
+
+    bool has_errors() const;
+};
+
+// The static check of `azri check` and `azri test`.
+CheckResult check_source(const SourceFile& source);
+
+// The static check of `azri run`: check_source plus the run-only AZ-E0701
+// (no `entry main`), reported through report_missing_entry before the
+// ownership stage.
+CheckResult check_source_for_run(const SourceFile& source);
+
+}  // namespace azri

@@ -1,0 +1,67 @@
+#include "azri/driver.hpp"
+
+#include <algorithm>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "azri/lexer.hpp"
+#include "azri/ownership.hpp"
+#include "azri/parser.hpp"
+#include "azri/token.hpp"
+#include "azri/typecheck.hpp"
+
+namespace azri {
+
+namespace {
+
+CheckResult run_stages(const SourceFile& source, bool for_run) {
+    CheckResult result;
+    DiagnosticSink sink;
+
+    // Stage 1: lex and parse. The tree lives on the heap from the start, so
+    // every later stage keys its maps by the addresses it keeps.
+    const std::vector<Token> tokens = lex(source, sink);
+    auto file = std::make_unique<ast::File>(parse(source, tokens, sink));
+
+    std::unique_ptr<ResolvedProgram> resolved;
+    std::unique_ptr<TypedProgram> typed;
+    if (!sink.has_errors()) {
+        resolved = std::make_unique<ResolvedProgram>(resolve(source, *file, sink));
+    }
+    if (resolved && !sink.has_errors()) {
+        typed = std::make_unique<TypedProgram>(check_types(source, *file, *resolved, sink));
+        if (for_run) {
+            report_missing_entry(*file, *typed, sink);
+        }
+    }
+    if (typed && !sink.has_errors()) {
+        check_ownership(source, *file, *resolved, *typed, sink);
+    }
+
+    result.diagnostics = sink.all();
+    if (!sink.has_errors()) {
+        result.file = std::move(file);
+        result.resolved = std::move(resolved);
+        result.typed = std::move(typed);
+    }
+    return result;
+}
+
+}  // namespace
+
+bool CheckResult::has_errors() const {
+    return std::any_of(diagnostics.begin(), diagnostics.end(), [](const Diagnostic& diagnostic) {
+        return diagnostic.severity == Severity::error;
+    });
+}
+
+CheckResult check_source(const SourceFile& source) {
+    return run_stages(source, false);
+}
+
+CheckResult check_source_for_run(const SourceFile& source) {
+    return run_stages(source, true);
+}
+
+}  // namespace azri
