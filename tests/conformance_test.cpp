@@ -346,8 +346,16 @@ TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformanc
             covered.insert(fixture.panic);
         }
     }
+    // AZ-W0002 compares a file with a receipt in `<ancestor>/.azri/receipts.jsonl`,
+    // which a single conformance source file cannot carry. tests/receipts_test.cpp and
+    // tests/cli_test.cpp prove it instead. No other code is exempt.
+    const std::set<std::string> needs_receipts_file = {"AZ-W0002"};
     for (const std::string& code : catalog) {
         CAPTURE(code);
+        if (needs_receipts_file.count(code) == 1) {
+            CHECK(covered.count(code) == 0);
+            continue;
+        }
         CHECK(covered.count(code) == 1);
     }
     // A code in a header that the catalogs do not list is a typo.

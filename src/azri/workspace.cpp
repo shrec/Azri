@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -13,9 +14,11 @@
 #include "azri/format.hpp"
 #include "azri/hash.hpp"
 #include "azri/index.hpp"
+#include "azri/json.hpp"
 #include "azri/lexer.hpp"
 #include "azri/outline.hpp"
 #include "azri/parser.hpp"
+#include "azri/receipts.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 
@@ -158,16 +161,6 @@ bool write_bytes(const fs::path& path, std::string_view bytes) {
     return !out.fail();
 }
 
-// The number of receipts in `<root>/.azri/receipts.jsonl`, one per line.
-std::uint64_t receipt_count(const fs::path& root) {
-    std::ifstream in(root / ".azri" / "receipts.jsonl", std::ios::binary);
-    if (!in) {
-        return 0;
-    }
-    return static_cast<std::uint64_t>(
-        std::count(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>(), '\n'));
-}
-
 std::string with_lf(std::string_view text) {
     std::string out(text);
     if (out.empty() || out.back() != '\n') {
@@ -214,6 +207,43 @@ std::string changed_items(const FileState* old, const FileState& now) {
         }
     }
     return out;
+}
+
+// The addresses of `items` that `other` lacks, or (`changed`) holds with another hash.
+Json addresses(const std::vector<OutlineItem>& items, const std::vector<OutlineItem>& other,
+               bool changed) {
+    Json::Array out;
+    for (const OutlineItem& item : items) {
+        const OutlineItem* match = find_item(other, item.address);
+        if (changed ? (match != nullptr && match->hash != item.hash) : match == nullptr) {
+            out.push_back(Json::make_string(item.address));
+        }
+    }
+    return Json::make_array(std::move(out));
+}
+
+// One `files` entry of a receipt, its diff appended to `diff`; `old` is null for a new file.
+Json receipt_file(const std::string& file, const FileState* old, const FileState& now,
+                  std::string& diff) {
+    static const std::vector<OutlineItem> none;
+    const std::vector<OutlineItem>& before = old ? old->items : none;
+    diff += unified_diff(file, old ? old->source->text() : std::string_view(), now.source->text());
+    return Json::make_object(
+        {{"path", Json::make_string(file)},
+         {"before", old != nullptr ? Json::make_string(old->hash) : Json::make_null()},
+         {"after", Json::make_string(now.hash)},
+         {"added", addresses(now.items, before, false)},
+         {"changed", addresses(now.items, before, true)},
+         {"removed", addresses(before, now.items, false)}});
+}
+
+// The diagnostics of `state` plus AZ-W0002 for the file on disk at `path`.
+std::vector<Diagnostic> with_receipt_warning(const FileState& state, const fs::path& path) {
+    std::vector<Diagnostic> all = state.checked.diagnostics;
+    if (std::optional<Diagnostic> warning = receipt_warning(path)) {
+        all.push_back(std::move(*warning));
+    }
+    return all;
 }
 
 // The file text after a `replace`, `insert_after` or `delete`, or why there is none.
@@ -547,13 +577,26 @@ Reply Workspace::apply(const Transaction& transaction, std::string prefix) {
     if (const std::optional<std::string> failure = write_files(transaction)) {
         return refuse(prefix, *failure);
     }
-    const std::uint64_t number = receipt_count(root_) + 1;
-    // Receipt point: P2a-05 appends the receipt r<number> of `transaction`
-    // (author, task, files) here, after the last rename.
+    Json::Array files;
+    std::string diff;
     for (const auto& [file, staged] : transaction.files) {
+        const auto cached = cache_.find(file);
+        files.push_back(receipt_file(file, cached != cache_.end() ? cached->second.get() : nullptr,
+                                     *staged.entry, diff));
         cache_[file] = staged.entry;
     }
-    return Reply{true, prefix + "committed r" + std::to_string(number) + "\n"};
+    const Json task = transaction.task ? Json::make_string(*transaction.task) : Json::make_null();
+    std::string id;
+    try {  // after the last rename only: a refused commit leaves receipts.jsonl untouched
+        id = append_receipt(
+            root_, Json::make_object({{"author", Json::make_string(transaction.author)},
+                                      {"task", task},
+                                      {"files", Json::make_array(std::move(files))},
+                                      {"diff", Json::make_string(std::move(diff))}}));
+    } catch (const std::exception& error) {  // the renames cannot be undone
+        return Reply{true, prefix + "committed; receipt not written: " + error.what() + "\n"};
+    }
+    return Reply{true, prefix + "committed " + id + "\n"};
 }
 
 namespace {
@@ -651,10 +694,9 @@ Reply Workspace::check(std::optional<std::string_view> file) {
     if (!loaded.entry) {
         return refuse(loaded.prefix, "no such file: " + std::string(*file));
     }
-    if (loaded.entry->checked.diagnostics.empty()) {
-        return Reply{true, loaded.prefix + "ok\n"};
-    }
-    return Reply{true, loaded.prefix + diagnostics_text(*loaded.entry)};
+    const std::vector<Diagnostic> found = with_receipt_warning(*loaded.entry, native(root_, *file));
+    return Reply{true, loaded.prefix + (found.empty() ? std::string("ok\n")
+                                                      : render_text(*loaded.entry->source, found))};
 }
 
 // Every `.azr` file under the root outside dot-directories (so never `.azri/`),
@@ -711,11 +753,12 @@ Reply Workspace::check_all() {
             continue;
         }
         ++count;
-        for (const Diagnostic& diagnostic : entry->checked.diagnostics) {
+        const std::vector<Diagnostic> found = with_receipt_warning(*entry, native(root_, file));
+        for (const Diagnostic& diagnostic : found) {
             errors += diagnostic.severity == Severity::error ? 1 : 0;
             warnings += diagnostic.severity == Severity::warning ? 1 : 0;
         }
-        body += diagnostics_text(*entry);
+        body += render_text(*entry->source, found);
     }
     return Reply{true, prefix + body + std::to_string(count) + " files, " + std::to_string(errors) +
                            " errors, " + std::to_string(warnings) + " warnings\n"};

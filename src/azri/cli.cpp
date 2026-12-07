@@ -20,6 +20,7 @@
 #include "azri/lexer.hpp"
 #include "azri/lower.hpp"
 #include "azri/parser.hpp"
+#include "azri/receipts.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 #include "azri/version.hpp"
@@ -139,12 +140,22 @@ void emit_diagnostics(const SourceFile& source, const std::vector<Diagnostic>& d
     err << (json ? render_json(source, diagnostics) : render_text(source, diagnostics));
 }
 
+// The diagnostics of a check plus AZ-W0002 (reference §7.4) when a receipt says the
+// file changed outside the edit API. A warning never changes the exit code.
+std::vector<Diagnostic> with_receipt_warning(const SourceFile& source,
+                                             std::vector<Diagnostic> diagnostics) {
+    if (std::optional<Diagnostic> warning = receipt_warning(std::filesystem::path(source.path()))) {
+        diagnostics.push_back(std::move(*warning));
+    }
+    return diagnostics;
+}
+
 // The static check, then lowering. After an error nothing is lowered: the
 // diagnostics are printed and the result is empty.
 std::optional<ir::Module> compile(const SourceFile& source, bool for_run, bool json,
                                   std::ostream& err) {
     const CheckResult checked = for_run ? check_source_for_run(source) : check_source(source);
-    emit_diagnostics(source, checked.diagnostics, json, err);
+    emit_diagnostics(source, with_receipt_warning(source, checked.diagnostics), json, err);
     if (checked.has_errors()) {
         return std::nullopt;
     }
@@ -153,7 +164,7 @@ std::optional<ir::Module> compile(const SourceFile& source, bool for_run, bool j
 
 int command_check(const Invocation& invocation, const SourceFile& source, std::ostream& err) {
     const CheckResult checked = check_source(source);
-    emit_diagnostics(source, checked.diagnostics, invocation.json, err);
+    emit_diagnostics(source, with_receipt_warning(source, checked.diagnostics), invocation.json, err);
     return checked.has_errors() ? exit_diagnostics : exit_ok;
 }
 

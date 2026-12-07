@@ -677,6 +677,9 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0704 | file longer than 800 lines | none |
 | AZ-E0705 | function or case body with more than 80 statements | none |
 | AZ-W0001 | function unreachable from `entry` and tests | delete the item |
+| AZ-W0002 | file changed outside the edit API since receipt r<N> | none |
+
+AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: the nearest ancestor directory that holds `.azri/receipts.jsonl` has a receipt listing the file, and the file's current hash differs from the `after` hash of the last such receipt. `azri check`, `azri run`, `azri test` and the workspace check report it as a warning with an empty span at 0; it never changes an exit code. Every commit of the edit API appends one such receipt.
 
 ### 7.5 Runtime panic codes
 

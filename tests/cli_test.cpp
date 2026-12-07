@@ -19,8 +19,11 @@
 #include "azri/cli.hpp"
 #include "azri/diag.hpp"
 #include "azri/format.hpp"
+#include "azri/hash.hpp"
+#include "azri/json.hpp"
 #include "azri/lexer.hpp"
 #include "azri/parser.hpp"
+#include "azri/receipts.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 
@@ -531,4 +534,65 @@ TEST_CASE("run --json lists the call stack innermost first as notes") {
     REQUIRE(inner != std::string::npos);
     REQUIRE(outer != std::string::npos);
     CHECK(inner < outer);
+}
+
+// A receipt r1 in `.azri/receipts.jsonl` of the scratch directory listing `file`
+// with the hash of `text` as its `after`.
+static void write_receipt(const std::string& file, const std::string& text) {
+    azri::Json::Object entry;
+    entry.emplace_back("path", azri::Json::make_string(file));
+    entry.emplace_back("before", azri::Json::make_null());
+    entry.emplace_back("after", azri::Json::make_string(azri::hash16(text)));
+    for (const char* list : {"added", "changed", "removed"}) {
+        entry.emplace_back(list, azri::Json::make_array());
+    }
+    azri::Json::Object receipt;
+    receipt.emplace_back("author", azri::Json::make_string("tester"));
+    receipt.emplace_back("task", azri::Json::make_null());
+    receipt.emplace_back("files", azri::Json::make_array({azri::Json::make_object(entry)}));
+    receipt.emplace_back("diff", azri::Json::make_string(""));
+    azri::append_receipt(fs::path(Scratch::directory()), azri::Json::make_object(receipt));
+}
+
+TEST_CASE("AZ-W0002 a file changed outside the edit API warns and never changes the exit code") {
+    const Scratch scratch;
+    const std::string path = scratch.write("hello.azr", kHello);
+    const std::string other = scratch.write("failure.azr", kFailure);
+    // No receipt yet: nothing to report.
+    CHECK(cli({"check", path}).err.empty());
+    write_receipt("hello.azr", kHello);
+    const Outcome unchanged = cli({"check", path});
+    CHECK(unchanged.code == 0);
+    CHECK(unchanged.err.empty());
+
+    // A byte change outside the edit API; the file stays canonical and error-free.
+    std::string changed = kHello;
+    changed.replace(changed.find("hello"), 5, "hullo");
+    scratch.write("hello.azr", changed);
+    const std::optional<azri::Diagnostic> warning = azri::receipt_warning(path);
+    REQUIRE(warning.has_value());
+    CHECK(warning->code == "AZ-W0002");
+    CHECK(warning->severity == azri::Severity::warning);
+    CHECK(warning->message == "file changed outside the edit API since receipt r1");
+    CHECK(warning->span.start == 0);
+    CHECK(warning->span.end == 0);
+    const std::string expected = azri::render_text(azri::SourceFile(path, changed), {*warning});
+
+    const Outcome check = cli({"check", path});
+    CHECK(check.code == 0);
+    CHECK(check.out.empty());
+    CHECK(check.err == expected);
+    const Outcome run = cli({"run", path});
+    CHECK(run.code == 0);
+    CHECK(run.out == "hullo\n");
+    CHECK(run.err == expected);
+    const Outcome test = cli({"test", path});
+    CHECK(test.code == 1);  // no case executed, as for any file without tests
+    CHECK(test.err == expected);
+    const Outcome json = cli({"check", "--json", path});
+    CHECK(json.code == 0);
+    CHECK(json.err.front() == '{');
+    CHECK(json.err.find("AZ-W0002") != std::string::npos);
+    // A file no receipt lists stays silent.
+    CHECK(cli({"check", other}).err.empty());
 }
