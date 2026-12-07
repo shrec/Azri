@@ -1,0 +1,298 @@
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "azri/ast.hpp"
+#include "azri/diag.hpp"
+#include "azri/source.hpp"
+
+// The name resolver of reference §5.1 (program structure and names). It maps
+// every name use of the accepted syntax tree to its declaration, keeps the two
+// namespaces apart, records the scope of every local, and reports the §5.1
+// diagnostics. The type checker (P1-07) consumes ResolvedProgram and never
+// walks names again.
+//
+// Namespaces (§1.3, §5.1). Types: the 16 built-in types, structs, enums and
+// semantic types. Values: user functions, the 16 built-in functions, parameters,
+// locals and binders. Built-in methods (`length`, `slice`, ...) and the
+// type-qualified operations are in neither: they are looked up only after a
+// `.`, so `let length: Int64 = text.length()` is legal. `entry main` is not a
+// value. The variants of the built-in enums ExitCode and IoError are looked up
+// as `ExitCode.Success`; `Some`, `None`, `Ok` and `Error` stay unqualified.
+//
+// Division of the §5.1 codes between stages.
+// The resolver reports:
+// - AZ-E0201 for an unresolved value name (a call callee included, and `main`
+//   used as a value), an unresolved name in a bare name slot (a struct literal
+//   type, the enum of a pattern), an unresolved variant of a known enum, an
+//   unqualified variant that no enum declares, and a type-qualified operation
+//   outside {from, checked_from, round_from, empty, create}. The fix is the
+//   single candidate within edit distance 2 of the real index (visible names,
+//   the enum's variants, the five operations), else none;
+// - AZ-E0202 for a duplicate item, field, variant, parameter or case label, and
+//   for a top-level item or variant that redeclares a built-in name;
+// - AZ-E0203 for a local, parameter or binder that reuses a visible local, a
+//   top-level function or a built-in function (a duplicate parameter is
+//   AZ-E0202 only);
+// - AZ-E0204 for a wrong-shaped identifier, once per spelling, with a fix that
+//   renames every occurrence of that spelling in the file when the converted
+//   name is valid, not reserved and appears nowhere else;
+// - AZ-E0205 for an unqualified user variant, with the fix that qualifies it
+//   when exactly one enum declares it.
+// The resolver leaves to later stages, recording the mapping where it can:
+// - AZ-E0106 is the parser's (it has the file path);
+// - AZ-E0206 and AZ-E0701 are §5.7 (P1-07): `test_targets` has no entry for a
+//   target that is not a declared function, and the checker counts entries;
+// - AZ-E0107 and AZ-E0108 (argument labels) and AZ-E0109 (struct literal
+//   fields) need the callee or struct declaration; `ResolvedProgram::field`
+//   and `ResolvedProgram::values` give the checker both;
+// - an unknown type name inside a TypeExpr is AZ-E0317 (§4.1 "unknown type"),
+//   reported by P1-07 from `unresolved_types`; a bare name slot is AZ-E0201;
+// - `.field` and `.method` names after a receiver need the receiver's type, so
+//   their AZ-E0201 belongs to P1-07; a known method on a wrong type is
+//   AZ-E0303 (§4.5), never AZ-E0201.
+//
+// The case label duplicate check of AZ-E0202 needs the label bytes, which only
+// the SourceFile holds. The overload without a SourceFile (the plan signature)
+// skips that one check; the driver must call the overload with the SourceFile.
+//
+// Keys of the maps below are node addresses of the `ast::File` that was
+// resolved: a ResolvedProgram is valid only while that File is alive and not
+// modified.
+namespace azri {
+
+inline constexpr std::uint32_t no_index = 0xFFFFFFFFu;
+
+enum class TypeKind : std::uint8_t { builtin, structure, enumeration, semantic };
+
+// A declaration in the type namespace. `item` is the declaring struct, enum or
+// type item; null for a built-in type.
+struct TypeBinding {
+    TypeKind kind = TypeKind::builtin;
+    std::string name;
+    const ast::Item* item = nullptr;
+};
+
+// A variant of a user enum or of ExitCode, IoError, Option or Result. `decl` is
+// null for a built-in; `index` is the position inside the enum.
+struct VariantBinding {
+    std::string enum_name;
+    std::string name;
+    const ast::Item* enum_item = nullptr;
+    const ast::VariantDecl* decl = nullptr;
+    std::uint32_t index = 0;
+    bool has_payload = false;
+};
+
+enum class ValueKind : std::uint8_t { function, builtin_function, local };
+
+// A declaration in the value namespace. `function` is the declaring item of a
+// user function; `local` indexes ResolvedProgram::locals.
+struct ValueBinding {
+    ValueKind kind = ValueKind::builtin_function;
+    std::string name;
+    const ast::Item* function = nullptr;
+    std::uint32_t local = no_index;
+};
+
+enum class LocalKind : std::uint8_t { parameter, let, for_variable, pattern_binder };
+
+// A named local. `type` is the declared type expression; null for a binder.
+// `scope` indexes ResolvedProgram::scopes.
+struct Local {
+    std::string name;
+    LocalKind kind = LocalKind::let;
+    Span span{};
+    bool is_mut = false;
+    const ast::TypeExpr* type = nullptr;
+    std::uint32_t scope = 0;
+};
+
+// One lexical scope: a function (its parameters), a block, a `for` variable, a
+// match arm (its binder) or a test case. `parent` is no_index for the outermost
+// scope of a function or case. `owner` is the enclosing fn, entry or test item.
+struct Scope {
+    std::uint32_t parent = no_index;
+    Span span{};
+    const ast::Item* owner = nullptr;
+    std::vector<std::uint32_t> locals;
+};
+
+struct ResolvedProgram {
+    std::string module_name;  // empty when the module line is missing
+
+    // The type namespace (built-ins and user types) and the user functions.
+    std::map<std::string, TypeBinding, std::less<>> types;
+    std::map<std::string, ValueBinding, std::less<>> functions;
+
+    std::vector<Local> locals;
+    std::vector<Scope> scopes;
+
+    // Uses. `values`: NameExpr and CallExpr (the callee). `expr_variants`:
+    // VariantExpr. `struct_literals`: StructLiteralExpr. `type_uses`: every
+    // TypeExpr whose name resolved. `unresolved_types`: the rest, for AZ-E0317.
+    std::unordered_map<const ast::Expr*, ValueBinding> values;
+    std::unordered_map<const ast::Expr*, VariantBinding> expr_variants;
+    std::unordered_map<const ast::Pattern*, VariantBinding> pattern_variants;
+    std::unordered_map<const ast::Expr*, TypeBinding> struct_literals;
+    std::unordered_map<const ast::TypeExpr*, TypeBinding> type_uses;
+    std::vector<const ast::TypeExpr*> unresolved_types;
+
+    // A test item to the function it names; absent when it names no function.
+    std::unordered_map<const ast::Item*, const ast::Item*> test_targets;
+
+    // Declaring node (Param, LetStmt, ForStmt, Binder) to its Local.
+    std::unordered_map<const void*, std::uint32_t> declared_locals;
+
+    const ValueBinding* value(const ast::Expr& expr) const;
+    const VariantBinding* variant(const ast::Expr& expr) const;
+    const VariantBinding* variant(const ast::Pattern& pattern) const;
+    const TypeBinding* type(const ast::TypeExpr& use) const;
+    const TypeBinding* struct_literal(const ast::Expr& expr) const;
+    const ast::Item* test_target(const ast::Item& test_item) const;
+
+    const Local* local(const ast::Param& node) const;
+    const Local* local(const ast::LetStmt& node) const;
+    const Local* local(const ast::ForStmt& node) const;
+    const Local* local(const ast::Binder& node) const;
+
+    // A field of a struct type, by name; null when absent or not a struct.
+    const ast::FieldDecl* field(const TypeBinding& binding, std::string_view name) const;
+};
+
+bool is_builtin_function(std::string_view name);
+std::span<const std::string_view> builtin_function_names();
+
+// Resolves `file` per reference §5.1; see the stage split above. Without a
+// SourceFile the duplicate case label check is skipped.
+ResolvedProgram resolve(const ast::File& file, DiagnosticSink& sink);
+ResolvedProgram resolve(const SourceFile& source, const ast::File& file, DiagnosticSink& sink);
+
+// Shared by resolve.cpp and resolve_scope.cpp; not part of the interface.
+namespace detail {
+
+// (key compared by edit distance, replacement text) pairs.
+using Candidates = std::vector<std::pair<std::string, std::string>>;
+
+struct NameUse {
+    std::vector<Span> spans;
+    bool as_type = false;
+    bool as_value = false;
+};
+
+void add_plain(Candidates& candidates, const std::string& name);
+std::optional<std::string> single_candidate(std::string_view name, const Candidates& candidates);
+Fix replace_fix(Span span, std::string_view from, std::string_view to);
+bool is_reserved_type_name(std::string_view name);
+std::optional<VariantBinding> builtin_variant(std::string_view enum_name, std::string_view name);
+std::optional<VariantBinding> builtin_constructor(std::string_view name);
+std::vector<std::string> builtin_variant_names(std::string_view enum_name);
+
+class Resolver {
+public:
+    Resolver(const ast::File& file, const SourceFile* source, DiagnosticSink& sink);
+    ResolvedProgram run();
+
+private:
+    // resolve.cpp: declarations, items, naming shapes.
+    void declare_top_level();
+    void declare_type(const ast::Item& item, const ast::Identifier& name, TypeKind kind);
+    void declare_function(const ast::Item& item, const ast::FnDecl& fn);
+    void report_duplicate(std::string_view name, Span span, Span first, std::string_view what);
+    void report_builtin_redeclared(std::string_view name, Span span, std::string_view what);
+    void walk_item(const ast::Item& item);
+    void item_node(const ast::FnDecl& fn, const ast::Item& item);
+    void item_node(const ast::EntryDecl& entry, const ast::Item& item);
+    void item_node(const ast::StructDecl& decl, const ast::Item& item);
+    void item_node(const ast::EnumDecl& decl, const ast::Item& item);
+    void item_node(const ast::TypeDecl& decl, const ast::Item& item);
+    void item_node(const ast::TestDecl& decl, const ast::Item& item);
+    void check_case_label(const ast::TestCase& test_case,
+                          std::map<std::string, Span, std::less<>>& labels);
+    void resolve_type(const ast::TypeExpr& type);
+    void note_name(const ast::Identifier& name, bool as_type);
+    void report_names();
+    void report_bad_name(const std::string& spelling, const NameUse& use);
+    std::optional<std::string> rename_target(const std::string& spelling, const NameUse& use) const;
+    void error(std::string code, std::string message, Span span,
+               std::optional<Fix> fix = std::nullopt, std::vector<Note> notes = {});
+
+    // resolve_scope.cpp: scopes, statements, expressions, patterns.
+    void walk_callable(const ast::Item& item, const std::vector<ast::Param>& params,
+                       const ast::TypeExpr& return_type, const ast::Clauses& clauses,
+                       const ast::Block& body);
+    void walk_params(const std::vector<ast::Param>& params);
+    void walk_clauses(const ast::Clauses& clauses);
+    void walk_test_case(const ast::Item& item, const ast::TestCase& test_case);
+    std::uint32_t open_scope(Span span);
+    void close_scope();
+    void declare_local(const ast::Identifier& name, LocalKind kind, bool is_mut,
+                       const ast::TypeExpr* type, const void* node);
+    void check_shadowing(const ast::Identifier& name);
+    std::optional<ValueBinding> lookup_value(std::string_view name) const;
+    Candidates visible_value_names() const;
+    void walk_block(const ast::Block& block);
+    void walk_stmt(const ast::Stmt& stmt);
+    void walk_stmt_ptr(const ast::StmtPtr& stmt);
+    void walk_expr(const ast::Expr& expr);
+    void walk_ptr(const ast::ExprPtr& expr);
+    void walk_args(const std::vector<ast::Arg>& args);
+    void walk_arm(const ast::MatchArm& arm);
+    void walk_pattern(const ast::Pattern& pattern);
+    void resolve_value(const ast::Expr& expr, const ast::Identifier& name);
+    void report_unresolved_type_name(const ast::Identifier& name);
+    void check_static_op(const ast::Identifier& method);
+    std::optional<VariantBinding> find_qualified(const TypeBinding& type,
+                                                 const ast::Identifier& variant);
+    std::optional<VariantBinding> find_unqualified(const ast::Identifier& variant);
+
+    void stmt_node(const ast::LetStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::AssignStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::IfStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::WhileStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::ForStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::MatchStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::ReturnStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::ExpectStmt& node, const ast::Stmt& stmt);
+    void stmt_node(const ast::ExprStmt& node, const ast::Stmt& stmt);
+
+    void expr_node(const ast::IntLiteral& node, const ast::Expr& expr);
+    void expr_node(const ast::FloatLiteral& node, const ast::Expr& expr);
+    void expr_node(const ast::StringLiteral& node, const ast::Expr& expr);
+    void expr_node(const ast::BoolLiteral& node, const ast::Expr& expr);
+    void expr_node(const ast::UnitLiteral& node, const ast::Expr& expr);
+    void expr_node(const ast::ResultExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::NameExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::CallExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::VariantExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::StaticCallExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::StructLiteralExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::ParenExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::FieldExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::MethodCallExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::IndexExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::UnaryExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::BinaryExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::PlaceOpExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::TryExpr& node, const ast::Expr& expr);
+
+    const ast::File& file_;
+    const SourceFile* source_;
+    DiagnosticSink& sink_;
+    ResolvedProgram result_;
+    std::map<std::string, NameUse> names_;
+    const ast::Item* owner_ = nullptr;
+    std::uint32_t current_ = no_index;
+};
+
+}  // namespace detail
+
+}  // namespace azri
