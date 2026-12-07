@@ -1,0 +1,318 @@
+// The task corpus (tasks.hpp).
+
+#include "tasks.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <system_error>
+#include <utility>
+
+#include "azri/json.hpp"
+#include "edits.hpp"
+#include "files.hpp"
+#include "process.hpp"
+
+namespace azri::ai {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+using azri::Json;
+
+constexpr std::array<Lang, 3> all_langs{Lang::azri, Lang::python, Lang::cpp};
+
+// Subdirectories of `dir` sorted by name; nullopt when `dir` is not a directory.
+std::optional<std::vector<fs::path>> subdirectories(const fs::path& dir) {
+    std::error_code error;
+    if (!fs::is_directory(dir, error)) {
+        return std::nullopt;
+    }
+    std::vector<fs::path> found;
+    for (fs::directory_iterator it(dir, error); !error && it != fs::directory_iterator();
+         it.increment(error)) {
+        std::error_code kind;
+        if (it->is_directory(kind)) {
+            found.push_back(it->path());
+        }
+    }
+    std::sort(found.begin(), found.end());
+    return found;
+}
+
+bool is_file(const fs::path& path) {
+    std::error_code error;
+    return fs::is_regular_file(path, error);
+}
+
+std::optional<std::vector<Case>> load_cases(const fs::path& path, std::string* error) {
+    const std::optional<std::string> text = read_corpus_text(path);
+    if (!text) {
+        *error = "cannot read";
+        return std::nullopt;
+    }
+    return parse_cases(*text, error);
+}
+
+bool same_case(const Case& left, const Case& right) {
+    auto left_files = left.files;
+    auto right_files = right.files;
+    std::sort(left_files.begin(), left_files.end());
+    std::sort(right_files.begin(), right_files.end());
+    return left.name == right.name && left.args == right.args && left_files == right_files &&
+           left.stdout_text == right.stdout_text && left.exit_code == right.exit_code;
+}
+
+std::optional<Project> load_project(const fs::path& dir, std::vector<std::string>& errors) {
+    const std::size_t before = errors.size();
+    Project project;
+    project.name = path_utf8(dir.filename());
+    project.dir = dir;
+    for (const Lang lang : all_langs) {
+        const fs::path program = dir / std::string(source_name(lang));
+        if (!is_file(program)) {
+            errors.push_back(display_path(program) + ": missing");
+        }
+    }
+    const fs::path description_path = dir / "description.md";
+    const std::optional<std::string> description = read_corpus_text(description_path);
+    if (!description) {
+        errors.push_back(display_path(description_path) + ": missing");
+    } else if (count_lines(*description) < 3 || count_lines(*description) > 10) {
+        errors.push_back(display_path(description_path) + ": has " +
+                         std::to_string(count_lines(*description)) + " lines, not 3 to 10");
+    } else {
+        project.description = *description;
+    }
+    std::string error;
+    if (!load_cases(dir / "cases.json", &error)) {
+        errors.push_back(display_path(dir / "cases.json") + ": " + error);
+    }
+    if (errors.size() != before) {
+        return std::nullopt;
+    }
+    return project;
+}
+
+bool known_task_key(std::string_view key) {
+    return key == "id" || key == "kind" || key == "project" || key == "category" ||
+           key == "prompt";
+}
+
+bool has_project(const std::vector<Project>& projects, std::string_view name) {
+    return std::any_of(projects.begin(), projects.end(),
+                       [name](const Project& project) { return project.name == name; });
+}
+
+std::optional<std::string> string_member(const Json& object, std::string_view key) {
+    const Json* value = object.find(key);
+    if (value == nullptr || !value->as_string()) {
+        return std::nullopt;
+    }
+    return std::string(*value->as_string());
+}
+
+// Reads the fields of task.json (gate 2) into `task`; returns why it is invalid.
+std::optional<std::string> read_task_json(const Json& value, Task& task,
+                                          const std::vector<Project>& projects,
+                                          const std::string& dir_name) {
+    if (!value.is_object()) {
+        return std::string("task.json must be an object");
+    }
+    for (const Json::Member& member : value.members()) {
+        if (!known_task_key(member.first)) {
+            return "unknown key '" + member.first + "'";
+        }
+    }
+    if (string_member(value, "id") != dir_name) {
+        return "id must be the directory name '" + dir_name + "'";
+    }
+    task.id = dir_name;
+    task.kind = string_member(value, "kind").value_or("");
+    if (task.kind != "brownfield" && task.kind != "greenfield") {
+        return std::string("kind must be \"brownfield\" or \"greenfield\"");
+    }
+    const Json* project = value.find("project");
+    const bool brownfield = task.kind == "brownfield";
+    if (brownfield) {
+        task.project = string_member(value, "project");
+        if (!task.project || !has_project(projects, *task.project)) {
+            return std::string("a brownfield task names an existing valid project");
+        }
+    } else if (project == nullptr || !project->is_null()) {
+        return std::string("a greenfield task has \"project\": null");
+    }
+    task.category = string_member(value, "category").value_or("");
+    const bool known = task.category == "bugfix" || task.category == "refactor" ||
+                       task.category == "feature" || task.category == "greenfield";
+    if (!known || (task.category == "greenfield") == brownfield) {
+        return std::string(brownfield ? "category must be bugfix, refactor or feature"
+                                      : "category must be greenfield");
+    }
+    task.prompt = string_member(value, "prompt").value_or("");
+    if (task.prompt.empty()) {
+        return std::string("prompt must be a non-empty string");
+    }
+    return std::nullopt;
+}
+
+// Gate 3: every visible case is in hidden.json unchanged, and hidden has 2 more.
+std::optional<std::string> check_visible(const Task& task) {
+    for (const Case& visible : task.visible) {
+        const auto found = std::find_if(task.hidden.begin(), task.hidden.end(),
+                                        [&](const Case& hidden) { return hidden.name == visible.name; });
+        if (found == task.hidden.end()) {
+            return "visible case '" + visible.name + "' is missing";
+        }
+        if (!same_case(visible, *found)) {
+            return "visible case '" + visible.name + "' differs from visible.json";
+        }
+    }
+    if (task.hidden.size() < task.visible.size() + 2) {
+        return "has " + std::to_string(task.hidden.size()) + " cases; visible.json has " +
+               std::to_string(task.visible.size()) + ", so at least " +
+               std::to_string(task.visible.size() + 2) + " are needed";
+    }
+    return std::nullopt;
+}
+
+std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& projects,
+                              std::vector<std::string>& errors) {
+    const auto report = [&errors](const fs::path& path, const std::string& reason) {
+        errors.push_back(display_path(path) + ": " + reason);
+        return std::optional<Task>();
+    };
+    Task task;
+    task.dir = dir;
+    const fs::path task_json = dir / "task.json";
+    const std::optional<std::string> text = read_corpus_text(task_json);
+    if (!text) {
+        return report(task_json, "cannot read");
+    }
+    std::string error;
+    const std::optional<Json> value = parse_json(*text, &error);
+    if (!value) {
+        return report(task_json, "invalid JSON: " + error);
+    }
+    if (std::optional<std::string> reason =
+            read_task_json(*value, task, projects, path_utf8(dir.filename()))) {
+        return report(task_json, *reason);
+    }
+    std::optional<std::vector<Case>> visible = load_cases(dir / "visible.json", &error);
+    if (!visible) {
+        return report(dir / "visible.json", error);
+    }
+    std::optional<std::vector<Case>> hidden = load_cases(dir / "hidden.json", &error);
+    if (!hidden) {
+        return report(dir / "hidden.json", error);
+    }
+    task.visible = std::move(*visible);
+    task.hidden = std::move(*hidden);
+    if (std::optional<std::string> reason = check_visible(task)) {
+        return report(dir / "hidden.json", *reason);
+    }
+    for (const Lang lang : all_langs) {
+        const std::string suffix = task.kind == "brownfield" ? ".edits" : "";
+        const fs::path reference = dir / "ref" / (std::string(source_name(lang)) + suffix);
+        if (!is_file(reference)) {
+            return report(reference, "missing");
+        }
+    }
+    return task;
+}
+
+const Project* find_project(const Corpus& corpus, const Task& task) {
+    if (!task.project) {
+        return nullptr;
+    }
+    for (const Project& project : corpus.projects) {
+        if (project.name == *task.project) {
+            return &project;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+std::optional<std::string> read_corpus_text(const fs::path& path) {
+    const std::optional<std::string> bytes = read_file(path);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    return normalize_newlines(*bytes);
+}
+
+std::string display_path(const fs::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return std::string(text.begin(), text.end());
+}
+
+std::optional<Corpus> load_corpus(const fs::path& root, std::vector<std::string>* errors) {
+    std::vector<std::string> ignored;
+    std::vector<std::string>& sink = errors != nullptr ? *errors : ignored;
+    const std::optional<std::vector<fs::path>> project_dirs = subdirectories(root / "projects");
+    const std::optional<std::vector<fs::path>> task_dirs = subdirectories(root / "tasks");
+    if (!project_dirs || !task_dirs) {
+        sink.push_back(display_path(root / (project_dirs ? "tasks" : "projects")) +
+                       ": not a directory");
+        return std::nullopt;
+    }
+    Corpus corpus;
+    for (const fs::path& dir : *project_dirs) {
+        if (std::optional<Project> project = load_project(dir, sink)) {
+            corpus.projects.push_back(std::move(*project));
+        }
+    }
+    for (const fs::path& dir : *task_dirs) {
+        if (std::optional<Task> task = load_task(dir, corpus.projects, sink)) {
+            corpus.tasks.push_back(std::move(*task));
+        }
+    }
+    return corpus;
+}
+
+std::optional<std::string> base_source(const Corpus& corpus, const Task& task, Lang lang) {
+    const Project* project = find_project(corpus, task);
+    if (project == nullptr) {
+        return std::nullopt;
+    }
+    return read_corpus_text(project->dir / std::string(source_name(lang)));
+}
+
+std::optional<std::string> reference_source(const Corpus& corpus, const Task& task, Lang lang,
+                                            std::string* error) {
+    const auto fail = [error](std::string reason) -> std::optional<std::string> {
+        if (error != nullptr) {
+            *error = std::move(reason);
+        }
+        return std::nullopt;
+    };
+    const std::string source(source_name(lang));
+    if (task.kind != "brownfield") {
+        const fs::path path = task.dir / "ref" / source;
+        std::optional<std::string> text = read_corpus_text(path);
+        if (!text) {
+            return fail(display_path(path) + ": cannot read");
+        }
+        return text;
+    }
+    const std::optional<std::string> base = base_source(corpus, task, lang);
+    if (!base) {
+        return fail(display_path(task.dir) + ": the project has no readable " + source);
+    }
+    const fs::path path = task.dir / "ref" / (source + ".edits");
+    const std::optional<std::string> edits = read_corpus_text(path);
+    if (!edits) {
+        return fail(display_path(path) + ": cannot read");
+    }
+    std::string reason;
+    std::optional<std::string> edited = apply_edits(*base, *edits, &reason);
+    if (!edited) {
+        return fail(display_path(path) + ": " + reason);
+    }
+    return edited;
+}
+
+}  // namespace azri::ai

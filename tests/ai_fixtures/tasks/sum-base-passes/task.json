@@ -1,0 +1,1 @@
+{"id": "sum-base-passes", "kind": "brownfield", "project": "sum", "category": "bugfix", "prompt": "Deliberately invalid fixture: the base program already passes every hidden case. Make `add` print the sum of its arguments, negative numbers included."}

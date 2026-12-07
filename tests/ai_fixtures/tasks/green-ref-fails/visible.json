@@ -1,0 +1,3 @@
+[
+  {"name": "two", "args": ["a", "b"], "files": {}, "stdout": "2\n", "exit": 0}
+]

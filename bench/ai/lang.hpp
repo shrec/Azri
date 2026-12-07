@@ -1,0 +1,66 @@
+#pragma once
+
+// Languages of the AI benchmark: how a one-file program is built and run
+// (Docs/plans/2026-12-07-azri-p3.md, Contract "Programs"). `D` is the program
+// directory; cwd is `D` for the build and a fresh case directory for a run.
+//
+//   azri    build: <azri> check main.azr                run: <azri> run D/main.azr <args>
+//   python  build: <python> -m py_compile main.py       run: <python> D/main.py <args>
+//   cpp     build: <cxx> <cxxflags> main.cpp -o main.exe run: D/main.exe <args>
+//
+// The build has 120 s and each case 10 s.
+
+#include <chrono>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "cases.hpp"
+
+namespace azri::ai {
+
+inline constexpr std::chrono::seconds build_timeout{120};
+inline constexpr std::chrono::seconds case_timeout{10};
+
+enum class Lang { azri, python, cpp };
+
+std::optional<Lang> parse_lang(std::string_view name);  // "azri" | "python" | "cpp"
+std::string_view lang_name(Lang lang);                   // the inverse of parse_lang
+std::string_view source_name(Lang lang);                 // main.azr | main.py | main.cpp
+
+struct Toolchain {
+    std::filesystem::path azri, cxx, python;  // python is empty when none was found
+    std::vector<std::string> cxx_flags;
+};
+
+// Compiled-in defaults: $<TARGET_FILE:azri>, CMAKE_CXX_COMPILER, the
+// Python3_EXECUTABLE that find_package(Python3) found, and the flags
+// -std=c++23 -O1, plus -static on Windows.
+Toolchain default_toolchain();
+
+struct BuildResult {
+    bool ok = false;
+    std::string output;  // stdout then stderr, or the reason the build could not run
+};
+
+BuildResult build(Lang lang, const std::filesystem::path& dir, const Toolchain& tools);
+
+struct CaseResult {
+    std::string name;
+    bool passed = false;
+    int exit_code = -1;
+    std::string stdout_text;  // with every \r\n replaced by \n
+    bool timed_out = false;
+};
+
+// Runs every case on the built program in `dir`. Case k runs in the fresh
+// directory `scratch`/case-k holding its files, which is removed afterwards.
+// A case passes when it did not time out, its exit code equals `exit`, and its
+// normalized stdout equals `stdout` byte for byte.
+std::vector<CaseResult> run_cases(Lang lang, const std::filesystem::path& dir,
+                                  const std::vector<Case>& cases, const Toolchain& tools,
+                                  const std::filesystem::path& scratch);
+
+}  // namespace azri::ai

@@ -10,6 +10,7 @@ Azri არის პროგრამირების ენა (წყა�
 - [ენის საცნობარო აღწერა (MVP)](Docs/reference/azri-mvp.md)
 - [დიაგნოსტიკის კატალოგები და ბრძანებათა ხაზის კონტრაქტი](Docs/reference/azri-toolchain.md)
 - [`azri mcp`-ის კონტრაქტი](Docs/reference/azri-mcp.md)
+- [P3 გაზომვა: AI ბენჩმარკის მეთოდი (`azri_ai_bench validate` და `test`)](Docs/measurements/2026-12-07-p3.md)
 
 ## აწყობა და ტესტირება
 

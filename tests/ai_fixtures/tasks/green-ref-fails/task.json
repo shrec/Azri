@@ -1,0 +1,1 @@
+{"id": "green-ref-fails", "kind": "greenfield", "project": null, "category": "greenfield", "prompt": "Deliberately invalid fixture: the reference prints nothing without arguments. Print the number of command-line arguments and exit 0."}

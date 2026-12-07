@@ -1,0 +1,5 @@
+[
+  {"name": "three", "args": ["a", "b", "c"], "files": {}, "stdout": "c\nb\na\n", "exit": 0},
+  {"name": "none", "args": [], "files": {}, "stdout": "", "exit": 0},
+  {"name": "one", "args": ["only"], "files": {"ignored.txt": "not read\n"}, "stdout": "only\n", "exit": 0}
+]

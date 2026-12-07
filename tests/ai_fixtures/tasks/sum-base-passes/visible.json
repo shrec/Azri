@@ -1,0 +1,3 @@
+[
+  {"name": "add-pair", "args": ["add", "2", "3"], "files": {}, "stdout": "5\n", "exit": 0}
+]

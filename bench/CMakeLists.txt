@@ -7,3 +7,6 @@ target_compile_definitions(azri_bench PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_
 
 # The smoke run only proves every edit commits; its timing is never asserted.
 add_test(NAME azri_bench_smoke COMMAND azri_bench --files 2 --edits 5)
+
+# azri_ai_bench: the AI benchmark harness (method: Docs/measurements/2026-12-07-p3.md).
+add_subdirectory(ai)

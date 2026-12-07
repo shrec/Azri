@@ -1,0 +1,5 @@
+<<<<<<< FIND
+    if command == "add":
+=======
+    if command == "add":
+>>>>>>> REPLACE

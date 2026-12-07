@@ -1,0 +1,221 @@
+// Tests of `azri_ai_bench validate` and `test` (bench/ai/commands.hpp) on the
+// fixture corpus tests/ai_fixtures/: a two-command "sum" program in AZRI,
+// Python and C++, one valid brownfield task (sum-count), one valid greenfield
+// task (green-reverse), and two deliberately invalid tasks: sum-base-passes
+// (the base already passes its hidden cases) and green-ref-fails (the reference
+// fails one). Builds and workspaces live under `.scratch/ai_validate_test/` of
+// the source tree and are removed when the test ends.
+
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#include <doctest.h>
+
+#include "ai/commands.hpp"
+#include "ai/files.hpp"
+#include "ai/lang.hpp"
+#include "ai/process.hpp"
+#include "ai/tasks.hpp"
+
+namespace {
+
+namespace fs = std::filesystem;
+using azri::ai::Lang;
+
+fs::path fixtures() {
+    return azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures");
+}
+
+class Scratch {
+public:
+    Scratch() {
+        std::error_code ignored;
+        fs::remove_all(directory(), ignored);
+        fs::create_directories(directory());
+    }
+    Scratch(const Scratch&) = delete;
+    Scratch& operator=(const Scratch&) = delete;
+    ~Scratch() {
+        std::error_code ignored;
+        fs::remove_all(directory(), ignored);
+    }
+
+    static fs::path directory() {
+        return azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai_validate_test");
+    }
+};
+
+struct Outcome {
+    int code = -1;
+    std::string out;
+};
+
+Outcome validate(const fs::path& root, std::size_t min_tasks = 0) {
+    azri::ai::ValidateOptions options;
+    options.root = root;
+    options.min_lines = 1;
+    options.min_tasks = min_tasks;
+    options.tools = azri::ai::default_toolchain();
+    options.scratch = Scratch::directory() / "build";
+    std::ostringstream out;
+    Outcome outcome;
+    outcome.code = azri::ai::validate_command(options, out);
+    outcome.out = out.str();
+    return outcome;
+}
+
+Outcome run_test(Lang lang, const fs::path& cases, const fs::path& dir) {
+    azri::ai::TestOptions options;
+    options.lang = lang;
+    options.cases = cases;
+    options.dir = dir;
+    options.tools = azri::ai::default_toolchain();
+    std::ostringstream out;
+    Outcome outcome;
+    outcome.code = azri::ai::test_command(options, out);
+    outcome.out = out.str();
+    return outcome;
+}
+
+std::vector<std::string> lines_of(const std::string& text) {
+    std::vector<std::string> lines;
+    std::istringstream stream(text);
+    std::string line;
+    while (std::getline(stream, line)) {
+        lines.push_back(line);
+    }
+    return lines;
+}
+
+}  // namespace
+
+TEST_CASE("load_corpus reads the fixture corpus in name order") {
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(fixtures(), &errors);
+    REQUIRE(corpus.has_value());
+    CHECK(errors.empty());
+    REQUIRE(corpus->projects.size() == 1);
+    CHECK(corpus->projects.front().name == "sum");
+    REQUIRE(corpus->tasks.size() == 4);
+    CHECK(corpus->tasks[0].id == "green-ref-fails");
+    CHECK(corpus->tasks[1].id == "green-reverse");
+    CHECK(corpus->tasks[2].id == "sum-base-passes");
+    const azri::ai::Task& count = corpus->tasks[3];
+    CHECK(count.id == "sum-count");
+    CHECK(count.project == std::optional<std::string>("sum"));
+    CHECK(count.visible.size() == 1);
+    CHECK(count.hidden.size() == 3);
+    std::string error;
+    const std::optional<std::string> reference =
+        azri::ai::reference_source(*corpus, count, Lang::azri, &error);
+    REQUIRE_MESSAGE(reference.has_value(), error);
+    CHECK(reference->find("    if command == \"count\" {\n") != std::string::npos);
+    CHECK(azri::ai::base_source(*corpus, count, Lang::python).has_value());
+    CHECK_FALSE(azri::ai::base_source(*corpus, corpus->tasks[1], Lang::python).has_value());
+    CHECK_FALSE(azri::ai::load_corpus(Scratch::directory() / "absent", &errors).has_value());
+}
+
+TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks") {
+    const Scratch scratch;
+    const Outcome outcome = validate(fixtures());
+    CHECK(outcome.code == 1);
+    const std::vector<std::string> lines = lines_of(outcome.out);
+    std::set<std::string> reported;
+    for (const std::string& line : lines) {
+        CAPTURE(line);
+        CHECK(line.starts_with("invalid "));
+        bool known = false;
+        for (const char* task : {"sum-base-passes", "green-ref-fails"}) {
+            if (line.find("/tasks/" + std::string(task)) != std::string::npos) {
+                reported.insert(task);
+                known = true;
+            }
+        }
+        CHECK(known);
+    }
+    CHECK(reported == std::set<std::string>{"sum-base-passes", "green-ref-fails"});
+    // One line per language for each invalid task.
+    CHECK(lines.size() == 6);
+    CHECK(outcome.out.find("the base python program already passes every hidden case") !=
+          std::string::npos);
+    CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: zero") !=
+          std::string::npos);
+    CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
+}
+
+TEST_CASE("validate accepts the valid brownfield and greenfield fixture tasks") {
+    const Scratch scratch;
+    const fs::path corpus = Scratch::directory() / "corpus";
+    fs::create_directories(corpus / "tasks");
+    fs::copy(fixtures() / "projects", corpus / "projects", fs::copy_options::recursive);
+    for (const char* task : {"sum-count", "green-reverse"}) {
+        fs::copy(fixtures() / "tasks" / task, corpus / "tasks" / task, fs::copy_options::recursive);
+    }
+    const Outcome outcome = validate(corpus);
+    CHECK(outcome.out == "1 projects, 2 tasks valid\n");
+    CHECK(outcome.code == 0);
+}
+
+TEST_CASE("validate passes an empty corpus and fails it below --min-tasks") {
+    const Scratch scratch;
+    const fs::path corpus = Scratch::directory() / "empty";
+    fs::create_directories(corpus / "projects");
+    fs::create_directories(corpus / "tasks");
+    const Outcome empty = validate(corpus);
+    CHECK(empty.out == "0 projects, 0 tasks valid\n");
+    CHECK(empty.code == 0);
+    const Outcome too_few = validate(corpus, 1);
+    CHECK(too_few.out ==
+          "invalid " + azri::ai::display_path(corpus / "tasks") +
+              ": 0 valid tasks, fewer than --min-tasks 1\n");
+    CHECK(too_few.code == 1);
+    const Outcome missing = validate(Scratch::directory() / "absent");
+    CHECK(missing.out.starts_with("invalid "));
+    CHECK(missing.code == 1);
+}
+
+TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {
+    const Scratch scratch;
+    const fs::path dir = Scratch::directory() / "workspace";
+    fs::create_directories(dir);
+    fs::copy_file(fixtures() / "projects/sum/main.py", dir / "main.py");
+    const Outcome passing = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
+    CHECK(passing.out ==
+          "pass add-two\npass add-not-a-number\npass file-sum\npass file-missing\n"
+          "pass unknown-command\npass no-arguments\n6/6 passed\n");
+    CHECK(passing.code == 0);
+    CHECK_FALSE(fs::exists(dir / ".azri_ai_cases"));
+
+    const Outcome failing =
+        run_test(Lang::python, fixtures() / "tasks/sum-count/visible.json", dir);
+    CHECK(failing.out ==
+          "fail count-two\n"
+          "  expected exit 0, got 1\n"
+          "  expected stdout:\n"
+          "2\n"
+          "  actual stdout:\n"
+          "unknown command count\n"
+          "0/1 passed\n");
+    CHECK(failing.code == 1);
+}
+
+TEST_CASE("test prints build failed with the build output when the program does not build") {
+    const Scratch scratch;
+    const fs::path dir = Scratch::directory() / "broken";
+    fs::create_directories(dir);
+    REQUIRE(azri::ai::write_file(dir / "main.py", "def broken(:\n"));
+    const Outcome outcome = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
+    CHECK(outcome.out.starts_with("build failed\n"));
+    CHECK(outcome.out.find("SyntaxError") != std::string::npos);
+    CHECK(outcome.out.find("passed") == std::string::npos);
+    CHECK(outcome.code == 1);
+    const Outcome unreadable = run_test(Lang::python, dir / "absent.json", dir);
+    CHECK(unreadable.out.starts_with("invalid "));
+    CHECK(unreadable.code == 2);
+}

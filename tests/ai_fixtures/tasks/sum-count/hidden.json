@@ -1,0 +1,5 @@
+[
+  {"name": "count-two", "args": ["count", "a", "b"], "files": {}, "stdout": "2\n", "exit": 0},
+  {"name": "count-none", "args": ["count"], "files": {}, "stdout": "0\n", "exit": 0},
+  {"name": "count-three", "args": ["count", "1", "2", "3"], "files": {}, "stdout": "3\n", "exit": 0}
+]

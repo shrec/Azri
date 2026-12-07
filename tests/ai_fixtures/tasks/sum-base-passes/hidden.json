@@ -1,0 +1,5 @@
+[
+  {"name": "add-pair", "args": ["add", "2", "3"], "files": {}, "stdout": "5\n", "exit": 0},
+  {"name": "add-negative", "args": ["add", "-4", "1"], "files": {}, "stdout": "-3\n", "exit": 0},
+  {"name": "add-none", "args": ["add"], "files": {}, "stdout": "0\n", "exit": 0}
+]

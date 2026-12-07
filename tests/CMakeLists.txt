@@ -2,9 +2,15 @@
 # collide on one source list).
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
-target_link_libraries(azri_tests PRIVATE azri_core)
+target_link_libraries(azri_tests PRIVATE azri_core azri_ai)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
-target_compile_definitions(azri_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+# CMAKE_COMMAND_PATH and AZRI_EXE are the children of the process-runner tests
+# (tests/ai_process_test.cpp).
+target_compile_definitions(azri_tests PRIVATE
+  AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  CMAKE_COMMAND_PATH="${CMAKE_COMMAND}"
+  AZRI_EXE="$<TARGET_FILE:azri>")
+add_dependencies(azri_tests azri)
 # The vendored doctest header is a system include so its own warnings do not break the build.
 target_include_directories(azri_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")

@@ -1,0 +1,1 @@
+{"id": "green-reverse", "kind": "greenfield", "project": null, "category": "greenfield", "prompt": "Print the command-line arguments in reverse order, one per line, and exit 0."}
