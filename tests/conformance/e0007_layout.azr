@@ -1,0 +1,9 @@
+// expect: AZ-E0007
+module E0007Layout
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+  print("hello")
+  return ExitCode.Success
+}

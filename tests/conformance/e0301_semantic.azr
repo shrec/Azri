@@ -1,0 +1,12 @@
+// expect: AZ-E0301
+module E0301Semantic
+
+type UserId = semantic UInt64
+
+entry main() -> ExitCode
+effects: none
+{
+    let base: UInt64 = 1
+    let user: UserId = base
+    return ExitCode.Success
+}

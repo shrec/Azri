@@ -1,0 +1,16 @@
+// expect: AZ-E0310
+module E0310DuplicateArm
+
+enum Color { Red, Green }
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let c: Color = Color.Red
+    match c {
+        Color.Red => print("red")
+        Color.Green => print("green")
+        Color.Red => print("again")
+    }
+    return ExitCode.Success
+}

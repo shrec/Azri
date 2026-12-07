@@ -1,0 +1,10 @@
+// expect: AZ-E0610
+module E0610LetMut
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: Int64 = 1
+    let mut r: Ref<Int64> = ref x
+    return ExitCode.Success
+}

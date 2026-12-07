@@ -1,0 +1,10 @@
+// expect: AZ-E0201
+module E0201Typo
+
+entry main() -> ExitCode
+effects: none
+{
+    let count: Int64 = 1
+    let other: Int64 = coutn
+    return ExitCode.Success
+}

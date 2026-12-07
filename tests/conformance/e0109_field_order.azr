@@ -1,0 +1,11 @@
+// expect: AZ-E0109
+module E0109FieldOrder
+
+struct Point { x: Int64, y: Int64 }
+
+entry main() -> ExitCode
+effects: none
+{
+    let p: Point = Point { y: 1, x: 2 }
+    return ExitCode.Success
+}

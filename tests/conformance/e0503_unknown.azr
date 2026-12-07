@@ -1,0 +1,8 @@
+// expect: AZ-E0503
+module E0503Unknown
+
+entry main() -> ExitCode
+effects: io.net
+{
+    return ExitCode.Success
+}

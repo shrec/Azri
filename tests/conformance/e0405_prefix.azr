@@ -1,0 +1,11 @@
+// expect: AZ-E0405
+module E0405Prefix
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Bool = true
+    let b: Bool = false
+    let c: Bool = !a == b
+    return ExitCode.Success
+}

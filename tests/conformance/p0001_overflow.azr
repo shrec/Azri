@@ -1,0 +1,11 @@
+// run-panic: AZ-P0001
+module P0001Overflow
+
+entry main() -> ExitCode
+effects: none
+{
+    let top: Int64 = 9223372036854775807
+    let one: Int64 = 1
+    let sum: Int64 = top + one
+    return ExitCode.Success
+}

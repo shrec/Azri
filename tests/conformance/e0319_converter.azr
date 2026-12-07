@@ -1,0 +1,19 @@
+// expect: AZ-E0319
+module E0319Converter
+
+enum Inner { Bad }
+
+enum Outer { Wrap(Inner), Other }
+
+fn inner() -> Result<Int64, Inner>
+effects: none
+{
+    return Error(Inner.Bad)
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let r: Result<Int64, Outer> = inner().map_error(5)
+    return ExitCode.Success
+}

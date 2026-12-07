@@ -1,0 +1,9 @@
+// expect: AZ-E0305
+module E0305Range
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int32 = 2147483648
+    return ExitCode.Success
+}

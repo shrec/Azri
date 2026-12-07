@@ -1,0 +1,15 @@
+// run-panic: AZ-P0009
+module P0009Depth
+
+fn descend(depth: Int64) -> Int64
+effects: none
+{
+    return descend(depth: depth + 1)
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let n: Int64 = descend(depth: 0)
+    return ExitCode.Success
+}

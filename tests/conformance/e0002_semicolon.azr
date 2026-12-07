@@ -1,0 +1,9 @@
+// expect: AZ-E0002
+module E0002Semicolon
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: Int64 = 1;
+    return ExitCode.Success
+}

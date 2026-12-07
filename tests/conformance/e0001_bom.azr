@@ -1,0 +1,8 @@
+﻿// expect: AZ-E0001
+module E0001Bom
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

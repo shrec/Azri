@@ -1,0 +1,11 @@
+// expect: AZ-E0401
+module E0401Families
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    let b: Int64 = 5
+    let ok: Bool = a + 1 < b
+    return ExitCode.Success
+}

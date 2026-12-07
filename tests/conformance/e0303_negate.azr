@@ -1,0 +1,9 @@
+// expect: AZ-E0303
+module E0303Negate
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = -1.5.to_string()
+    return ExitCode.Success
+}

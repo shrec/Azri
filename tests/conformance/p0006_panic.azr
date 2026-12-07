@@ -1,0 +1,15 @@
+// run-panic: AZ-P0006
+module P0006Panic
+
+fn fail() -> Unit
+effects: none
+{
+    panic("boom")
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    fail()
+    return ExitCode.Success
+}

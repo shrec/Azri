@@ -1,0 +1,16 @@
+// expect: AZ-E0103
+module E0103ClauseOrder
+
+fn bounded(a: Int64) -> Int64
+effects: none
+requires: a > 0
+{
+    return a
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let v: Int64 = bounded(a: 1)
+    return ExitCode.Success
+}

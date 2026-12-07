@@ -1,0 +1,15 @@
+// expect: AZ-E0611
+module E0611NonPlace
+
+fn make() -> Int64
+effects: none
+{
+    return 1
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let r: Ref<Int64> = ref make()
+    return ExitCode.Success
+}

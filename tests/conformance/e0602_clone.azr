@@ -1,0 +1,11 @@
+// expect: AZ-E0602
+module E0602Clone
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "a"
+    let t: String = s
+    let n: Int64 = s.length()
+    return ExitCode.Success
+}

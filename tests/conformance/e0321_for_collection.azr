@@ -1,0 +1,11 @@
+// expect: AZ-E0321
+module E0321ForCollection
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "abc"
+    for c: Ref<Int64> in s {
+    }
+    return ExitCode.Success
+}

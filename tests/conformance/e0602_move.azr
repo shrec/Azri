@@ -1,0 +1,10 @@
+// expect: AZ-E0602
+module E0602Move
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "a"
+    let t: String = s
+    return ExitCode.Success
+}

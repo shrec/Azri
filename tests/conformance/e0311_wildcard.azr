@@ -1,0 +1,14 @@
+// expect: AZ-E0311
+module E0311Wildcard
+
+enum Color { Red, Green }
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let c: Color = Color.Red
+    match c {
+        _ => print("any")
+    }
+    return ExitCode.Success
+}

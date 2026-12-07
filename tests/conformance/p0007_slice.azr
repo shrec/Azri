@@ -1,0 +1,12 @@
+// run-panic: AZ-P0007
+module P0007Slice
+
+entry main() -> ExitCode
+effects: none
+{
+    let text: String = "abc"
+    let start: Int64 = 2
+    let stop: Int64 = 1
+    let part: String = text.slice(start, stop)
+    return ExitCode.Success
+}

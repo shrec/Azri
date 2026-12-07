@@ -1,0 +1,9 @@
+// expect: AZ-E0307
+module E0307Hex
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: Float64 = 0x10
+    return ExitCode.Success
+}

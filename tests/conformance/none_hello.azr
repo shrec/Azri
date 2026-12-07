@@ -1,0 +1,9 @@
+// expect: none
+module NoneHello
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print("hello")
+    return ExitCode.Success
+}

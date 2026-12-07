@@ -1,0 +1,10 @@
+// expect: AZ-E0204
+module E0204Naming
+
+entry main() -> ExitCode
+effects: none
+{
+    let myValue: Int64 = 1
+    let other: Int64 = myValue
+    return ExitCode.Success
+}

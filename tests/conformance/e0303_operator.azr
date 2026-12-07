@@ -1,0 +1,9 @@
+// expect: AZ-E0303
+module E0303Operator
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "a" + "b"
+    return ExitCode.Success
+}

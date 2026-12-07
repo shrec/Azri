@@ -1,0 +1,11 @@
+// expect: AZ-E0304
+module E0304Types
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    let b: Int32 = 2
+    let c: Bool = a == b
+    return ExitCode.Success
+}

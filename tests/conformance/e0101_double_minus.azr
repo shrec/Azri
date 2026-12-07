@@ -1,0 +1,11 @@
+// expect: AZ-E0101
+module E0101DoubleMinus
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 5
+    let b: Int64 = 3
+    let c: Int64 = a--b
+    return ExitCode.Success
+}

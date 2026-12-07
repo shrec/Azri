@@ -1,0 +1,9 @@
+// expect: AZ-E0307
+module E0307Decimal
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: Float64 = 5
+    return ExitCode.Success
+}

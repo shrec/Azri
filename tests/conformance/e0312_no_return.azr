@@ -1,0 +1,14 @@
+// expect: AZ-E0312
+module E0312NoReturn
+
+fn value() -> Int64
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let v: Int64 = value()
+    return ExitCode.Success
+}

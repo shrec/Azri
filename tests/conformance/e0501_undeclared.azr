@@ -1,0 +1,9 @@
+// expect: AZ-E0501
+module E0501Undeclared
+
+entry main() -> ExitCode
+effects: none
+{
+    print("hello")
+    return ExitCode.Success
+}

@@ -1,0 +1,10 @@
+// expect: AZ-E0604
+module E0604Immutable
+
+entry main() -> ExitCode
+effects: none
+{
+    let v: Vector<Int64> = Vector<Int64>.empty()
+    v.push(1)
+    return ExitCode.Success
+}

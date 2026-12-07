@@ -1,0 +1,21 @@
+// expect: AZ-E0612
+module E0612RedundantRef
+
+fn show(s: Ref<String>) -> Unit
+effects: none
+{
+}
+
+fn forward(r: Ref<String>) -> Unit
+effects: none
+{
+    show(s: ref r)
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let text: String = "a"
+    forward(r: ref text)
+    return ExitCode.Success
+}

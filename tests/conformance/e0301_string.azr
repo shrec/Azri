@@ -1,0 +1,9 @@
+// expect: AZ-E0301
+module E0301String
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: String = true
+    return ExitCode.Success
+}

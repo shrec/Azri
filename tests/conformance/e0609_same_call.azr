@@ -1,0 +1,15 @@
+// expect: AZ-E0609
+module E0609SameCall
+
+fn pair(a: Mut<Vector<Int64>>, b: Ref<Vector<Int64>>) -> Unit
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let mut v: Vector<Int64> = Vector<Int64>.empty()
+    pair(a: mut v, b: ref v)
+    return ExitCode.Success
+}

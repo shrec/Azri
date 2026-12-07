@@ -1,0 +1,10 @@
+// expect: AZ-E0104
+module E0104LetType
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    let b = a
+    return ExitCode.Success
+}

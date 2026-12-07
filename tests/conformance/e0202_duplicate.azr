@@ -1,0 +1,18 @@
+// expect: AZ-E0202
+module E0202Duplicate
+
+fn helper() -> Unit
+effects: none
+{
+}
+
+fn helper() -> Unit
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

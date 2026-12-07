@@ -1,0 +1,12 @@
+// expect: AZ-E0403
+module E0403Comparison
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    let b: Int64 = 2
+    let c: Int64 = 3
+    let ok: Bool = a < b < c
+    return ExitCode.Success
+}

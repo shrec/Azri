@@ -1,0 +1,9 @@
+// expect: AZ-E0006
+module E0006Keyword
+
+entry main() -> ExitCode
+effects: none
+{
+    let match: Int64 = 1
+    return ExitCode.Success
+}

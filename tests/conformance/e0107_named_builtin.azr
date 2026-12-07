@@ -1,0 +1,9 @@
+// expect: AZ-E0107
+module E0107NamedBuiltin
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: "hello")
+    return ExitCode.Success
+}

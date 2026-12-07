@@ -1,0 +1,11 @@
+// run-panic: AZ-P0002
+module P0002Division
+
+entry main() -> ExitCode
+effects: none
+{
+    let ten: Int64 = 10
+    let zero: Int64 = 0
+    let quotient: Int64 = ten / zero
+    return ExitCode.Success
+}

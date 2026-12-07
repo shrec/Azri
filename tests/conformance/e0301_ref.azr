@@ -1,0 +1,15 @@
+// expect: AZ-E0301
+module E0301Ref
+
+fn show(x: Ref<Int64>) -> Unit
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    show(x: a)
+    return ExitCode.Success
+}

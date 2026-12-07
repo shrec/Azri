@@ -1,0 +1,24 @@
+// expect: AZ-E0316
+module E0316TryOperand
+
+enum Failure { Bad }
+
+fn one() -> Int64
+effects: none
+{
+    return 1
+}
+
+fn wrapped() -> Result<Int64, Failure>
+effects: none
+{
+    let v: Int64 = try one()
+    return Ok(v)
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let r: Result<Int64, Failure> = wrapped()
+    return ExitCode.Success
+}

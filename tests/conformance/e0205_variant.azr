@@ -1,0 +1,11 @@
+// expect: AZ-E0205
+module E0205Variant
+
+enum Color { Red, Green }
+
+entry main() -> ExitCode
+effects: none
+{
+    let c: Color = Red
+    return ExitCode.Success
+}

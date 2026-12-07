@@ -1,0 +1,10 @@
+// expect: AZ-E0603
+module E0603Copy
+
+entry main() -> ExitCode
+effects: none
+{
+    let n: Int64 = 1
+    let m: Int64 = move n
+    return ExitCode.Success
+}

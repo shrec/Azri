@@ -1,0 +1,9 @@
+// expect: AZ-E0110
+module E0110ExpectOutside
+
+entry main() -> ExitCode
+effects: none
+{
+    expect true
+    return ExitCode.Success
+}

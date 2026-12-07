@@ -1,0 +1,16 @@
+// expect: AZ-E0313
+module E0313Unreachable
+
+fn quit() -> Unit
+effects: none
+{
+    return
+    panic("unreachable")
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    quit()
+    return ExitCode.Success
+}

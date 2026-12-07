@@ -1,0 +1,16 @@
+// expect: AZ-E0601
+module E0601Move
+
+fn take(s: String) -> Unit
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "a"
+    take(s: move s)
+    take(s: move s)
+    return ExitCode.Success
+}

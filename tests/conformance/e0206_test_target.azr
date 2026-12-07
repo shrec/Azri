@@ -1,0 +1,13 @@
+// expect: AZ-E0206
+module E0206TestTarget
+
+test missing {
+    case "a":
+        expect true
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

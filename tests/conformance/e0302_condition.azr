@@ -1,0 +1,11 @@
+// expect: AZ-E0302
+module E0302Condition
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    if a {
+    }
+    return ExitCode.Success
+}

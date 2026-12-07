@@ -1,0 +1,23 @@
+// expect: AZ-E0504
+module E0504Contract
+
+fn noisy() -> Bool
+effects: io.stdout
+{
+    print("noisy")
+    return true
+}
+
+fn guarded() -> Unit
+requires: noisy()
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    guarded()
+    let ok: Bool = noisy()
+    return ExitCode.Success
+}

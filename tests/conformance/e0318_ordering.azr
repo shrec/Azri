@@ -1,0 +1,10 @@
+// expect: AZ-E0318
+module E0318Ordering
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Bool = true
+    let b: Bool = a < a
+    return ExitCode.Success
+}

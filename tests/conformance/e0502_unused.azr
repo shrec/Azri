@@ -1,0 +1,8 @@
+// expect: AZ-E0502
+module E0502Unused
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    return ExitCode.Success
+}

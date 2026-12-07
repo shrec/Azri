@@ -1,0 +1,15 @@
+// expect: AZ-E0314
+module E0314Discard
+
+fn one() -> Int64
+effects: none
+{
+    return 1
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    one()
+    return ExitCode.Success
+}

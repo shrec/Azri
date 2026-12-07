@@ -1,0 +1,9 @@
+// expect: AZ-E0003
+module E0003Unterminated
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "abc
+    return ExitCode.Success
+}

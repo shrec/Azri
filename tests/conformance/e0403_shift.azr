@@ -1,0 +1,10 @@
+// expect: AZ-E0403
+module E0403Shift
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: UInt64 = 1
+    let y: UInt64 = x << 1 << 2
+    return ExitCode.Success
+}

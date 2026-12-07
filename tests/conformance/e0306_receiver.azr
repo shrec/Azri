@@ -1,0 +1,9 @@
+// expect: AZ-E0306
+module E0306Receiver
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = 5.to_string()
+    return ExitCode.Success
+}

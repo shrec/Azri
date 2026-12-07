@@ -1,0 +1,95 @@
+// expect: AZ-E0705
+module E0705LongBody
+
+fn big() -> Unit
+effects: none
+{
+    let v0: Int64 = 0
+    let v1: Int64 = 0
+    let v2: Int64 = 0
+    let v3: Int64 = 0
+    let v4: Int64 = 0
+    let v5: Int64 = 0
+    let v6: Int64 = 0
+    let v7: Int64 = 0
+    let v8: Int64 = 0
+    let v9: Int64 = 0
+    let v10: Int64 = 0
+    let v11: Int64 = 0
+    let v12: Int64 = 0
+    let v13: Int64 = 0
+    let v14: Int64 = 0
+    let v15: Int64 = 0
+    let v16: Int64 = 0
+    let v17: Int64 = 0
+    let v18: Int64 = 0
+    let v19: Int64 = 0
+    let v20: Int64 = 0
+    let v21: Int64 = 0
+    let v22: Int64 = 0
+    let v23: Int64 = 0
+    let v24: Int64 = 0
+    let v25: Int64 = 0
+    let v26: Int64 = 0
+    let v27: Int64 = 0
+    let v28: Int64 = 0
+    let v29: Int64 = 0
+    let v30: Int64 = 0
+    let v31: Int64 = 0
+    let v32: Int64 = 0
+    let v33: Int64 = 0
+    let v34: Int64 = 0
+    let v35: Int64 = 0
+    let v36: Int64 = 0
+    let v37: Int64 = 0
+    let v38: Int64 = 0
+    let v39: Int64 = 0
+    let v40: Int64 = 0
+    let v41: Int64 = 0
+    let v42: Int64 = 0
+    let v43: Int64 = 0
+    let v44: Int64 = 0
+    let v45: Int64 = 0
+    let v46: Int64 = 0
+    let v47: Int64 = 0
+    let v48: Int64 = 0
+    let v49: Int64 = 0
+    let v50: Int64 = 0
+    let v51: Int64 = 0
+    let v52: Int64 = 0
+    let v53: Int64 = 0
+    let v54: Int64 = 0
+    let v55: Int64 = 0
+    let v56: Int64 = 0
+    let v57: Int64 = 0
+    let v58: Int64 = 0
+    let v59: Int64 = 0
+    let v60: Int64 = 0
+    let v61: Int64 = 0
+    let v62: Int64 = 0
+    let v63: Int64 = 0
+    let v64: Int64 = 0
+    let v65: Int64 = 0
+    let v66: Int64 = 0
+    let v67: Int64 = 0
+    let v68: Int64 = 0
+    let v69: Int64 = 0
+    let v70: Int64 = 0
+    let v71: Int64 = 0
+    let v72: Int64 = 0
+    let v73: Int64 = 0
+    let v74: Int64 = 0
+    let v75: Int64 = 0
+    let v76: Int64 = 0
+    let v77: Int64 = 0
+    let v78: Int64 = 0
+    let v79: Int64 = 0
+    let v80: Int64 = 0
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    big()
+    return ExitCode.Success
+}

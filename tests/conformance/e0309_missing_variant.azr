@@ -1,0 +1,14 @@
+// expect: AZ-E0309
+module E0309MissingVariant
+
+enum Color { Red, Green }
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let c: Color = Color.Red
+    match c {
+        Color.Red => print("red")
+    }
+    return ExitCode.Success
+}

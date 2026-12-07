@@ -1,0 +1,26 @@
+// expect: AZ-E0315
+module E0315TryError
+
+enum Inner { Bad }
+
+enum Outer { Wrap(Inner), Other }
+
+fn inner() -> Result<Int64, Inner>
+effects: none
+{
+    return Error(Inner.Bad)
+}
+
+fn outer() -> Result<Int64, Outer>
+effects: none
+{
+    let v: Int64 = try inner()
+    return Ok(v)
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let r: Result<Int64, Outer> = outer()
+    return ExitCode.Success
+}

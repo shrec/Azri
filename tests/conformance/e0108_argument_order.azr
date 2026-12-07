@@ -1,0 +1,15 @@
+// expect: AZ-E0108
+module E0108ArgumentOrder
+
+fn add(a: Int64, b: Int64) -> Int64
+effects: none
+{
+    return a + b
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let total: Int64 = add(b: 1, a: 2)
+    return ExitCode.Success
+}

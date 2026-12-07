@@ -1,0 +1,19 @@
+// expect: AZ-E0703
+module E0703NoExpect
+
+fn helper() -> Unit
+effects: none
+{
+}
+
+test helper {
+    case "a":
+        let a: Int64 = 1
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    helper()
+    return ExitCode.Success
+}

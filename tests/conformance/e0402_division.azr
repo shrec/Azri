@@ -1,0 +1,12 @@
+// expect: AZ-E0402
+module E0402Division
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 8
+    let b: Int64 = 4
+    let c: Int64 = 2
+    let d: Int64 = a / b * c
+    return ExitCode.Success
+}

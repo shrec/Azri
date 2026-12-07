@@ -1,0 +1,9 @@
+// expect: AZ-E0503
+module E0503Duplicate
+
+entry main() -> ExitCode
+effects: io.stdout, io.stdout
+{
+    print("hello")
+    return ExitCode.Success
+}

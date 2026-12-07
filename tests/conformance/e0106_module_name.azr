@@ -1,0 +1,8 @@
+// expect: AZ-E0106
+module Other
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

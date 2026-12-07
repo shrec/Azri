@@ -1,0 +1,11 @@
+// run-panic: AZ-P0008
+module P0008Shift
+
+entry main() -> ExitCode
+effects: none
+{
+    let one: UInt64 = 1
+    let amount: UInt64 = 64
+    let shifted: UInt64 = one << amount
+    return ExitCode.Success
+}

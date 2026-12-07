@@ -1,0 +1,15 @@
+// expect: AZ-E0107
+module E0107Positional
+
+fn add(a: Int64, b: Int64) -> Int64
+effects: none
+{
+    return a + b
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let total: Int64 = add(1, 2)
+    return ExitCode.Success
+}

@@ -1,0 +1,15 @@
+// expect: AZ-E0311
+module E0311Payload
+
+enum Color { Red, Green }
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let c: Color = Color.Red
+    match c {
+        Color.Red(x) => print("red")
+        Color.Green => print("green")
+    }
+    return ExitCode.Success
+}

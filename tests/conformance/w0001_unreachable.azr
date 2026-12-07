@@ -1,0 +1,13 @@
+// expect: AZ-W0001
+module W0001Unreachable
+
+fn helper() -> Unit
+effects: none
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

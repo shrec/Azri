@@ -1,0 +1,14 @@
+// expect: AZ-E0701
+module E0701TwoEntries
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

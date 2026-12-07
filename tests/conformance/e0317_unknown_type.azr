@@ -1,0 +1,9 @@
+// expect: AZ-E0317
+module E0317UnknownType
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Foo = 1
+    return ExitCode.Success
+}

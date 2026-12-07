@@ -1,0 +1,10 @@
+// expect: AZ-E0606
+module E0606Field
+
+struct Holder { item: Ref<Int64> }
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

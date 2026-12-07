@@ -1,0 +1,9 @@
+// expect: AZ-E0004
+module E0004Escape
+
+entry main() -> ExitCode
+effects: none
+{
+    let s: String = "a\qb"
+    return ExitCode.Success
+}

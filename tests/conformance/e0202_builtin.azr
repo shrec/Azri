@@ -1,0 +1,10 @@
+// expect: AZ-E0202
+module E0202Builtin
+
+struct String {}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

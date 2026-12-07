@@ -1,0 +1,16 @@
+// run-panic: AZ-P0004
+module P0004Requires
+
+fn positive(value: Int64) -> Int64
+requires: value > 0
+effects: none
+{
+    return value
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let n: Int64 = positive(value: 0)
+    return ExitCode.Success
+}

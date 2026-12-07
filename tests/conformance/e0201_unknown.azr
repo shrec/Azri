@@ -1,0 +1,9 @@
+// expect: AZ-E0201
+module E0201Unknown
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = zzzzzz
+    return ExitCode.Success
+}

@@ -1,0 +1,13 @@
+// expect: AZ-E0102
+// expect: AZ-W0001
+module E0102EffectsMissing
+
+fn helper() -> Unit
+{
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

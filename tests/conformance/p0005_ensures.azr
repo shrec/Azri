@@ -1,0 +1,16 @@
+// run-panic: AZ-P0005
+module P0005Ensures
+
+fn broken(value: Int64) -> Int64
+ensures: result > value
+effects: none
+{
+    return value
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let n: Int64 = broken(value: 1)
+    return ExitCode.Success
+}

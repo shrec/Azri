@@ -1,0 +1,9 @@
+// expect: AZ-E0704
+// pad-lines: 810
+module E0704LongFile
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

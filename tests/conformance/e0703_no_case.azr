@@ -1,0 +1,17 @@
+// expect: AZ-E0703
+module E0703NoCase
+
+fn helper() -> Unit
+effects: none
+{
+}
+
+test helper {
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    helper()
+    return ExitCode.Success
+}

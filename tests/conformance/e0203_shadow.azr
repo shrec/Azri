@@ -1,0 +1,12 @@
+// expect: AZ-E0203
+module E0203Shadow
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = 1
+    if true {
+        let a: Int64 = 2
+    }
+    return ExitCode.Success
+}

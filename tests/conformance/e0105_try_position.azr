@@ -1,0 +1,9 @@
+// expect: AZ-E0105
+module E0105TryPosition
+
+entry main() -> ExitCode
+effects: none
+{
+    let v: Int64 = try parse() + 1
+    return ExitCode.Success
+}

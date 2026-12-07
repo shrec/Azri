@@ -1,0 +1,12 @@
+// expect: AZ-E0404
+module E0404Logic
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Bool = true
+    let b: Bool = false
+    let c: Bool = true
+    let d: Bool = a && b || c
+    return ExitCode.Success
+}

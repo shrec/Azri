@@ -1,0 +1,9 @@
+// expect: AZ-E0005
+module E0005Number
+
+entry main() -> ExitCode
+effects: none
+{
+    let n: Int64 = 007
+    return ExitCode.Success
+}

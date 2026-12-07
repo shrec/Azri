@@ -1,0 +1,10 @@
+// expect: AZ-E0301
+module E0301Widen
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int32 = 1
+    let b: Int64 = a
+    return ExitCode.Success
+}
