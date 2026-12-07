@@ -116,8 +116,11 @@ void fill_declarations(Context& cx, const ast::File& file) {
 ir::Function lower_callable(Context& cx, const ast::Item& item, const std::string& name,
                             std::span<const ast::Param> params, const ast::Clauses& clauses,
                             const ast::Block& body) {
-    const FunctionInfo& info = lookup(cx.typed.functions, &item, "a function without checked types");
-    FunctionLowerer lowerer(cx, name, info.result);
+    // A pointer, not a reference: GCC 14's -Wdangling-reference misfires on a
+    // reference bound to lookup()'s result when an argument is a temporary.
+    const FunctionInfo* info =
+        &lookup(cx.typed.functions, &item, "a function without checked types");
+    FunctionLowerer lowerer(cx, name, info->result);
     for (const ast::Param& param : params) {
         lowerer.param(param);
     }
