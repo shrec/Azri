@@ -704,6 +704,7 @@ azri fmt   <file.azr>
 ```
 
 - `check` runs the full static check (lexing, layout, syntax, names, types, effects, ownership and references, policy) without executing anything [spec].
+- The check runs in stages: lexing and syntax; names; types, effects, contracts and policy; ownership and references. A stage runs only when every earlier stage reported no error (warnings do not stop it), so a later stage never reports a false error caused by an earlier one [owner decision].
 - `run` always performs the full check first and executes only when no error remains [spec]. `program-args` reach the program through `args()` [proposal].
 - `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
