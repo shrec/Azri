@@ -1,0 +1,265 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "azri/ast.hpp"
+#include "azri/diag.hpp"
+#include "azri/resolve.hpp"
+#include "azri/source.hpp"
+
+// The type, effect and contract checker of reference §4, §5.2-§5.4 and §5.7.
+// It consumes the accepted tree and its ResolvedProgram (names are never walked
+// again) and produces a TypedProgram: the stable input of the ownership checker
+// (P1-08) and of lowering (P1-10), which never infer a type themselves.
+//
+// Division of the checker codes between stages. This stage reports:
+// - §4 and §5.2: AZ-E0104, AZ-E0301 to AZ-E0320 and AZ-E0321 (the `for`
+//   collection type, needed to type the loop variable; P1-08 must not report
+//   it again);
+// - the §2 and §5.1 codes that ast.hpp and resolve.hpp hand to this stage:
+//   AZ-E0107, AZ-E0108, AZ-E0109 (they need the callee or struct declaration),
+//   AZ-E0201 for `.field` and `.method` after a receiver, and AZ-E0206;
+// - §5.3 and §5.4: AZ-E0102, AZ-E0501 to AZ-E0504;
+// - §5.7: AZ-E0701 (more than one entry; `report_missing_entry` gives the
+//   `run`-only case), AZ-E0703, AZ-E0704, AZ-E0705 and warning AZ-W0001.
+// Every AZ-E06xx code, the match scrutinee's AZ-E0602 included, belongs to the
+// ownership checker (P1-08).
+//
+// Interpretations fixed here, where the reference leaves the order open:
+// - A call's argument form (AZ-E0107) is checked first, then the count
+//   (AZ-E0308), then the names (AZ-E0108); one code per call.
+// - AZ-E0501 is reported once per function and effect, at the first use.
+// - AZ-E0705 counts the occurrences of the §2 `stmt` production: statements of
+//   a block or a case body, nested blocks included. An `else if` and a match
+//   arm's single statement are not `stmt` occurrences.
+// - AZ-W0001's fix (delete the item) is offered only when no other item calls,
+//   converts with or tests the function, so applying it leaves no new error.
+//
+// Literal nodes keep only their span, so their value lives in the source
+// bytes. The overload without a SourceFile (the plan signature) skips the
+// checks that need those bytes: the range check AZ-E0305 and the constants;
+// the decimal-only fix of AZ-E0307 and the semantic `S.from` fix of an integer
+// literal (AZ-E0301); the reorder fixes of AZ-E0108 and AZ-E0109; and the
+// line limit AZ-E0704. The driver must call the overload with the SourceFile.
+//
+// Keys below are node addresses of the checked `ast::File`: a TypedProgram is
+// valid only while that File and its ResolvedProgram are alive and unchanged.
+namespace azri {
+
+enum class TypeTag : std::uint8_t {
+    error,  // a type that could not be computed; its diagnostic is already reported
+    int32,
+    int64,
+    uint64,
+    float64,
+    boolean,
+    string,
+    unit,
+    exit_code,
+    io_error,
+    option,
+    result,
+    vector,
+    own,
+    shared,
+    ref,
+    mut,
+    structure,
+    enumeration,
+    semantic,
+};
+
+// A computed type (§4.1). `name` is the spelling (`Int64`, `Option`, or the
+// user type name); `item` is the declaring struct, enum or type item of a user
+// type; `args` are the type arguments of the generic built-ins.
+struct Type {
+    TypeTag tag = TypeTag::error;
+    std::string name;
+    const ast::Item* item = nullptr;
+    std::vector<Type> args;
+};
+
+// §4.2: same name and identical arguments. The error type is identical to
+// nothing.
+bool identical(const Type& a, const Type& b);
+bool is_integer(const Type& type);
+// `Ref<T>`, `Mut<T>`, `Own<T>` and `Shared<T>`: the receivers that dereference
+// one level for fields, methods and indexing (§4.4).
+bool is_handle(const Type& type);
+// The canonical spelling, as a fix writes it: `Result<Unit, IoError>`.
+std::string type_text(const Type& type);
+
+// §5.3 effects as a bit set; canonical order is the bit order.
+enum class Effect : std::uint8_t { io_stdout = 1, io_stderr = 2, io_fs = 4, process = 8 };
+using EffectSet = std::uint8_t;
+// `none`, or the effects in canonical order joined by `, `.
+std::string effects_text(EffectSet effects);
+
+// The built-in operations of §4.6; `none` marks a user function.
+enum class BuiltinOp : std::uint8_t {
+    none,
+    to_string,
+    int64_from,
+    float64_from,
+    semantic_from,
+    semantic_raw,
+    checked_from,
+    round_from,
+    checked_add,
+    checked_sub,
+    checked_mul,
+    checked_div,
+    checked_rem,
+    checked_neg,
+    wrapping_add,
+    wrapping_sub,
+    wrapping_mul,
+    wrapping_neg,
+    string_length,
+    string_slice,
+    string_byte_at,
+    string_concat,
+    string_clone,
+    string_to_int32,
+    string_to_int64,
+    string_to_uint64,
+    string_to_float64,
+    vector_empty,
+    vector_length,
+    vector_push,
+    vector_pop,
+    is_some,
+    is_none,
+    is_ok,
+    is_error,
+    ok_or,
+    map_error,
+    enum_name,
+    own_create,
+    shared_create,
+    shared_clone,
+    print,
+    print_error,
+    read_text_file,
+    write_text_file,
+    args,
+    panic,
+};
+
+struct ParamSig {
+    std::string name;
+    Type type;
+};
+
+// The resolved signature of one call: a CallExpr, a MethodCallExpr or a
+// StaticCallExpr. Once the call checked without an error, its arguments are
+// written in `params` order. For a method, `receiver` is the type the method
+// applies to; `receiver_derefs` is true when the receiver expression had a
+// handle type and was dereferenced one level to reach it (§4.4).
+struct Signature {
+    BuiltinOp op = BuiltinOp::none;
+    const ast::Item* function = nullptr;  // the user function; null for a built-in
+    std::vector<ParamSig> params;
+    Type result;
+    EffectSet effects = 0;
+    bool named = false;              // takes named arguments (user functions, `create`)
+    bool mutating = false;           // `push`, `pop`: needs a mutable receiver (§5.5)
+    bool consumes_receiver = false;  // `ok_or`, `map_error` (§5.5)
+    Type receiver;
+    bool receiver_derefs = false;
+};
+
+// The argument of `map_error` (§4.6): an `Enum.Variant` or a function name.
+struct Converter {
+    const ast::Item* function = nullptr;  // set for a function converter
+    const ast::Item* enum_item = nullptr; // set for a variant converter
+    std::uint32_t variant = 0;            // the variant index inside its enum
+    Type from;
+    Type to;
+};
+
+// A FieldExpr: `derefs` when the base was a handle; `referent` for `.value` on a
+// handle (§4.4), else `index` is the field's position in its struct.
+struct FieldAccess {
+    bool derefs = false;
+    bool referent = false;
+    std::uint32_t index = 0;
+};
+
+// The value of an INT or FLOAT literal, or of a negative INT constant (§1.4,
+// keyed by its UnaryExpr). Integers are two's complement bits (an Int32 is sign
+// extended); `real` holds a Float64.
+struct Constant {
+    std::uint64_t bits = 0;
+    double real = 0.0;
+};
+
+// A MatchStmt: `scrutinee` is the matched enum, Option or Result type; `by_ref`
+// when the scrutinee is `ref x` and every binder is `Ref<P>` (§5.2).
+struct MatchInfo {
+    Type scrutinee;
+    bool by_ref = false;
+};
+
+// A fn or entry item: parameter and return types, and its effect set (the
+// declared one, or the computed one when the clause is missing).
+struct FunctionInfo {
+    std::vector<ParamSig> params;
+    Type result;
+    EffectSet effects = 0;
+};
+
+struct TypedProgram {
+    // Every expression's type, except a converter reference (see `converters`).
+    std::unordered_map<const ast::Expr*, Type> expr_types;
+    std::unordered_map<const ast::Expr*, Signature> calls;
+    // Keyed by the `map_error` argument expression.
+    std::unordered_map<const ast::Expr*, Converter> converters;
+    std::unordered_map<const ast::Expr*, FieldAccess> fields;
+    // IndexExpr whose base was a handle, dereferenced one level.
+    std::unordered_set<const ast::Expr*> index_derefs;
+    std::unordered_map<const ast::Expr*, Constant> constants;
+    std::unordered_map<const ast::MatchStmt*, MatchInfo> matches;
+    std::unordered_map<const ast::Item*, FunctionInfo> functions;
+    // Every TypeExpr of the file that denotes a valid type.
+    std::unordered_map<const ast::TypeExpr*, Type> type_exprs;
+    // Struct items: field types in declaration order. Enum items: payload types
+    // in variant order (empty for a payload-less variant). Semantic items: the
+    // base type.
+    std::unordered_map<const ast::Item*, std::vector<std::optional<Type>>> members;
+    // Indexed like ResolvedProgram::locals: parameters, lets, `for` variables
+    // and pattern binders.
+    std::vector<Type> local_types;
+    const ast::Item* entry = nullptr;  // the first `entry main`, if any
+
+    const Type* type_of(const ast::Expr& expr) const;
+    const Signature* call(const ast::Expr& expr) const;
+    const Type* local_type(std::uint32_t local) const;
+
+    // §4.3 capabilities. The error type has every capability, so a reported
+    // error never causes a second one.
+    bool is_copy(const Type& type) const;
+    bool has_equality(const Type& type) const;
+    static bool is_orderable(const Type& type);
+    // The base `B` of a semantic type; null for any other type.
+    const Type* semantic_base(const Type& type) const;
+};
+
+// Checks `file` per reference §4, §5.2-§5.4 and §5.7; see the stage split
+// above. Without a SourceFile the source-byte checks listed above are skipped.
+TypedProgram check_types(const ast::File& file, const ResolvedProgram& program,
+                         DiagnosticSink& sink);
+TypedProgram check_types(const SourceFile& source, const ast::File& file,
+                         const ResolvedProgram& program, DiagnosticSink& sink);
+
+// §5.7: `azri run` needs an `entry main`; reports AZ-E0701 when `typed` has
+// none. `check` and `test` never call it.
+void report_missing_entry(const ast::File& file, const TypedProgram& typed, DiagnosticSink& sink);
+
+}  // namespace azri
