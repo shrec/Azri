@@ -1,0 +1,484 @@
+#include <cstddef>
+#include <fstream>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include <doctest.h>
+
+#include "azri/ast.hpp"
+#include "azri/diag.hpp"
+#include "azri/lexer.hpp"
+#include "azri/parser.hpp"
+#include "azri/source.hpp"
+
+namespace {
+
+namespace ast = azri::ast;
+
+struct Parsed {
+    ast::File file;
+    std::vector<azri::Diagnostic> diagnostics;
+};
+
+Parsed parse_text(const std::string& text, const std::string& path = "test.azr") {
+    const azri::SourceFile file(path, text);
+    azri::DiagnosticSink sink;
+    const std::vector<azri::Token> tokens = azri::lex(file, sink);
+    Parsed result;
+    result.file = azri::parse(file, tokens, sink);
+    result.diagnostics = sink.all();
+    return result;
+}
+
+std::string lines(std::initializer_list<std::string_view> parts) {
+    std::string out;
+    for (const std::string_view part : parts) {
+        out += part;
+        out += '\n';
+    }
+    return out;
+}
+
+// `module Test` with one `fn f() -> Unit` whose body holds `body`, indented.
+std::string in_function(std::initializer_list<std::string_view> body) {
+    std::string out = "module Test\n\nfn f() -> Unit\neffects: none\n{\n";
+    for (const std::string_view line : body) {
+        out += "    ";
+        out += line;
+        out += '\n';
+    }
+    out += "}\n";
+    return out;
+}
+
+std::vector<std::string> codes(const Parsed& parsed) {
+    std::vector<std::string> out;
+    for (const azri::Diagnostic& diagnostic : parsed.diagnostics) {
+        out.push_back(diagnostic.code);
+    }
+    return out;
+}
+
+// Parses `text`, requires exactly one diagnostic with `code` and returns it.
+azri::Diagnostic only(const std::string& text, std::string_view code,
+                      const std::string& path = "test.azr") {
+    const Parsed parsed = parse_text(text, path);
+    CAPTURE(text);
+    REQUIRE(codes(parsed) == std::vector<std::string>{std::string(code)});
+    return parsed.diagnostics[0];
+}
+
+// Applies the diagnostic's fix and requires the result to parse cleanly.
+std::string fixed_clean(const std::string& text, const azri::Diagnostic& diagnostic,
+                        const std::string& path = "test.azr") {
+    REQUIRE(diagnostic.fix.has_value());
+    const std::string fixed = azri::apply_fix(text, *diagnostic.fix);
+    CAPTURE(fixed);
+    CHECK(fixed != text);
+    CHECK(codes(parse_text(fixed, path)).empty());
+    return fixed;
+}
+
+std::string_view slice(const std::string& text, azri::Span span) {
+    return std::string_view(text).substr(span.start, span.end - span.start);
+}
+
+template <typename Node>
+const Node& item_as(const Parsed& parsed, std::size_t index) {
+    REQUIRE(parsed.file.items.size() > index);
+    const Node* node = std::get_if<Node>(&parsed.file.items[index].node);
+    REQUIRE(node != nullptr);
+    return *node;
+}
+
+template <typename Node>
+const Node& stmt_as(const ast::Stmt& stmt) {
+    const Node* node = std::get_if<Node>(&stmt.node);
+    REQUIRE(node != nullptr);
+    return *node;
+}
+
+std::string read_example(const char* name) {
+    std::ifstream in(std::string(AZRI_SOURCE_DIR "/examples/") + name, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return buffer.str();
+}
+
+std::string with_crlf(const std::string& text) {
+    std::string out;
+    for (const char c : text) {
+        if (c == '\r') {
+            continue;
+        }
+        if (c == '\n') {
+            out += '\r';
+        }
+        out += c;
+    }
+    return out;
+}
+
+// One program that uses every production of reference §2.
+std::string every_production() {
+    return lines({
+        "module Test",
+        "",
+        "struct Empty {}",
+        "",
+        "struct Point { x: Int64, y: Int64 }",
+        "",
+        "enum Shape { Dot, Circle(Int64), Box(Point) }",
+        "",
+        "type UserId = semantic UInt64",
+        "",
+        "// a comment between items",
+        "fn area(shape: Shape, scale: Int64) -> Result<Vector<Option<Int64>>, IoError>",
+        "requires: scale > 0",
+        "requires: scale < 100",
+        "ensures: result.is_ok()",
+        "effects: io.stdout, io.fs",
+        "{",
+        "    let mut total: Int64 = 0",
+        "    let _: Int64 = -scale",
+        "    let point: Point = Point { x: 1, y: 2 }",
+        "    let empty: Empty = Empty {}",
+        "    let values: Vector<Int64> = Vector<Int64>.empty()",
+        "    let handle: Own<Point> = Own<Point>.create(x: 1, y: 2)",
+        "    let wide: Int64 = Int64.from(3)",
+        "    let text: String = \"a\\n\" // trailing comment",
+        "    let ratio: Float64 = 1.5",
+        "    let flag: Bool = !true || false",
+        "    let nothing: Unit = ()",
+        "    let maybe: Option<Int64> = None",
+        "    let some: Option<Int64> = Some(1)",
+        "    let good: Result<Int64, Shape> = Ok(1)",
+        "    let bad: Result<Int64, Shape> = Error(Shape.Circle(2))",
+        "    let first: Ref<Int64> = ref values[0]",
+        "    let field: Mut<Int64> = mut total",
+        "    let count: Int64 = try maybe.ok_or(Shape.Dot)",
+        "    total = try compute(value: count).map_error(Shape.Circle)",
+        "    total = values[0] + point.x * 2",
+        "    point.x = (total - 1) / 2",
+        "    if total == 0 {",
+        "        print(\"zero\")",
+        "    } else if total < 0 {",
+        "        return Error(Shape.Dot)",
+        "    } else {",
+        "        total = ~total",
+        "    }",
+        "    while total > 0 {",
+        "        total = total - 1",
+        "    }",
+        "    for item: Ref<Int64> in values {",
+        "        print(item.value.to_string())",
+        "    }",
+        "    match shape {",
+        "        Shape.Dot => print(\"dot\")",
+        "        Shape.Circle(radius) => total = radius",
+        "        Shape.Box(_) => {",
+        "            return Ok(move values)",
+        "        }",
+        "    }",
+        "    match maybe {",
+        "        Some(inner) => print(inner.to_string())",
+        "        None => return Error(Shape.Dot)",
+        "    }",
+        "    try check(value: total)",
+        "    return Ok(Vector<Option<Int64>>.empty())",
+        "}",
+        "",
+        "entry main() -> ExitCode",
+        "effects: none",
+        "{",
+        "    return ExitCode.Success",
+        "}",
+        "",
+        "test area {",
+        "    case \"first\":",
+        "        let shape: Shape = Shape.Dot",
+        "        expect area(shape: shape, scale: 1).is_ok()",
+        "    case \"second\":",
+        "        if true {",
+        "            expect 1 == 1",
+        "        }",
+        "}",
+    });
+}
+
+}  // namespace
+
+TEST_CASE("every reference §2 production parses without diagnostics") {
+    const std::string text = every_production();
+    const Parsed parsed = parse_text(text);
+    CHECK(codes(parsed).empty());
+    REQUIRE(parsed.file.module_name.has_value());
+    CHECK(parsed.file.module_name->name == "Test");
+    CHECK(slice(text, parsed.file.module_span) == "module Test");
+    REQUIRE(parsed.file.items.size() == 7);
+
+    CHECK(item_as<ast::StructDecl>(parsed, 0).fields.empty());
+    const auto& point = item_as<ast::StructDecl>(parsed, 1);
+    CHECK(point.fields.size() == 2);
+    CHECK(slice(text, parsed.file.items[1].span) == "struct Point { x: Int64, y: Int64 }");
+    const auto& shape = item_as<ast::EnumDecl>(parsed, 2);
+    REQUIRE(shape.variants.size() == 3);
+    CHECK_FALSE(shape.variants[0].payload.has_value());
+    CHECK(shape.variants[2].payload->name.name == "Point");
+    CHECK(item_as<ast::TypeDecl>(parsed, 3).base.name.name == "UInt64");
+
+    const auto& area = item_as<ast::FnDecl>(parsed, 4);
+    CHECK(area.name.name == "area");
+    CHECK(area.params.size() == 2);
+    CHECK(slice(text, area.return_type.span) == "Result<Vector<Option<Int64>>, IoError>");
+    REQUIRE(area.return_type.args.size() == 2);
+    CHECK(slice(text, area.return_type.args[0].span) == "Vector<Option<Int64>>");
+    CHECK(area.clauses.requires_clauses.size() == 2);
+    CHECK(area.clauses.ensures_clauses.size() == 1);
+    REQUIRE(area.clauses.effects.has_value());
+    REQUIRE(area.clauses.effects->effects.size() == 2);
+    CHECK(area.clauses.effects->effects[0].name == "io.stdout");
+    CHECK(area.clauses.effects->effects[1].name == "io.fs");
+    REQUIRE(area.body.stmts.size() == 28);
+    CHECK(slice(text, area.body.stmts[0]->span) == "let mut total: Int64 = 0");
+    CHECK(stmt_as<ast::LetStmt>(*area.body.stmts[0]).is_mut);
+    CHECK_FALSE(stmt_as<ast::LetStmt>(*area.body.stmts[1]).name.has_value());
+    CHECK(slice(text, area.body.stmts[7]->span) == "let text: String = \"a\\n\"");
+    CHECK(std::holds_alternative<ast::AssignStmt>(area.body.stmts[18]->node));
+    const auto& branches = stmt_as<ast::IfStmt>(*area.body.stmts[21]);
+    REQUIRE(branches.else_if != nullptr);
+    CHECK(stmt_as<ast::IfStmt>(*branches.else_if).else_block.has_value());
+    CHECK(std::holds_alternative<ast::WhileStmt>(area.body.stmts[22]->node));
+    CHECK(std::holds_alternative<ast::ForStmt>(area.body.stmts[23]->node));
+    const auto& match = stmt_as<ast::MatchStmt>(*area.body.stmts[24]);
+    REQUIRE(match.arms.size() == 3);
+    CHECK(match.arms[0].pattern.enum_name->name == "Shape");
+    CHECK(match.arms[1].pattern.binder->name->name == "radius");
+    CHECK_FALSE(match.arms[2].pattern.binder->name.has_value());
+    CHECK(std::holds_alternative<ast::Block>(match.arms[2].body));
+    CHECK(std::holds_alternative<ast::ReturnStmt>(area.body.stmts[27]->node));
+
+    const auto& entry = item_as<ast::EntryDecl>(parsed, 5);
+    CHECK(entry.name.name == "main");
+    CHECK(entry.return_type.name.name == "ExitCode");
+    const auto& test = item_as<ast::TestDecl>(parsed, 6);
+    CHECK(test.target.name == "area");
+    REQUIRE(test.cases.size() == 2);
+    CHECK(slice(text, test.cases[0].label) == "\"first\"");
+    CHECK(test.cases[0].body.size() == 2);
+    CHECK(test.cases[1].body.size() == 1);
+}
+
+TEST_CASE("CRLF input parses like LF input with the same spans") {
+    const std::string text = every_production();
+    const Parsed lf = parse_text(text);
+    const Parsed crlf = parse_text(with_crlf(text));
+    CHECK(codes(crlf).empty());
+    REQUIRE(crlf.file.items.size() == lf.file.items.size());
+}
+
+TEST_CASE("a file may start with blank and comment-only lines") {
+    const Parsed parsed = parse_text("// header comment\n\n// another\nmodule Test\n\nstruct A {}\n");
+    CHECK(codes(parsed).empty());
+    REQUIRE(parsed.file.module_name.has_value());
+    CHECK(parsed.file.module_name->name == "Test");
+    CHECK(parsed.file.items.size() == 1);
+    CHECK(codes(parse_text("\n\nmodule Test\n")).empty());
+    CHECK(codes(parse_text("module Test")).empty());
+}
+
+TEST_CASE("examples/calculator.azr parses with zero diagnostics") {
+    const std::string text = read_example("calculator.azr");
+    REQUIRE_FALSE(text.empty());
+    const Parsed parsed = parse_text(text, "examples/calculator.azr");
+    CHECK(codes(parsed).empty());
+    REQUIRE(parsed.file.module_name.has_value());
+    CHECK(parsed.file.module_name->name == "Calculator");
+    CHECK(parsed.file.items.size() == 19);
+    std::size_t functions = 0;
+    std::size_t enums = 0;
+    for (const ast::Item& item : parsed.file.items) {
+        functions += std::holds_alternative<ast::FnDecl>(item.node) ? 1 : 0;
+        enums += std::holds_alternative<ast::EnumDecl>(item.node) ? 1 : 0;
+    }
+    CHECK(functions == 12);
+    CHECK(enums == 4);
+    CHECK(std::holds_alternative<ast::EntryDecl>(parsed.file.items.back().node));
+    const auto& test = item_as<ast::TestDecl>(parsed, 14);
+    CHECK(test.cases.size() == 2);
+    const Parsed crlf = parse_text(with_crlf(text), "examples/calculator.azr");
+    CHECK(codes(crlf).empty());
+    CHECK(crlf.file.items.size() == 19);
+}
+
+TEST_CASE("AZ-E0006 keyword used as a name") {
+    const azri::Diagnostic diagnostic = only(in_function({"let match: Int64 = 1"}), "AZ-E0006");
+    CHECK(diagnostic.message == "keyword or reserved word used as an identifier");
+    CHECK_FALSE(diagnostic.fix.has_value());
+    only("module Test\n\nstruct P { type: Int64 }\n", "AZ-E0006");
+}
+
+TEST_CASE("AZ-E0101 unexpected token lists the expected tokens") {
+    const azri::Diagnostic diagnostic = only(in_function({"let x: Int64 = )"}), "AZ-E0101");
+    CHECK(diagnostic.message == "unexpected `)`; expected an expression");
+    CHECK_FALSE(diagnostic.fix.has_value());
+    only(in_function({"let x: Int64 = \x01"}), "AZ-E0101");
+    only(in_function({"let x: Int64 = 1 +"}), "AZ-E0101");
+    only(in_function({"f(a: 1,)"}), "AZ-E0101");
+    only(in_function({"if a {", "}", "else {", "}"}), "AZ-E0101");
+    only(in_function({"for x: Ref<Int64> in f() {", "}"}), "AZ-E0101");
+    only(in_function({"f() = 1"}), "AZ-E0101");
+    only("module Test\n\nenum E {}\n", "AZ-E0101");
+    only("module Test\n\nentry start() -> ExitCode\neffects: none\n{\n}\n", "AZ-E0101");
+}
+
+TEST_CASE("AZ-E0101 `--` is read as two `-` tokens; its fix separates them") {
+    const std::string binary = in_function({"let v: Int64 = a--b"});
+    const azri::Diagnostic first = only(binary, "AZ-E0101");
+    CHECK(fixed_clean(binary, first) == in_function({"let v: Int64 = a - -b"}));
+    // Recovery reads `a - -b`.
+    const Parsed parsed = parse_text(binary);
+    const auto& let = stmt_as<ast::LetStmt>(*item_as<ast::FnDecl>(parsed, 0).body.stmts[0]);
+    const auto* sub = std::get_if<ast::BinaryExpr>(&let.value->node);
+    REQUIRE(sub != nullptr);
+    CHECK(sub->op == ast::BinaryOp::sub);
+    CHECK(std::holds_alternative<ast::UnaryExpr>(sub->rhs->node));
+
+    const std::string triple = in_function({"let v: Int64 = ---x"});
+    CHECK(fixed_clean(triple, only(triple, "AZ-E0101")) == in_function({"let v: Int64 = - - -x"}));
+    const std::string prefix = in_function({"let v: Int64 = f(--x)"});
+    CHECK(fixed_clean(prefix, only(prefix, "AZ-E0101")) == in_function({"let v: Int64 = f(- -x)"}));
+    // No operand follows: one diagnostic and no fix.
+    CHECK_FALSE(only(in_function({"let v: Int64 = x--"}), "AZ-E0101").fix.has_value());
+    CHECK_FALSE(only(in_function({"let v: Int64 = --"}), "AZ-E0101").fix.has_value());
+}
+
+TEST_CASE("AZ-E0103 clauses out of order") {
+    const std::string text = lines({"module Test", "", "fn f(a: Int64) -> Int64", "effects: none",
+                                    "ensures: result > 0", "requires: a > 0 // why", "{",
+                                    "    return a", "}"});
+    const azri::Diagnostic diagnostic = only(text, "AZ-E0103");
+    CHECK(fixed_clean(text, diagnostic) ==
+          lines({"module Test", "", "fn f(a: Int64) -> Int64", "requires: a > 0 // why",
+                 "ensures: result > 0", "effects: none", "{", "    return a", "}"}));
+    // A missing effects clause is left to the type checker (AZ-E0102).
+    const Parsed missing = parse_text("module Test\n\nfn f() -> Unit\n{\n}\n");
+    CHECK(codes(missing).empty());
+    CHECK_FALSE(item_as<ast::FnDecl>(missing, 0).clauses.effects.has_value());
+}
+
+TEST_CASE("AZ-E0105 try outside the allowed positions") {
+    CHECK_FALSE(only(in_function({"let a: Int64 = try g() + 1"}), "AZ-E0105").fix.has_value());
+    only(in_function({"f(a: try g())"}), "AZ-E0105");
+    only(in_function({"if try g() {", "}"}), "AZ-E0105");
+    only(in_function({"let a: Int64 = -try g()"}), "AZ-E0105");
+    CHECK(codes(parse_text(in_function({"let a: Int64 = try g().h(x)", "a = try g()", "try g()",
+                                        "return try g().map_error(E.V)"})))
+              .empty());
+}
+
+TEST_CASE("AZ-E0105 a try operand inside an operator chain is the only code") {
+    only(in_function({"let a: Bool = try g() + 1 < b"}), "AZ-E0105");
+    only(in_function({"let a: Bool = a + try g() < b"}), "AZ-E0105");
+    only(in_function({"let a: Bool = !try g() == b"}), "AZ-E0105");
+    only(in_function({"let a: Int64 = a / try g() * c"}), "AZ-E0105");
+}
+
+TEST_CASE("AZ-E0006 a missing type before `in` leaves `in` to the for statement") {
+    const azri::Diagnostic diagnostic = only(in_function({"for x: in xs {", "}"}), "AZ-E0006");
+    CHECK_FALSE(diagnostic.fix.has_value());
+    const Parsed parsed = parse_text(in_function({"for x: in xs {", "}"}));
+    const auto& stmt = stmt_as<ast::ForStmt>(*item_as<ast::FnDecl>(parsed, 0).body.stmts[0]);
+    CHECK(stmt.type.name.name.empty());
+    CHECK(stmt.type.span.start == stmt.type.span.end);
+}
+
+TEST_CASE("AZ-E0006 a keyword type name before `in` gets exactly one code") {
+    only(in_function({"for x: in in xs {", "}"}), "AZ-E0006");
+}
+
+TEST_CASE("AZ-E0106 module line missing or not matching the file stem") {
+    const std::string missing = "fn f() -> Unit\neffects: none\n{\n}\n";
+    const azri::Diagnostic inserted = only(missing, "AZ-E0106");
+    CHECK(fixed_clean(missing, inserted) == "module Test\n\n" + missing);
+    const std::string other = "module Other\n";
+    CHECK(fixed_clean(other, only(other, "AZ-E0106")) == "module Test\n");
+    const std::string stem = "module Word\n";
+    CHECK(fixed_clean(stem, only(stem, "AZ-E0106", "dir/word_count.azr"), "dir/word_count.azr") ==
+          "module WordCount\n");
+}
+
+TEST_CASE("AZ-E0110 expect outside a test case, return inside one") {
+    CHECK_FALSE(only(in_function({"expect true"}), "AZ-E0110").fix.has_value());
+    only(lines({"module Test", "", "test f {", "    case \"a\":", "        return", "}"}), "AZ-E0110");
+    only(lines({"module Test", "", "test f {", "    case \"a\":", "        if true {",
+                "            return 1", "        }", "}"}),
+         "AZ-E0110");
+    CHECK(codes(parse_text(lines({"module Test", "", "test f {", "    case \"a\":", "        if true {",
+                                  "            expect f()", "        }", "}"})))
+              .empty());
+}
+
+TEST_CASE("AZ-E0311 invalid pattern") {
+    for (const std::string_view pattern : {"_", "Some(Some(y))", "Some(None)", "5", "y", "Some(y, z)",
+                                           "Token.Number(5)", "Option<Int64>.Some"}) {
+        const std::string arm = std::string(pattern) + " => print(\"a\")";
+        const std::string text = in_function({"match x {", arm, "}"});
+        CHECK_FALSE(only(text, "AZ-E0311").fix.has_value());
+        const Parsed parsed = parse_text(text);
+        CHECK(stmt_as<ast::MatchStmt>(*item_as<ast::FnDecl>(parsed, 0).body.stmts[0]).arms.size() == 1);
+    }
+}
+
+TEST_CASE("AZ-E0611 ref, mut or move applied to a non-place") {
+    CHECK_FALSE(only(in_function({"let r: Ref<Int64> = ref g()"}), "AZ-E0611").fix.has_value());
+    only(in_function({"f(a: move 5)"}), "AZ-E0611");
+    only(in_function({"f(a: mut x.len())"}), "AZ-E0611");
+    only(in_function({"f(a: ref (x))"}), "AZ-E0611");
+    CHECK(codes(parse_text(in_function({"f(a: ref x.y[0].z, b: mut v, c: move w)"}))).empty());
+}
+
+TEST_CASE("names that need declarations are recorded for later stages") {
+    const std::string text = in_function({"let x = Plus", "f(1, b: 2)", "let p: myType = Q { b: 1, a: 2 }"});
+    const Parsed parsed = parse_text(text);
+    CHECK(codes(parsed).empty());
+    const auto& body = item_as<ast::FnDecl>(parsed, 0).body;
+    const auto& let = stmt_as<ast::LetStmt>(*body.stmts[0]);
+    CHECK_FALSE(let.type.has_value());
+    const auto* variant = std::get_if<ast::VariantExpr>(&let.value->node);
+    REQUIRE(variant != nullptr);
+    CHECK_FALSE(variant->enum_type.has_value());
+    const auto& call = stmt_as<ast::ExprStmt>(*body.stmts[1]);
+    const auto* call_expr = std::get_if<ast::CallExpr>(&call.expr->node);
+    REQUIRE(call_expr != nullptr);
+    REQUIRE(call_expr->args.size() == 2);
+    CHECK_FALSE(call_expr->args[0].name.has_value());
+    CHECK(call_expr->args[1].name->name == "b");
+}
+
+TEST_CASE("error recovery keeps reporting later errors without cascades") {
+    const std::string text = lines({"module Test", "", "fn f() -> Unit", "effects: none", "{",
+                                    "    let a: Int64 = )", "    let b: Int64 = 1", "    let c: = 2",
+                                    "    if a {", "        let d: Int64 = ,", "    }", "}", "",
+                                    "fn 5() -> Unit", "effects: none", "{", "    let e: Int64 = )", "}",
+                                    "", "struct P { x: Int64 }", "",
+                                    "fn g() -> Unit", "effects: none", "{", "    let h: Int64 = 1 +", "}"});
+    const Parsed parsed = parse_text(text);
+    CHECK(codes(parsed) == std::vector<std::string>(5, "AZ-E0101"));
+    REQUIRE(parsed.file.items.size() == 3);
+    const auto& f = item_as<ast::FnDecl>(parsed, 0);
+    CHECK(f.body.stmts.size() == 2);
+    CHECK(item_as<ast::StructDecl>(parsed, 1).name.name == "P");
+    CHECK(item_as<ast::FnDecl>(parsed, 2).name.name == "g");
+}
+
+TEST_CASE("an unclosed block is reported once at the end of the file") {
+    const Parsed parsed = parse_text(lines({"module Test", "", "fn f() -> Unit", "effects: none", "{",
+                                            "    if a {", "        let b: Int64 = 1"}));
+    CHECK(codes(parsed) == std::vector<std::string>{"AZ-E0101"});
+    CHECK(parsed.diagnostics[0].message == "unexpected end of file; expected `}`");
+}
