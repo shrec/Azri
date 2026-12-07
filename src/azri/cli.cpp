@@ -140,64 +140,72 @@ void emit_diagnostics(const SourceFile& source, const std::vector<Diagnostic>& d
     err << (json ? render_json(source, diagnostics) : render_text(source, diagnostics));
 }
 
-// The diagnostics of a check plus AZ-W0002 (reference §7.4) when a receipt says the
-// file changed outside the edit API. A warning never changes the exit code.
-std::vector<Diagnostic> with_receipt_warning(const SourceFile& source,
+// The diagnostics of a check plus AZ-W0002 (reference §7.4) when the receipt of
+// `receipt_file` says the file changed outside the edit API. A warning never
+// changes the exit code.
+std::vector<Diagnostic> with_receipt_warning(const std::filesystem::path& receipt_file,
                                              std::vector<Diagnostic> diagnostics) {
-    if (std::optional<Diagnostic> warning = receipt_warning(std::filesystem::path(source.path()))) {
+    if (std::optional<Diagnostic> warning = receipt_warning(receipt_file)) {
         diagnostics.push_back(std::move(*warning));
     }
     return diagnostics;
 }
 
+// One check, run or test of a source that was already read.
+struct Job {
+    const SourceFile& source;
+    const std::filesystem::path& receipt_file;
+    bool json;
+    std::ostream& out;
+    std::ostream& err;
+};
+
 // The static check, then lowering. After an error nothing is lowered: the
 // diagnostics are printed and the result is empty.
-std::optional<ir::Module> compile(const SourceFile& source, bool for_run, bool json,
-                                  std::ostream& err) {
+std::optional<ir::Module> compile(const Job& job, bool for_run) {
+    const SourceFile& source = job.source;
     const CheckResult checked = for_run ? check_source_for_run(source) : check_source(source);
-    emit_diagnostics(source, with_receipt_warning(source, checked.diagnostics), json, err);
+    emit_diagnostics(source, with_receipt_warning(job.receipt_file, checked.diagnostics), job.json,
+                     job.err);
     if (checked.has_errors()) {
         return std::nullopt;
     }
     return lower(source, *checked.file, *checked.resolved, *checked.typed);
 }
 
-int command_check(const Invocation& invocation, const SourceFile& source, std::ostream& err) {
-    const CheckResult checked = check_source(source);
-    emit_diagnostics(source, with_receipt_warning(source, checked.diagnostics), invocation.json, err);
+int command_check(const Job& job) {
+    const CheckResult checked = check_source(job.source);
+    emit_diagnostics(job.source, with_receipt_warning(job.receipt_file, checked.diagnostics),
+                     job.json, job.err);
     return checked.has_errors() ? exit_diagnostics : exit_ok;
 }
 
-int command_run(const Invocation& invocation, const SourceFile& source, std::ostream& out,
-                std::ostream& err) {
-    const std::optional<ir::Module> module = compile(source, true, invocation.json, err);
+// The VM prints a panic report to `err` (one JSON line under --json) and returns
+// exit code 4.
+int command_run(const Job& job, std::span<const std::string_view> program_args,
+                const RunHooks& hooks) {
+    const std::optional<ir::Module> module = compile(job, true);
     if (!module) {
         return exit_diagnostics;
     }
-    // The VM prints a panic report to `err` (one JSON line under --json) and
-    // returns exit code 4.
-    RunHooks hooks;
-    hooks.json_panic = invocation.json;
-    return run_module(*module, invocation.program_args, out, err, hooks).exit_code;
+    return run_module(*module, program_args, job.out, job.err, hooks).exit_code;
 }
 
 void print_case(std::ostream& out, std::string_view verdict, const ir::TestCase& test_case) {
     out << verdict << ' ' << test_case.target << " \"" << test_case.label << '"';
 }
 
-int command_test(const Invocation& invocation, const SourceFile& source, std::ostream& out,
-                 std::ostream& err) {
-    const std::optional<ir::Module> module = compile(source, false, invocation.json, err);
+int command_test(const Job& job, const RunHooks& hooks) {
+    const std::optional<ir::Module> module = compile(job, false);
     if (!module) {
         return exit_diagnostics;
     }
-    RunHooks hooks;
-    hooks.json_panic = invocation.json;
+    std::ostream& out = job.out;
     std::size_t passed = 0;
     std::size_t failed = 0;
     for (std::size_t index = 0; index < module->tests.size(); ++index) {
         const ir::TestCase& test_case = module->tests[index];
-        const TestCaseResult result = run_test_case(*module, index, out, err, hooks);
+        const TestCaseResult result = run_test_case(*module, index, out, job.err, hooks);
         if (result.status == TestStatus::panicked) {
             // A panic aborts the whole run (§6.3); its report is already on `err`.
             return exit_panic;
@@ -209,8 +217,8 @@ int command_test(const Invocation& invocation, const SourceFile& source, std::os
             ++failed;
             print_case(out, "fail", test_case);
             if (result.failure) {
-                const LineColumn at = source.location(result.failure->start);
-                out << " at " << source.path() << ':' << at.line << ':' << at.column;
+                const LineColumn at = job.source.location(result.failure->start);
+                out << " at " << job.source.path() << ':' << at.line << ':' << at.column;
             }
         }
         out << '\n';
@@ -246,16 +254,13 @@ int command_fmt(const Invocation& invocation, const SourceFile& source, std::ost
 
 int dispatch(const Invocation& invocation, const SourceFile& source, std::ostream& out,
              std::ostream& err) {
-    if (invocation.command == "check") {
-        return command_check(invocation, source, err);
+    if (invocation.command == "fmt") {
+        return command_fmt(invocation, source, err);
     }
-    if (invocation.command == "run") {
-        return command_run(invocation, source, out, err);
-    }
-    if (invocation.command == "test") {
-        return command_test(invocation, source, out, err);
-    }
-    return command_fmt(invocation, source, err);
+    const Command command = invocation.command == "check" ? Command::check
+                            : invocation.command == "run" ? Command::run
+                                                          : Command::test;
+    return run_command(command, source, invocation.program_args, invocation.json, out, err);
 }
 
 }  // namespace
@@ -282,6 +287,31 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
     }
     const SourceFile source(invocation.path, std::move(text));
     return dispatch(invocation, source, out, err);
+}
+
+int run_command(Command command, const SourceFile& source,
+                std::span<const std::string_view> program_args, bool json, std::ostream& out,
+                std::ostream& err, const RunHooks& hooks) {
+    return run_command_with_receipt(command, source, std::filesystem::path(source.path()),
+                                    program_args, json, out, err, hooks);
+}
+
+int run_command_with_receipt(Command command, const SourceFile& source,
+                             const std::filesystem::path& receipt_file,
+                             std::span<const std::string_view> program_args, bool json,
+                             std::ostream& out, std::ostream& err, const RunHooks& hooks) {
+    const Job job{source, receipt_file, json, out, err};
+    RunHooks run_hooks = hooks;
+    run_hooks.json_panic = json;
+    switch (command) {
+        case Command::check:
+            return command_check(job);
+        case Command::run:
+            return command_run(job, program_args, run_hooks);
+        case Command::test:
+            return command_test(job, run_hooks);
+    }
+    return exit_usage;  // not reached: every Command is handled above
 }
 
 }  // namespace azri

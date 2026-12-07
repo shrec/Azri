@@ -539,6 +539,7 @@ The P1 executor is typed IR running on a bytecode VM. Later native and JIT modes
 
 - `azri run` checks the program fully, then calls `main`; `ExitCode.Success` becomes process exit 0 and `ExitCode.Failure` becomes 1 [proposal].
 - Calls are strict, with fresh parameters and locals per call; recursion is allowed; call depth is limited to 10,000 frames, beyond which AZ-P0009 panics [proposal].
+- The command line sets no limit on the number of executed instructions; `run` and `test` through `azri mcp` stop after 100,000,000 with AZ-P0010 (§7.5) [proposal].
 - Evaluation is strictly left to right [proposal]: operands; call arguments in written order (declaration order for named arguments); a method's receiver before its arguments; struct literal fields in written order; an index's base before the index. `&&` and `||` short-circuit.
 - Assignment [proposal]: (1) evaluate the target's index and field subexpressions left to right, (2) evaluate the right side, (3) destroy the old value, (4) store the new one. A `let` evaluates its initializer, then binds.
 
@@ -694,8 +695,11 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 | AZ-P0007 | invalid string slice bounds |
 | AZ-P0008 | shift amount of 64 or more |
 | AZ-P0009 | call depth limit exceeded |
+| AZ-P0010 | step limit exceeded |
 
 All rows are [proposal]; panic as an abort is [spec].
+
+AZ-P0010 is reachable only under a step limit, which `azri run` and `azri test` never set: `run` and `test` through `azri mcp` stop a program after 100,000,000 VM instructions (per test case under `test`) with this panic, exit code 4 like every panic (§8.1, `Docs/reference/azri-mcp.md`).
 
 ## 8. CLI contract
 
@@ -706,6 +710,7 @@ azri check [--json] <file.azr>
 azri run   [--json] <file.azr> [program-args...]
 azri test  [--json] <file.azr>
 azri fmt   <file.azr>
+azri mcp   [<dir>]
 ```
 
 - `check` runs the full static check (lexing, layout, syntax, names, types, effects, ownership and references, policy) without executing anything [spec].
@@ -716,21 +721,22 @@ azri fmt   <file.azr>
 - `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
 - The source path must end in `.azr` [spec: owner decision].
-- `azri --version` keeps its P0 behavior: it prints `azri <version>` to stdout and exits 0. A missing or unknown command keeps P0's usage error, exit 2 [proposal: P0 contract kept].
+- `mcp` serves the workspace at `<dir>` (default: the current directory) to an MCP host: JSON-RPC 2.0 over stdin and stdout, one message per line, until stdin ends; then it exits 0 [spec §6.2]. Its seven tools (`read`, `edit`, `transaction`, `check`, `test`, `run`, `explain`) are the only way the host changes a program; `Docs/reference/azri-mcp.md` is their contract. stdout carries only protocol messages. A second argument, or a `<dir>` that is not a directory, is a usage error on stderr (`usage: azri mcp [<dir>]`), exit 2, before anything is served. `run` and `test` through `mcp` stop after 100,000,000 VM instructions with AZ-P0010; the commands above have no such limit [proposal].
+- `azri --version` keeps its P0 behavior: it prints `azri <version>` to stdout and exits 0. A missing or unknown command keeps P0's usage error, exit 2; the usage text lists the file commands only [proposal: P0 contract kept].
 
 ### 8.2 Exit codes
 
 | Code | Meaning | Tag |
 |---|---|---|
-| 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version` | [proposal] |
-| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed | [proposal]; "zero executed is not a pass" [spec §6.8] |
-| 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`) | [proposal] |
+| 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version`. mcp: stdin ended | [proposal] |
+| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. mcp: stdout failed | [proposal]; "zero executed is not a pass" [spec §6.8] |
+| 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode | [proposal] |
 | 3 | at least one error diagnostic; nothing was executed | [proposal] |
 | 4 | runtime panic | [proposal] |
 
 ### 8.3 Streams
 
-- stdout carries only program output (`print`), the `test` report and `--version`; stderr carries diagnostics, panic reports, usage errors (a reason line followed by the usage text, as in P0) and `print_error` output [proposal].
+- stdout carries only program output (`print`), the `test` report and `--version`; stderr carries diagnostics, panic reports, usage errors (a reason line followed by the usage text, as in P0) and `print_error` output [proposal]. Under `azri mcp`, stdout carries only protocol messages: a tool's diagnostics and its program's stdout and stderr travel inside the tool result (`Docs/reference/azri-mcp.md`), and only a usage error before serving goes to stderr.
 - On success, `check` and `fmt` print nothing [proposal].
 - The `test` report gives one line per case in execution order, then a summary line [proposal]:
 
@@ -780,5 +786,5 @@ Source constructs below are rejected by the checker (AZ-E0101, AZ-E0201, AZ-E000
 - `Weak<T>`, `Raw<T>`, `unsafe`; closures and function values other than the `map_error` converter reference [proposal].
 - Multiple modules, imports, packages and `azri publish`; refinement types and static contract proving [spec].
 - User methods (`impl`), `if`/`match` as expressions, `break`/`continue`, wildcard and nested patterns, a character type, compound assignment, vector literals [proposal].
-- Typed holes, templates and `azri skeleton` (P2b); the MCP server `azri mcp` (P2a); reading and writing `.azrn` (P2b) [spec].
+- Typed holes, templates and `azri skeleton` (P2b); reading and writing `.azrn` (P2b) [spec]. The MCP server `azri mcp` exists since P2a (§8.1, `Docs/reference/azri-mcp.md`); it does not serve resources, prompts or any transport but stdio [proposal].
 - Standard library beyond §4.6, such as `Path`, file metadata and HTTP [spec: only a minimal IO/Process part].

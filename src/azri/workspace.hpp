@@ -1,17 +1,21 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-// The workspace behind `azri mcp` (Docs/plans/2026-12-07-azri-p2a.md, "Workspace
+#include "azri/cli.hpp"
+
+// The workspace behind `azri mcp` (Docs/reference/azri-mcp.md: "Workspace
 // paths", "Item addresses", "Edits", "Transactions", "Out-of-band changes",
-// "Explain").
+// "Explain", "Run limits").
 //
 // It caches every file it touched, keyed by the hash of its bytes: the text, the
 // parse, the outline and the check result. Before a call touches a file it hashes
@@ -36,7 +40,14 @@ struct EditRequest {
 
 class Workspace {
 public:
-    explicit Workspace(std::filesystem::path root, std::string default_author = "unknown");
+    // "Run limits" [proposal]: VM instructions per `run`, and per test case of `test`.
+    static constexpr std::uint64_t step_limit = 100'000'000;
+
+    explicit Workspace(std::filesystem::path root, std::string default_author = "unknown")
+        : root_(std::move(root)), default_author_(std::move(default_author)) {}
+
+    // The author of auto-committed edits and of a `begin` without one.
+    void set_default_author(std::string author) { default_author_ = std::move(author); }
 
     // No symbol and no lines: the outline. `symbol`: its outline line and text.
     // `lines` (`"A-B"`): the header `<file> <hash16> A-B` and those lines.
@@ -50,7 +61,7 @@ public:
     Reply begin(std::string author, std::optional<std::string> task);
     Reply commit();
     Reply rollback();
-    bool in_transaction() const;
+    bool in_transaction() const { return transaction_.has_value(); }
 
     // One file: its diagnostics or `ok`. None: every `.azr` file under the root
     // outside dot-directories, then `<n> files, <e> errors, <w> warnings`.
@@ -59,7 +70,15 @@ public:
 
     Reply explain(std::string_view file, std::string_view symbol);
 
-    // P2a-05 adds receipts to commit; P2a-06 adds run/test via run_command
+    // `azri run` / `azri test` of the file on disk through run_command, with
+    // `step_limit`. Refused during a transaction (`commit or roll back first`).
+    // Reply: `exit <code>`, the stdout, then `--- stderr` and the stderr when
+    // that is not empty; reports name the workspace path. Each stream keeps at
+    // most kMaxRunOutputBytes, then `... <n> more bytes not shown` (BoundedOutput).
+    Reply run(std::string_view file, std::span<const std::string_view> args) {
+        return execute(Command::run, file, args);
+    }
+    Reply test(std::string_view file) { return execute(Command::test, file, {}); }
 
 private:
     struct Entry;  // one cached file version, defined in workspace.cpp
@@ -81,13 +100,15 @@ private:
         std::shared_ptr<Entry> entry;        // the current view; null when there is no file
     };
 
-    Loaded load(std::string_view file);
+    // `must_exist`: a missing file is the refusal `no such file: <file>`.
+    Loaded load(std::string_view file, bool must_exist = false);
     std::string sync(const std::string& file, std::optional<std::string>& refusal);
     std::shared_ptr<Entry> view(const std::string& file) const;
     std::optional<std::string> disk_hash(const std::string& file) const;
     Reply apply(const Transaction& transaction, std::string prefix);
     std::optional<std::string> write_files(const Transaction& transaction);
     Reply check_all();
+    Reply execute(Command command, std::string_view file, std::span<const std::string_view> args);
 
     std::filesystem::path root_;
     std::string default_author_;

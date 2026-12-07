@@ -34,12 +34,15 @@ struct DestroyEvent {
     std::string_view local;
 };
 
-// Observation points for tools and tests; the program cannot see them.
+// Observation points and limits for tools and tests; the program cannot see them.
 // json_panic: write the panic report as one JSON object on one line (`--json`,
 // reference §6.3) instead of the text report.
+// step_limit: 0 is unlimited (the CLI); otherwise executing more than this many
+// VM instructions panics with AZ-P0010 `step limit exceeded` (reference §7.5).
 struct RunHooks {
     std::function<void(const DestroyEvent&)> on_destroy;
     bool json_panic = false;
+    std::uint64_t step_limit = 0;
 };
 
 // Executes `entry main` (reference §6). Program output goes to `out` (print) and

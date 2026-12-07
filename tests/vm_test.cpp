@@ -375,6 +375,48 @@ TEST_CASE("AZ-P0009 call depth limit exceeded at 10,000 frames") {
     CHECK(outcome.err.find("  at main calc.azr:3:5\n") != std::string::npos);
 }
 
+TEST_CASE("AZ-P0010 step limit exceeded: while true stops after step_limit instructions") {
+    // while true {}: 0 push true, 1 jump_if_false 3, 2 jump 0; then return ExitCode.Success.
+    const ir::Module spin = module_of({main_function(
+        {ir::push_bool(true), ir::make_operand(Op::jump_if_false, 3, kSite),
+         ir::make_operand(Op::jump, 0, kSite)})});
+    azri::RunHooks hooks;
+    hooks.step_limit = 1000;
+    const Outcome outcome = run(spin, {}, hooks);
+    // Instruction 1001 would be the jump_if_false at kSite (1000 % 3 == 1).
+    check_main_panic(outcome, "AZ-P0010");
+    CHECK(outcome.err.find(": step limit exceeded\n") != std::string::npos);
+}
+
+TEST_CASE("step_limit counts executed instructions; 0 is unlimited") {
+    // 0 push false, 1 jump_if_false 2, 2 ExitCode.Success, 3 ret: four instructions.
+    const ir::Module straight = module_of(
+        {main_function({ir::push_bool(false), ir::make_operand(Op::jump_if_false, 2)})});
+    azri::RunHooks hooks;
+    hooks.step_limit = 4;
+    CHECK(run(straight, {}, hooks).result.exit_code == 0);
+    hooks.step_limit = 3;
+    const Outcome stopped = run(straight, {}, hooks);
+    CHECK(stopped.result.exit_code == 4);
+    REQUIRE(stopped.result.panic.has_value());
+    CHECK(stopped.result.panic->code == "AZ-P0010");
+
+    // let mut i = 0; while i <= 50000 { i = i + 1 }: about 450,000 instructions.
+    const ir::Module bounded = module_of({main_function(
+        {i64(0), slot(Op::bind_local, 0), slot(Op::load_local, 0), i64(50000), op(Op::le),
+         ir::make_operand(Op::jump_if_false, 11), slot(Op::load_local, 0), i64(1), op(Op::add),
+         slot(Op::store_local, 0), ir::make_operand(Op::jump, 2)},
+        {{"i", kInt64}})});
+    hooks.step_limit = 0;
+    const Outcome finished = run(bounded, {}, hooks);
+    CHECK(finished.result.exit_code == 0);
+    CHECK_FALSE(finished.result.panic.has_value());
+    hooks.step_limit = 1000;
+    const Outcome limited = run(bounded, {}, hooks);
+    REQUIRE(limited.result.panic.has_value());
+    CHECK(limited.result.panic->code == "AZ-P0010");
+}
+
 TEST_CASE("checked operations return None exactly where the operator panics") {
     const auto is_none = [](ir::Instruction a, ir::Instruction b, Builtin which) {
         return show({std::move(a), std::move(b), builtin(which), builtin(Builtin::is_none)});

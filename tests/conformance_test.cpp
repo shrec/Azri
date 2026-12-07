@@ -346,13 +346,17 @@ TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformanc
             covered.insert(fixture.panic);
         }
     }
-    // AZ-W0002 compares a file with a receipt in `<ancestor>/.azri/receipts.jsonl`,
-    // which a single conformance source file cannot carry. tests/receipts_test.cpp and
-    // tests/cli_test.cpp prove it instead. No other code is exempt.
-    const std::set<std::string> needs_receipts_file = {"AZ-W0002"};
+    // Codes a single conformance source file cannot reach; other tests prove them.
+    // - AZ-W0002 compares a file with a receipt in `<ancestor>/.azri/receipts.jsonl`,
+    //   which a source file cannot carry: tests/receipts_test.cpp and
+    //   tests/cli_test.cpp.
+    // - AZ-P0010 needs RunHooks::step_limit, which `azri run` never sets (only
+    //   `azri mcp` does): tests/vm_test.cpp and tests/mcp_tools_test.cpp.
+    // No other code is exempt.
+    const std::set<std::string> not_in_a_source_file = {"AZ-W0002", "AZ-P0010"};
     for (const std::string& code : catalog) {
         CAPTURE(code);
-        if (needs_receipts_file.count(code) == 1) {
+        if (not_in_a_source_file.count(code) == 1) {
             CHECK(covered.count(code) == 0);
             continue;
         }

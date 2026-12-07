@@ -22,3 +22,14 @@ add_test(NAME azri_tests COMMAND azri_tests)
 
 add_test(NAME azri_cli_version COMMAND azri --version)
 set_tests_properties(azri_cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^azri 0\\.0\\.0")
+
+# `azri mcp <dir>` over real stdio (Docs/reference/azri-mcp.md): three requests from
+# a tracked file, three reply lines, no CR, exit 0 at EOF. The workspace is
+# examples/, which initialize, tools/list and ping never write to.
+add_test(NAME azri_mcp_stdio
+  COMMAND "${CMAKE_COMMAND}"
+    "-DAZRI=$<TARGET_FILE:azri>"
+    "-DREQUESTS=${CMAKE_CURRENT_SOURCE_DIR}/mcp_stdio_requests.jsonl"
+    "-DWORKSPACE=${PROJECT_SOURCE_DIR}/examples"
+    "-DSTDOUT_FILE=${CMAKE_CURRENT_BINARY_DIR}/mcp_stdio.out"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/mcp_stdio.cmake")

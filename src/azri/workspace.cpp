@@ -6,9 +6,11 @@
 #include <exception>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <system_error>
 
 #include "azri/ast.hpp"
+#include "azri/bounded_output.hpp"
 #include "azri/diag.hpp"
 #include "azri/driver.hpp"
 #include "azri/format.hpp"
@@ -355,10 +357,29 @@ Reply read_lines(const std::string& prefix, const FileState& state, std::string_
     return Reply{true, std::move(out)};
 }
 
-}  // namespace
+// Returns `target` to its state before the commit: the `previous` bytes written
+// via `temporary` and renamed over it, or no file when the commit created it.
+bool restore(const fs::path& target, const fs::path& temporary,
+             std::optional<std::string_view> previous) {
+    std::error_code error;
+    if (!previous) {
+        fs::remove(target, error);
+        return !error;
+    }
+    if (write_bytes(temporary, *previous)) {
+        fs::rename(temporary, target, error);
+        if (!error) {
+            return true;
+        }
+    }
+    std::error_code ignored;
+    if (fs::is_regular_file(temporary, ignored)) {
+        fs::remove(temporary, ignored);
+    }
+    return false;
+}
 
-Workspace::Workspace(fs::path root, std::string default_author)
-    : root_(std::move(root)), default_author_(std::move(default_author)) {}
+}  // namespace
 
 // "Out-of-band changes": hashes the bytes on disk and reloads the cache entry
 // when they differ. Returns `reloaded <file>` when a cached version was replaced
@@ -409,7 +430,7 @@ std::optional<std::string> Workspace::disk_hash(const std::string& file) const {
     return cached->second->hash;
 }
 
-Workspace::Loaded Workspace::load(std::string_view file) {
+Workspace::Loaded Workspace::load(std::string_view file, bool must_exist) {
     Loaded loaded;
     if (!valid_path(file)) {
         loaded.refusal = "invalid path: " + std::string(file);
@@ -419,18 +440,18 @@ Workspace::Loaded Workspace::load(std::string_view file) {
     loaded.prefix = sync(name, loaded.refusal);
     if (!loaded.refusal) {
         loaded.entry = view(name);
+        if (must_exist && !loaded.entry) {
+            loaded.refusal = "no such file: " + name;
+        }
     }
     return loaded;
 }
 
 Reply Workspace::read(std::string_view file, std::optional<std::string_view> symbol,
                       std::optional<std::string_view> lines) {
-    const Loaded loaded = load(file);
+    const Loaded loaded = load(file, true);
     if (loaded.refusal) {
         return refuse(loaded.prefix, *loaded.refusal);
-    }
-    if (!loaded.entry) {
-        return refuse(loaded.prefix, "no such file: " + std::string(file));
     }
     const FileState& state = *loaded.entry;
     if (symbol && lines) {
@@ -543,10 +564,6 @@ Reply Workspace::rollback() {
     return Reply{true, "rolled back\n"};
 }
 
-bool Workspace::in_transaction() const {
-    return transaction_.has_value();
-}
-
 // The one commit path, for `commit` and for an auto-committed edit. It refuses,
 // leaving every file byte-identical, when a staged file has an error or its file
 // changed on disk since it was staged; otherwise it writes every staged file.
@@ -598,32 +615,6 @@ Reply Workspace::apply(const Transaction& transaction, std::string prefix) {
     }
     return Reply{true, prefix + "committed " + id + "\n"};
 }
-
-namespace {
-
-// Returns `target` to its state before the commit: the `previous` bytes written
-// via `temporary` and renamed over it, or no file when the commit created it.
-bool restore(const fs::path& target, const fs::path& temporary,
-             std::optional<std::string_view> previous) {
-    std::error_code error;
-    if (!previous) {
-        fs::remove(target, error);
-        return !error;
-    }
-    if (write_bytes(temporary, *previous)) {
-        fs::rename(temporary, target, error);
-        if (!error) {
-            return true;
-        }
-    }
-    std::error_code ignored;
-    if (fs::is_regular_file(temporary, ignored)) {
-        fs::remove(temporary, ignored);
-    }
-    return false;
-}
-
-}  // namespace
 
 // Phase 1 writes every staged file to `<file>.azri-tmp`; phase 2 renames them
 // and runs only when phase 1 wrote every file, so a write failure leaves every
@@ -687,12 +678,9 @@ Reply Workspace::check(std::optional<std::string_view> file) {
     if (!file) {
         return check_all();
     }
-    const Loaded loaded = load(*file);
+    const Loaded loaded = load(*file, true);
     if (loaded.refusal) {
         return refuse(loaded.prefix, *loaded.refusal);
-    }
-    if (!loaded.entry) {
-        return refuse(loaded.prefix, "no such file: " + std::string(*file));
     }
     const std::vector<Diagnostic> found = with_receipt_warning(*loaded.entry, native(root_, *file));
     return Reply{true, loaded.prefix + (found.empty() ? std::string("ok\n")
@@ -765,12 +753,9 @@ Reply Workspace::check_all() {
 }
 
 Reply Workspace::explain(std::string_view file, std::string_view symbol) {
-    const Loaded loaded = load(file);
+    const Loaded loaded = load(file, true);
     if (loaded.refusal) {
         return refuse(loaded.prefix, *loaded.refusal);
-    }
-    if (!loaded.entry) {
-        return refuse(loaded.prefix, "no such file: " + std::string(file));
     }
     Entry& entry = *loaded.entry;
     if (!entry.parses || entry.has_errors()) {
@@ -789,6 +774,25 @@ Reply Workspace::explain(std::string_view file, std::string_view symbol) {
     bare.address = item->address;
     const SymbolInfo* info = entry.index->find(item->address);
     return Reply{true, loaded.prefix + render_explain(*item, info != nullptr ? *info : bare)};
+}
+
+// "Run limits": run and test use the disk text, so a transaction refuses them.
+// AZ-W0002 reads the file under the root; every report names the workspace path.
+Reply Workspace::execute(Command command, std::string_view file,
+                         std::span<const std::string_view> args) {
+    const Loaded loaded =
+        transaction_ ? Loaded{{}, "commit or roll back first", nullptr} : load(file, true);
+    if (loaded.refusal) {
+        return refuse(loaded.prefix, *loaded.refusal);
+    }
+    RunHooks hooks;
+    hooks.step_limit = step_limit;
+    BoundedOutput out;  // kMaxRunOutputBytes each, so a print loop cannot flood a reply
+    BoundedOutput err;
+    const int code = run_command_with_receipt(command, *loaded.entry->source, native(root_, file),
+                                              args, false, out.stream(), err.stream(), hooks);
+    return Reply{true, loaded.prefix + "exit " + std::to_string(code) + "\n" + out.text() +
+                           (err.empty() ? std::string() : "--- stderr\n" + err.text())};
 }
 
 }  // namespace azri

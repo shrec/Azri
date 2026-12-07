@@ -298,6 +298,7 @@ private:
     std::vector<Value> stack_;
     std::optional<Value> finished_;
     std::optional<Span> failed_expect_;
+    std::uint64_t steps_ = 0;  // instructions executed, for RunHooks::step_limit
 };
 
 Value Machine::execute(std::uint32_t function) {
@@ -308,6 +309,10 @@ Value Machine::execute(std::uint32_t function) {
             fault("function '" + current.function->name + "' ran past its last instruction");
         }
         const ir::Instruction& in = current.function->code[current.pc];
+        if (hooks_.step_limit != 0 && steps_ == hooks_.step_limit) {
+            vm_detail::raise_panic("AZ-P0010", in.span);  // the next one would pass the limit
+        }
+        ++steps_;
         ++current.pc;
         step(in);
     }

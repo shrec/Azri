@@ -1,12 +1,14 @@
 # Azri
 
 Azri არის პროგრამირების ენა (წყაროს ფაილების გაფართოება `.azr`) და მისი ბრძანებათა ხაზის ინსტრუმენტი `azri`, რომელიც C++23-ზეა დაწერილი.
-ამჟამად პროექტი P1 ეტაპზეა: `azri` ასრულებს ბრძანებებს `check`, `run`, `test`, `fmt` და `--version` (იხილეთ ქვემოთ „ბრძანებები“).
+ამჟამად პროექტი P2a ეტაპზეა: `azri` ასრულებს ბრძანებებს `check`, `run`, `test`, `fmt`, `mcp` და `--version` (იხილეთ ქვემოთ „ბრძანებები“ და „MCP სერვერი“).
 
 ## დოკუმენტაცია
 
 - [მანიფესტი](Docs/AZRI_MANIFESTO.md)
 - [დიზაინის სპეციფიკაცია v0.2](Docs/specs/2026-12-07-azri-v0.2-design.md)
+- [ენის საცნობარო აღწერა (MVP)](Docs/reference/azri-mvp.md)
+- [`azri mcp`-ის კონტრაქტი](Docs/reference/azri-mcp.md)
 
 ## აწყობა და ტესტირება
 
@@ -32,6 +34,7 @@ azri check [--json] <file.azr>
 azri run   [--json] <file.azr> [program-args...]
 azri test  [--json] <file.azr>
 azri fmt   <file.azr>
+azri mcp   [<dir>]
 azri --version
 ```
 
@@ -67,3 +70,26 @@ test result: 1 passed, 1 failed, 2 executed
 ```
 
 მაგალითი: `azri run examples/calculator.azr` და `azri test examples/calculator.azr`.
+
+## MCP სერვერი: `azri mcp`
+
+`azri mcp [<dir>]` MCP ჰოსტს (მაგალითად, AI აგენტს) ემსახურება საქაღალდით `<dir>` (ნაგულისხმევად მიმდინარე საქაღალდით): JSON-RPC 2.0 stdin-სა და stdout-ზე, თითო შეტყობინება თითო ხაზზე, სანამ stdin არ დასრულდება; შემდეგ გასვლის კოდი 0-ია. stdout-ზე მხოლოდ პროტოკოლის შეტყობინებები გადის.
+
+- შვიდი ინსტრუმენტი: `read`, `edit`, `transaction`, `check`, `test`, `run`, `explain`. ჰოსტი პროგრამას მხოლოდ მათი მეშვეობით ცვლის.
+- `edit` ცვლის ფაილს ელემენტების მიხედვით (`fn name`, `struct Name`, `test name`, ...) და მოითხოვს ელემენტის მიმდინარე ჰეშს `read`-იდან; მოძველებული ჰეშით რედაქტირება უარყოფილია. ტრანზაქციის გარეშე რედაქტირება მხოლოდ მაშინ იწერება, როცა ფაილს შეცდომა არ აქვს.
+- ყოველი commit ფაილში `<dir>/.azri/receipts.jsonl` ერთ ქვითარს ამატებს.
+- `run` და `test` ისე მუშაობს, როგორც `azri run` და `azri test`, მაგრამ 100 000 000 VM ინსტრუქციის შემდეგ ჩერდება პანიკით AZ-P0010. ღია ტრანზაქციის დროს ისინი უარყოფილია.
+- სრული კონტრაქტი: [Docs/reference/azri-mcp.md](Docs/reference/azri-mcp.md).
+
+ჰოსტის კონფიგურაციის მაგალითი (მაგალითად, პროექტის `.mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "azri": {
+      "command": "azri",
+      "args": ["mcp", "/path/to/project"]
+    }
+  }
+}
+```
