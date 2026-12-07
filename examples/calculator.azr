@@ -1,0 +1,237 @@
+module Calculator
+
+enum Token { Number(Int64), Plus, Minus, Star, Slash, LeftParen, RightParen }
+
+enum LexError { UnexpectedCharacter(Int64), NumberTooLarge(Int64) }
+
+enum EvalError { DivisionByZero, Overflow, UnexpectedToken(Int64), UnexpectedEnd, TrailingInput(Int64) }
+
+enum CalcError { Lex(LexError), Eval(EvalError) }
+
+struct Parser { tokens: Vector<Token>, position: Int64 }
+
+fn symbol_kind(symbol: String) -> Option<Token>
+effects: none
+{
+    if symbol == "+" {
+        return Some(Token.Plus)
+    } else if symbol == "-" {
+        return Some(Token.Minus)
+    } else if symbol == "*" {
+        return Some(Token.Star)
+    } else if symbol == "/" {
+        return Some(Token.Slash)
+    } else if symbol == "(" {
+        return Some(Token.LeftParen)
+    } else if symbol == ")" {
+        return Some(Token.RightParen)
+    }
+    return None
+}
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn tokenize(text: Ref<String>) -> Result<Vector<Token>, LexError>
+effects: none
+{
+    let mut tokens: Vector<Token> = Vector<Token>.empty()
+    let length: Int64 = text.length()
+    let mut index: Int64 = 0
+    while index < length {
+        let byte: Int64 = text.byte_at(index)
+        if byte >= 128 {
+            return Error(LexError.UnexpectedCharacter(index))
+        }
+        let symbol: String = text.slice(index, index + 1)
+        if symbol == " " {
+            index = index + 1
+        } else if is_digit(byte: byte) {
+            let start: Int64 = index
+            while (index < length) && is_digit(byte: text.byte_at(index)) {
+                index = index + 1
+            }
+            let digits: String = text.slice(start, index)
+            let value: Int64 = try digits.to_int64().ok_or(LexError.NumberTooLarge(start))
+            tokens.push(Token.Number(value))
+        } else {
+            let kind: Option<Token> = symbol_kind(symbol: move symbol)
+            let token: Token = try kind.ok_or(LexError.UnexpectedCharacter(index))
+            tokens.push(token)
+            index = index + 1
+        }
+    }
+    return Ok(move tokens)
+}
+
+fn peek(parser: Ref<Parser>) -> Option<Token>
+effects: none
+{
+    if parser.position < parser.tokens.length() {
+        return Some(parser.tokens[parser.position])
+    }
+    return None
+}
+
+fn advance(parser: Mut<Parser>) -> Unit
+requires: parser.position < parser.tokens.length()
+effects: none
+{
+    parser.position = parser.position + 1
+}
+
+fn parse_factor(parser: Mut<Parser>) -> Result<Int64, EvalError>
+effects: none
+{
+    let position: Int64 = parser.position
+    let current: Option<Token> = peek(parser: ref parser)
+    match current {
+        Some(token) => {
+            advance(parser: mut parser)
+            match token {
+                Token.Number(value) => return Ok(value)
+                Token.Plus => return Error(EvalError.UnexpectedToken(position))
+                Token.Minus => {
+                    let operand: Int64 = try parse_factor(parser: mut parser)
+                    return checked_neg(operand).ok_or(EvalError.Overflow)
+                }
+                Token.Star => return Error(EvalError.UnexpectedToken(position))
+                Token.Slash => return Error(EvalError.UnexpectedToken(position))
+                Token.LeftParen => {
+                    let inner: Int64 = try parse_expression(parser: mut parser)
+                    let closing: Option<Token> = peek(parser: ref parser)
+                    if closing == Some(Token.RightParen) {
+                        advance(parser: mut parser)
+                        return Ok(inner)
+                    }
+                    if closing.is_none() {
+                        return Error(EvalError.UnexpectedEnd)
+                    }
+                    return Error(EvalError.UnexpectedToken(parser.position))
+                }
+                Token.RightParen => return Error(EvalError.UnexpectedToken(position))
+            }
+        }
+        None => return Error(EvalError.UnexpectedEnd)
+    }
+}
+
+fn parse_term(parser: Mut<Parser>) -> Result<Int64, EvalError>
+effects: none
+{
+    let mut total: Int64 = try parse_factor(parser: mut parser)
+    let mut next: Option<Token> = peek(parser: ref parser)
+    while (next == Some(Token.Star)) || (next == Some(Token.Slash)) {
+        advance(parser: mut parser)
+        let right: Int64 = try parse_factor(parser: mut parser)
+        if next == Some(Token.Star) {
+            total = try checked_mul(total, right).ok_or(EvalError.Overflow)
+        } else {
+            if right == 0 {
+                return Error(EvalError.DivisionByZero)
+            }
+            total = try checked_div(total, right).ok_or(EvalError.Overflow)
+        }
+        next = peek(parser: ref parser)
+    }
+    return Ok(total)
+}
+
+fn parse_expression(parser: Mut<Parser>) -> Result<Int64, EvalError>
+effects: none
+{
+    let mut total: Int64 = try parse_term(parser: mut parser)
+    let mut next: Option<Token> = peek(parser: ref parser)
+    while (next == Some(Token.Plus)) || (next == Some(Token.Minus)) {
+        advance(parser: mut parser)
+        let right: Int64 = try parse_term(parser: mut parser)
+        if next == Some(Token.Plus) {
+            total = try checked_add(total, right).ok_or(EvalError.Overflow)
+        } else {
+            total = try checked_sub(total, right).ok_or(EvalError.Overflow)
+        }
+        next = peek(parser: ref parser)
+    }
+    return Ok(total)
+}
+
+fn calculate(text: Ref<String>) -> Result<Int64, CalcError>
+effects: none
+{
+    let tokens: Vector<Token> = try tokenize(text: text).map_error(CalcError.Lex)
+    let mut parser: Parser = Parser { tokens: move tokens, position: 0 }
+    let value: Int64 = try parse_expression(parser: mut parser).map_error(CalcError.Eval)
+    if parser.position < parser.tokens.length() {
+        return Error(CalcError.Eval(EvalError.TrailingInput(parser.position)))
+    }
+    return Ok(value)
+}
+
+test calculate {
+    case "precedence":
+        let source: String = "1 + 2 * 3"
+        expect calculate(text: ref source) == Ok(7)
+    case "division by zero":
+        let source: String = "7 / (2 - 2)"
+        expect calculate(text: ref source) == Error(CalcError.Eval(EvalError.DivisionByZero))
+}
+
+fn describe_lex(error: LexError) -> String
+effects: none
+{
+    match error {
+        LexError.UnexpectedCharacter(position) => return "unexpected character at byte ".concat(position.to_string())
+        LexError.NumberTooLarge(position) => return "number too large at byte ".concat(position.to_string())
+    }
+}
+
+fn describe_eval(error: EvalError) -> String
+effects: none
+{
+    match error {
+        EvalError.DivisionByZero => return "division by zero"
+        EvalError.Overflow => return "overflow"
+        EvalError.UnexpectedToken(index) => return "unexpected token at index ".concat(index.to_string())
+        EvalError.UnexpectedEnd => return "unexpected end of input"
+        EvalError.TrailingInput(index) => return "trailing input at token ".concat(index.to_string())
+    }
+}
+
+fn describe(error: CalcError) -> String
+effects: none
+{
+    match error {
+        CalcError.Lex(lex) => return describe_lex(error: lex)
+        CalcError.Eval(eval) => return describe_eval(error: eval)
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let mut inputs: Vector<String> = Vector<String>.empty()
+    inputs.push("2 * (3 + 4)")
+    inputs.push("1 + 2 * 3")
+    inputs.push("(8 - 2) / 3")
+    inputs.push("-5 + 12")
+    inputs.push("17 / 5")
+    inputs.push("7 / (2 - 2)")
+    inputs.push("4 +")
+    inputs.push("3 $ 4")
+    inputs.push("4 × 2")
+    inputs.push("2 * * 3")
+    inputs.push("(1 + 2) 3")
+    inputs.push("9223372036854775807 + 1")
+    inputs.push("99999999999999999999")
+    for input: Ref<String> in inputs {
+        let outcome: Result<Int64, CalcError> = calculate(text: input)
+        match outcome {
+            Ok(value) => print(input.concat(" = ").concat(value.to_string()))
+            Error(error) => print(input.concat(" -> error: ").concat(describe(error: error)))
+        }
+    }
+    return ExitCode.Success
+}
