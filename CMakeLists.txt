@@ -13,7 +13,8 @@ configure_file(
   "${CMAKE_CURRENT_BINARY_DIR}/generated/azri/version.hpp"
   @ONLY)
 
-add_library(azri_core STATIC src/azri/cli.cpp src/azri/source.cpp src/azri/diag.cpp)
+add_library(azri_core STATIC src/azri/cli.cpp src/azri/source.cpp src/azri/diag.cpp
+  src/azri/lexer.cpp)
 target_include_directories(azri_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${CMAKE_CURRENT_BINARY_DIR}/generated")

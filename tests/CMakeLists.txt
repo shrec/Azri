@@ -1,5 +1,5 @@
 add_executable(azri_tests test_main.cpp cli_test.cpp doc_lint.cpp doc_lint_test.cpp
-  source_test.cpp diag_test.cpp)
+  source_test.cpp diag_test.cpp lexer_test.cpp)
 target_link_libraries(azri_tests PRIVATE azri_core)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
 target_compile_definitions(azri_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
