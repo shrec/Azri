@@ -1,0 +1,418 @@
+#include <algorithm>
+#include <fstream>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <doctest.h>
+
+#include "azri/ast.hpp"
+#include "azri/diag.hpp"
+#include "azri/lexer.hpp"
+#include "azri/ownership.hpp"
+#include "azri/parser.hpp"
+#include "azri/resolve.hpp"
+#include "azri/source.hpp"
+#include "azri/typecheck.hpp"
+
+// The ownership and reference checker (reference §5.5, §5.6): one case per
+// code, the reference's example programs, the loop fixed point and
+// examples/calculator.azr.
+
+namespace {
+
+namespace ast = azri::ast;
+
+using Codes = std::vector<std::string>;
+
+// One pass over `text`: lex, parse, resolve, type-check, then the ownership
+// stage. `earlier` holds the error diagnostics of the earlier stages,
+// `diagnostics` those of the ownership stage. The programs point into `file`.
+struct Run {
+    ast::File file;
+    azri::ResolvedProgram program;
+    azri::TypedProgram typed;
+    std::vector<azri::Diagnostic> earlier;
+    std::vector<azri::Diagnostic> diagnostics;
+};
+
+Run run(const std::string& text, const std::string& path = "test.azr") {
+    const azri::SourceFile source(path, text);
+    azri::DiagnosticSink early;
+    const std::vector<azri::Token> tokens = azri::lex(source, early);
+    Run result;
+    result.file = azri::parse(source, tokens, early);
+    result.program = azri::resolve(source, result.file, early);
+    result.typed = azri::check_types(source, result.file, result.program, early);
+    for (const azri::Diagnostic& diagnostic : early.all()) {
+        if (diagnostic.severity == azri::Severity::error) {
+            result.earlier.push_back(diagnostic);
+        }
+    }
+    azri::DiagnosticSink sink;
+    azri::check_ownership(source, result.file, result.program, result.typed, sink);
+    result.diagnostics = sink.all();
+    return result;
+}
+
+Codes codes_of(const std::vector<azri::Diagnostic>& diagnostics) {
+    Codes out;
+    for (const azri::Diagnostic& diagnostic : diagnostics) {
+        out.push_back(diagnostic.code);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// `module Test`, `items`, then `fn f(params) -> Unit` with `body`.
+std::string in_function(const std::string& items, std::initializer_list<std::string_view> body,
+                        std::string_view params = "") {
+    std::string out = "module Test\n\n" + items;
+    out += "fn f(";
+    out += params;
+    out += ") -> Unit\neffects: none\n{\n";
+    for (const std::string_view line : body) {
+        out += "    ";
+        out += line;
+        out += '\n';
+    }
+    out += "}\n";
+    return out;
+}
+
+// Requires a clean front end and exactly one ownership diagnostic, `code`.
+azri::Diagnostic only(const std::string& text, std::string_view code) {
+    const Run result = run(text);
+    CAPTURE(text);
+    REQUIRE(codes_of(result.earlier).empty());
+    REQUIRE(codes_of(result.diagnostics) == Codes{std::string(code)});
+    return result.diagnostics.front();
+}
+
+void clean(const std::string& text) {
+    const Run result = run(text);
+    CAPTURE(text);
+    CHECK(codes_of(result.earlier).empty());
+    CHECK(codes_of(result.diagnostics).empty());
+}
+
+// Applies the fix and requires every stage to report nothing afterwards.
+std::string fixed_clean(const std::string& text, const azri::Diagnostic& diagnostic) {
+    REQUIRE(diagnostic.fix.has_value());
+    const std::string fixed = azri::apply_fix(text, *diagnostic.fix);
+    CAPTURE(fixed);
+    CHECK(fixed != text);
+    clean(fixed);
+    return fixed;
+}
+
+std::string read_example(const char* name) {
+    std::ifstream in(std::string(AZRI_SOURCE_DIR "/examples/") + name, std::ios::binary);
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return buffer.str();
+}
+
+const std::string take_fn = "fn take(s: String) -> Unit\neffects: none\n{\n}\n\n";
+const std::string grow_fn =
+    "fn grow(v: Mut<Vector<Int64>>) -> Unit\neffects: none\n{\n    v.push(1)\n}\n\n";
+const std::string counter = "struct Counter { count: Int64 }\n\n";
+
+}  // namespace
+
+TEST_CASE("AZ-E0601 use after move; a note shows the move") {
+    const std::string text =
+        in_function(take_fn, {"let s: String = \"a\"", "take(s: move s)", "take(s: move s)"});
+    const azri::Diagnostic diagnostic = only(text, "AZ-E0601");
+    CHECK(diagnostic.message == "use after move");
+    CHECK_FALSE(diagnostic.fix.has_value());
+    REQUIRE(diagnostic.notes.size() == 1);
+    CHECK(diagnostic.notes.front().message == "moved here");
+    // A move on one path leaves the variable maybe moved after the join.
+    only(in_function(take_fn,
+                     {"let s: String = \"a\"", "if c {", "    take(s: move s)", "}",
+                      "let n: Int64 = s.length()"},
+                     "c: Bool"),
+         "AZ-E0601");
+    // Assigning a `let mut` variable re-initializes it.
+    clean(in_function(take_fn, {"let mut s: String = \"a\"", "take(s: move s)", "s = \"b\"",
+                                "take(s: move s)"}));
+    // Moves on both paths are fine while nothing reads the variable after them.
+    clean(in_function(take_fn,
+                      {"let s: String = \"a\"", "if c {", "    take(s: move s)", "} else {",
+                       "    take(s: move s)", "}"},
+                      "c: Bool"));
+}
+
+TEST_CASE("AZ-E0602 non-copy place used by value: the move, clone and mut fixes") {
+    const std::string moved = in_function("", {"let s: String = \"a\"", "let t: String = s"});
+    const std::string with_move = fixed_clean(moved, only(moved, "AZ-E0602"));
+    CHECK(with_move.find("let t: String = move s\n") != std::string::npos);
+    // `move` would make the later read a use after move: `.clone()` instead.
+    const std::string read_later = in_function(
+        "", {"let s: String = \"a\"", "let t: String = s", "let n: Int64 = s.length()"});
+    const std::string with_clone = fixed_clean(read_later, only(read_later, "AZ-E0602"));
+    CHECK(with_clone.find("let t: String = s.clone()\n") != std::string::npos);
+    // A bare `Mut` is reborrowed.
+    const std::string bare = in_function(grow_fn, {"grow(v: v)"}, "v: Mut<Vector<Int64>>");
+    const std::string with_mut = fixed_clean(bare, only(bare, "AZ-E0602"));
+    CHECK(with_mut.find("grow(v: mut v)") != std::string::npos);
+}
+
+TEST_CASE("AZ-E0602 the match scrutinee and a consuming receiver") {
+    const std::string scrutinee = in_function(
+        "", {"let o: Option<String> = None", "match o {", "    Some(_) => return",
+             "    None => return", "}"});
+    const std::string matched = fixed_clean(scrutinee, only(scrutinee, "AZ-E0602"));
+    CHECK(matched.find("match move o {") != std::string::npos);
+    const std::string receiver = in_function(
+        "", {"let o: Option<String> = None", "let e: Int64 = 1",
+             "let r: Result<String, Int64> = o.ok_or(e)"});
+    const std::string consumed = fixed_clean(receiver, only(receiver, "AZ-E0602"));
+    CHECK(consumed.find("(move o).ok_or(e)") != std::string::npos);
+}
+
+TEST_CASE("AZ-E0603 invalid move operand; for a copy type the fix deletes `move `") {
+    const std::string copy = in_function("", {"let n: Int64 = 1", "let m: Int64 = move n"});
+    const std::string fixed = fixed_clean(copy, only(copy, "AZ-E0603"));
+    CHECK(fixed.find("let m: Int64 = n\n") != std::string::npos);
+    // `Ref` is copy too.
+    const std::string reference =
+        in_function("", {"let t: Ref<String> = move r"}, "r: Ref<String>");
+    fixed_clean(reference, only(reference, "AZ-E0603"));
+    // A field is not a whole local; a non-copy type has no fix.
+    const std::string field =
+        in_function("struct Person { name: String }\n\n" + take_fn,
+                    {"let p: Person = Person { name: \"a\" }", "take(s: move p.name)"});
+    CHECK_FALSE(only(field, "AZ-E0603").fix.has_value());
+    // A `Mut` variable is never moved.
+    const std::string bare = in_function(grow_fn, {"grow(v: move v)"}, "v: Mut<Vector<Int64>>");
+    CHECK_FALSE(only(bare, "AZ-E0603").fix.has_value());
+}
+
+TEST_CASE("AZ-E0603 and the loop fixed point: a move in a loop needs a variable of that body") {
+    const std::string outer = in_function(
+        take_fn, {"let s: String = \"a\"", "while c {", "    take(s: move s)", "}"}, "c: Bool");
+    CHECK_FALSE(only(outer, "AZ-E0603").fix.has_value());
+    // A `let` inside the loop is a fresh variable on every iteration.
+    clean(in_function(take_fn, {"let mut i: Int64 = 0", "while i < 3 {",
+                                "    let s: String = \"a\"", "    take(s: move s)",
+                                "    i = i + 1", "}"}));
+    // A mark set before the loop reaches the uses inside it.
+    only(in_function(take_fn,
+                     {"let s: String = \"a\"", "take(s: move s)", "while c {",
+                      "    let n: Int64 = s.length()", "}"},
+                     "c: Bool"),
+         "AZ-E0601");
+    // A conditional move inside the body joins before the later read.
+    only(in_function(take_fn, {"let mut i: Int64 = 0", "while i < 3 {",
+                               "    let s: String = \"a\"", "    if i == 1 {",
+                               "        take(s: move s)", "    }",
+                               "    let n: Int64 = s.length()", "    i = i + 1", "}"}),
+         "AZ-E0601");
+}
+
+TEST_CASE("AZ-E0604 write to an immutable place; the fix inserts `mut ` in the root's let") {
+    const std::string push =
+        in_function("", {"let v: Vector<Int64> = Vector<Int64>.empty()", "v.push(1)"});
+    CHECK(fixed_clean(push, only(push, "AZ-E0604")).find("let mut v: ") != std::string::npos);
+    const std::string assign = in_function("", {"let x: Int64 = 1", "x = 2"});
+    fixed_clean(assign, only(assign, "AZ-E0604"));
+    // An `Own<T>` is mutable only when held in a `let mut`.
+    const std::string own = in_function(
+        counter, {"let c: Own<Counter> = Own<Counter>.create(count: 0)", "c.count = 1"});
+    fixed_clean(own, only(own, "AZ-E0604"));
+    // By-value parameters are immutable and have no `let` to fix.
+    CHECK_FALSE(only(in_function("", {"x = 2"}, "x: Int64"), "AZ-E0604").fix.has_value());
+}
+
+TEST_CASE("AZ-E0605 write through Ref or Shared") {
+    const std::string push = in_function("", {"v.push(1)"}, "v: Ref<Vector<Int64>>");
+    CHECK_FALSE(only(push, "AZ-E0605").fix.has_value());
+    only(in_function(grow_fn, {"grow(v: mut v)"}, "v: Ref<Vector<Int64>>"), "AZ-E0605");
+    only(in_function(counter,
+                     {"let mut s: Shared<Counter> = Shared<Counter>.create(count: 0)",
+                      "s.count = 1"}),
+         "AZ-E0605");
+}
+
+TEST_CASE("AZ-E0606 Ref or Mut in a forbidden position") {
+    only(in_function("struct Holder { item: Ref<Int64> }\n\n", {}), "AZ-E0606");
+    only("module Test\n\nfn pick(x: Ref<Int64>) -> Ref<Int64>\neffects: none\n{\n    return x\n}\n",
+         "AZ-E0606");
+    only(in_function("", {"let o: Option<Ref<Int64>> = None"}), "AZ-E0606");
+    CHECK_FALSE(only(in_function("", {}, "r: Ref<Ref<Int64>>"), "AZ-E0606").fix.has_value());
+    // Parameter and `let` types are allowed positions; reborrowing a `Mut`.
+    clean(in_function("", {"let c: Ref<Int64> = a", "let d: Mut<Int64> = mut b"},
+                      "a: Ref<Int64>, b: Mut<Int64>"));
+}
+
+TEST_CASE("AZ-E0607 locked variable changed while a Ref from it is live") {
+    // The §5.6 example as written. Moving the push after `return` would make it
+    // unreachable (a new error), so no fix is offered.
+    const std::string example =
+        "module Test\n\nfn first_then_push(values: Mut<Vector<Int32>>, extra: Int32) -> Int32\n"
+        "requires: values.length() > 0\neffects: none\n{\n"
+        "    let first: Ref<Int32> = ref values[0]\n"
+        "    values.push(extra) // AZ-E0607: `values` is locked while `first` is live\n"
+        "    return first.value\n}\n";
+    CHECK_FALSE(only(example, "AZ-E0607").fix.has_value());
+    // A `for` holds a `Ref` to its collection for the whole loop.
+    only(in_function("", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
+                          "for x: Ref<Int64> in v {", "    v.push(1)", "}"}),
+         "AZ-E0607");
+    // The fix moves the statement after the reference's last use.
+    const std::string movable = in_function(
+        "", {"let mut v: Vector<Int64> = Vector<Int64>.empty()", "v.push(1)",
+             "let first: Ref<Int64> = ref v[0]", "v.push(2)", "let n: Int64 = first.value"});
+    const std::string fixed = fixed_clean(movable, only(movable, "AZ-E0607"));
+    CHECK(fixed.find("let n: Int64 = first.value\n    v.push(2)\n}") != std::string::npos);
+}
+
+TEST_CASE("AZ-E0608 variable used while a Mut from it is live") {
+    const std::string movable = in_function(
+        "", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
+             "let m: Mut<Vector<Int64>> = mut v", "let n: Int64 = v.length()", "m.push(1)"});
+    const std::string fixed = fixed_clean(movable, only(movable, "AZ-E0608"));
+    CHECK(fixed.find("m.push(1)\n    let n: Int64 = v.length()\n}") != std::string::npos);
+    // An unbound `Mut` argument is live to the end of its statement.
+    const std::string count =
+        "fn count(v: Mut<Vector<Int64>>) -> Int64\neffects: none\n{\n    return v.length()\n}\n\n";
+    const std::string text = in_function(count, {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
+                                                 "let n: Int64 = count(v: mut v) + v.length()"});
+    CHECK_FALSE(only(text, "AZ-E0608").fix.has_value());
+}
+
+TEST_CASE("AZ-E0609 mut x together with another use of x in one call") {
+    const std::string pair =
+        "fn pair(a: Mut<Vector<Int64>>, b: Ref<Vector<Int64>>) -> Unit\neffects: none\n{\n}\n\n";
+    const std::string text = in_function(
+        pair, {"let mut v: Vector<Int64> = Vector<Int64>.empty()", "pair(a: mut v, b: ref v)"});
+    CHECK_FALSE(only(text, "AZ-E0609").fix.has_value());
+    // A mutating method's receiver is an implicit `Mut`.
+    only(in_function("", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
+                          "v.push(v.length())"}),
+         "AZ-E0609");
+}
+
+TEST_CASE("AZ-E0610 Ref or Mut variable rebound or declared let mut") {
+    const std::string declared = in_function("", {"let x: Int64 = 1", "let mut r: Ref<Int64> = ref x"});
+    const std::string fixed = fixed_clean(declared, only(declared, "AZ-E0610"));
+    CHECK(fixed.find("let r: Ref<Int64> = ref x\n") != std::string::npos);
+    const std::string rebound = in_function("", {"r = s"}, "r: Ref<Int64>, s: Ref<Int64>");
+    CHECK_FALSE(only(rebound, "AZ-E0610").fix.has_value());
+}
+
+TEST_CASE("AZ-E0611 belongs to the parser; the ownership stage never repeats it") {
+    const Run result = run(in_function("fn make() -> Int64\neffects: none\n{\n    return 1\n}\n\n",
+                                       {"let r: Ref<Int64> = ref make()"}));
+    const Codes earlier = codes_of(result.earlier);
+    CHECK(std::find(earlier.begin(), earlier.end(), "AZ-E0611") != earlier.end());
+    CHECK(codes_of(result.diagnostics).empty());
+}
+
+TEST_CASE("AZ-E0612 redundant ref on a Ref variable; the fix deletes `ref `") {
+    const std::string text =
+        in_function("fn show(s: Ref<String>) -> Unit\neffects: none\n{\n}\n\n", {"show(s: ref r)"},
+                    "r: Ref<String>");
+    const std::string fixed = fixed_clean(text, only(text, "AZ-E0612"));
+    CHECK(fixed.find("show(s: r)\n") != std::string::npos);
+}
+
+TEST_CASE("the §5.5 example gives exactly the codes the reference states") {
+    const std::string items =
+        "module Test\n\nstruct Image {}\n\nstruct ImageProcessor { image: Own<Image> }\n\n";
+    const std::string head =
+        "fn make_processor() -> Own<ImageProcessor>\neffects: none\n{\n"
+        "    let image: Own<Image> = Own<Image>.create()\n"
+        "    let processor: Own<ImageProcessor> = Own<ImageProcessor>.create(image: move image)\n";
+    clean(items + head + "    return processor\n}\n");
+    // "any use of `image` here is AZ-E0601"
+    only(items + head + "    let again: Own<Image> = move image\n    return processor\n}\n",
+         "AZ-E0601");
+}
+
+TEST_CASE("examples/calculator.azr passes every stage through ownership with zero diagnostics") {
+    const std::string text = read_example("calculator.azr");
+    REQUIRE_FALSE(text.empty());
+    const Run result = run(text, "calculator.azr");
+    CHECK(codes_of(result.earlier).empty());
+    CHECK(codes_of(result.diagnostics).empty());
+}
+
+TEST_CASE("a tree with type errors is checked without a crash or a second report") {
+    const Run result = run(in_function(
+        take_fn, {"let s: Missing = 5", "let t: Missing = s", "take(s: move q)"}));
+    CHECK_FALSE(result.earlier.empty());
+    CHECK(codes_of(result.diagnostics).empty());
+}
+
+TEST_CASE("AZ-E0607 while a copy of the Ref is live: derived references keep the lock") {
+    const std::string copied = in_function(
+        "", {"let mut x: Int64 = 1", "let r: Ref<Int64> = ref x", "let s: Ref<Int64> = r",
+             "x = 5", "let n: Int64 = s.value"});
+    const std::string fixed = fixed_clean(copied, only(copied, "AZ-E0607"));
+    CHECK(fixed.find("let n: Int64 = s.value\n    x = 5\n}") != std::string::npos);
+    // The copy's last use before the change: nothing is live there.
+    clean(in_function("", {"let mut x: Int64 = 1", "let r: Ref<Int64> = ref x",
+                           "let s: Ref<Int64> = r", "let n: Int64 = s.value", "x = 5"}));
+}
+
+TEST_CASE("AZ-E0607 and AZ-E0608 through a reborrow: the lock lasts while a derived Ref is live") {
+    const std::string params = "p: Mut<Vector<Int64>>";
+    only(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                          "q.push(1)", "let n: Int64 = first.value"},
+                     params),
+         "AZ-E0607");
+    clean(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                           "let n: Int64 = first.value", "q.push(1)"},
+                      params));
+    // `first` reaches `p` through `q`, so the `Mut` on `p` is live until its use.
+    only(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                          "let m: Int64 = p.length()", "let n: Int64 = first.value"},
+                     params),
+         "AZ-E0608");
+    clean(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                           "let n: Int64 = first.value", "let m: Int64 = p.length()"},
+                      params));
+}
+
+TEST_CASE("uses of a derived reference only extend the range; they are never uses of the root") {
+    const std::string bump = "fn bump(v: Mut<Int64>) -> Unit\neffects: none\n{\n}\n\n";
+    clean(in_function(bump,
+                      {"let q: Mut<Int64> = mut p", "let w: Mut<Int64> = mut q", "bump(v: mut w)",
+                       "bump(v: mut q)", "bump(v: mut q)", "bump(v: mut p)"},
+                      "p: Mut<Int64>"));
+}
+
+TEST_CASE("a `let` reference forming a whole match arm lives to the end of that arm") {
+    // The parser never yields a `let` arm, so the parsed `let` is moved out of
+    // its block arm into a single-statement arm; every node keeps its address,
+    // and with it its resolver and type-checker entries.
+    const std::string text = in_function(
+        "", {"let mut x: Int64 = 1", "let o: Option<Int64> = None", "match o {",
+             "    Some(_) => {", "        let r: Ref<Int64> = ref x", "    }", "    None => {",
+             "        let y: Int64 = 3", "        x = 2", "        let z: Int64 = y", "    }", "}",
+             "x = 3"});
+    Run result = run(text);
+    REQUIRE(codes_of(result.earlier).empty());
+    REQUIRE(codes_of(result.diagnostics).empty());
+    ast::FnDecl& function = std::get<ast::FnDecl>(result.file.items.front().node);
+    std::vector<ast::StmtPtr>& body = function.body.stmts;
+    REQUIRE(body.size() == 4);
+    auto& match = std::get<ast::MatchStmt>(body[2]->node);
+    REQUIRE(match.arms.size() == 2);
+    ast::Block& arm = std::get<ast::Block>(match.arms.front().body);
+    REQUIRE(arm.stmts.size() == 1);
+    ast::StmtPtr single = std::move(arm.stmts.front());
+    REQUIRE(std::holds_alternative<ast::LetStmt>(single->node));
+    match.arms.front().body = std::move(single);
+    const azri::SourceFile source("test.azr", text);
+    azri::DiagnosticSink sink;
+    azri::check_ownership(source, result.file, result.program, result.typed, sink);
+    CHECK(codes_of(sink.all()).empty());
+}
