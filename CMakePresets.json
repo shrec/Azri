@@ -11,31 +11,15 @@
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Debug"
       }
-    },
-    {
-      "name": "msvc",
-      "displayName": "MSVC via cl (Ninja, Debug; run from a VS Developer prompt)",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/out/${presetName}",
-      "cacheVariables": {
-        "CMAKE_CXX_COMPILER": "cl",
-        "CMAKE_BUILD_TYPE": "Debug"
-      }
     }
   ],
   "buildPresets": [
-    { "name": "gnu", "configurePreset": "gnu" },
-    { "name": "msvc", "configurePreset": "msvc" }
+    { "name": "gnu", "configurePreset": "gnu" }
   ],
   "testPresets": [
     {
       "name": "gnu",
       "configurePreset": "gnu",
-      "output": { "outputOnFailure": true }
-    },
-    {
-      "name": "msvc",
-      "configurePreset": "msvc",
       "output": { "outputOnFailure": true }
     }
   ],
@@ -46,14 +30,6 @@
         { "type": "configure", "name": "gnu" },
         { "type": "build", "name": "gnu" },
         { "type": "test", "name": "gnu" }
-      ]
-    },
-    {
-      "name": "msvc",
-      "steps": [
-        { "type": "configure", "name": "msvc" },
-        { "type": "build", "name": "msvc" },
-        { "type": "test", "name": "msvc" }
       ]
     }
   ]

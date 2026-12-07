@@ -5,9 +5,6 @@ target_compile_definitions(azri_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_
 # The vendored doctest header is a system include so its own warnings do not break the build.
 target_include_directories(azri_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")
-if(MSVC)
-  target_compile_options(azri_tests PRIVATE /external:W0)
-endif()
 
 # doctest's TEST_CASE expands __COUNTER__, which clang >= 21 reports under
 # -Wpedantic as a C2y extension; silence only that diagnostic, only where known.

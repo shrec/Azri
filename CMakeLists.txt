@@ -6,11 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Warnings are errors on every supported toolchain.
-if(MSVC)
-  set(AZRI_WARNING_OPTIONS /W4 /WX /permissive- /utf-8)
-else()
-  set(AZRI_WARNING_OPTIONS -Wall -Wextra -Wpedantic -Werror)
-endif()
+set(AZRI_WARNING_OPTIONS -Wall -Wextra -Wpedantic -Werror)
 
 configure_file(
   src/azri/version.hpp.in
