@@ -35,13 +35,32 @@ target_compile_definitions(azri_ai_bench PRIVATE
   AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   AZRI_AI_BENCH_EXE="$<TARGET_FILE:azri_ai_bench>")
 
-# The task gates (1-6) over the tracked corpus. Without Python it still runs and
-# fails with `python3 not found`.
-add_test(NAME azri_ai_validate
-  COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai" --part tasks)
+# The task gates (1-6) over the tracked corpus, in AZRI_AI_VALIDATE_SHARDS shards
+# (`--part tasks --shard K/N`): together they run every unit of the full part once.
+# Each shard works in its own scratch directory (tasks-K-of-N), so ctest -j runs
+# the shards, the chains test and the other tests side by side.
+# Why N = 3: measured 2026-12-08 on a quiet machine, the whole tasks part took
+# 150.7 s and 176.9 s, and under two or three concurrent card gates the single
+# test was killed at AIWorkHub's 300 s per-check limit four times. A shard owns
+# every third task and project (and builds the bases its tasks need). Measured:
+# - In this card's quality gate on 2026-12-08 the shards ran one after another:
+#   56.5 s, 103.5 s and 69.6 s; azri_ai_validate_chains took 19.1 s.
+# - In a later accept gate on a loaded machine they took 126.3 s and 131.3 s, and
+#   shard 3 was still running when the 300 s check limit stopped it.
+# Shard 2 is above the 90 s target. Each shard stays under the 300 s limit only when
+# the quality check runs it on its own (.aiworkhub/quality.json has one check per shard).
+# Without Python it still runs and fails with `python3 not found`.
+set(AZRI_AI_VALIDATE_SHARDS 3)
+foreach(shard RANGE 1 ${AZRI_AI_VALIDATE_SHARDS})
+  add_test(NAME azri_ai_validate_shard_${shard}_of_${AZRI_AI_VALIDATE_SHARDS}
+    COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai" --part tasks
+      --shard ${shard}/${AZRI_AI_VALIDATE_SHARDS})
+endforeach()
 
 # The chain gates (1 and 7-9) over the tracked corpus: a separate test so each
-# stays within AIWorkHub's 300 s per-check limit and ctest can run them side by side.
+# stays within AIWorkHub's 300 s per-check limit (measured 9.6-9.9 s on a quiet
+# machine). Its scratch directory (chains) is not a shard's, so ctest can run it
+# side by side with them.
 add_test(NAME azri_ai_validate_chains
   COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai" --part chains)
 
@@ -51,6 +70,17 @@ add_test(NAME azri_ai_validate_bad_part
   COMMAND azri_ai_bench validate --part everything)
 set_tests_properties(azri_ai_validate_bad_part PROPERTIES
   PASS_REGULAR_EXPRESSION "--part needs tasks or chains[^$]*usage: azri_ai_bench validate")
+
+# `validate --shard` takes K/N with 1 <= K <= N <= 8 and only with --part tasks (the
+# unit tests cover every form; these two check the command line reaches that check).
+add_test(NAME azri_ai_validate_bad_shard
+  COMMAND azri_ai_bench validate --part tasks --shard 4/3)
+set_tests_properties(azri_ai_validate_bad_shard PROPERTIES
+  PASS_REGULAR_EXPRESSION "--shard needs K/N[^$]*usage: azri_ai_bench validate")
+add_test(NAME azri_ai_validate_shard_needs_tasks
+  COMMAND azri_ai_bench validate --part chains --shard 1/3)
+set_tests_properties(azri_ai_validate_shard_needs_tasks PROPERTIES
+  PASS_REGULAR_EXPRESSION "--shard needs --part tasks[^$]*usage: azri_ai_bench validate")
 
 # A stand-in for the claude CLI (fake_claude/fake_claude.cpp): for its k-th stdin
 # message it copies $AZRI_AI_FAKE_DIR/round<k>/* into its cwd and prints one

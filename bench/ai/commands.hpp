@@ -4,11 +4,14 @@
 // (Docs/plans/2026-12-07-azri-p3.md). They live in the azri_ai library so the
 // tests can run them in-process; azri_ai_bench.cpp only parses the command line.
 
+#include <charconv>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <ostream>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 #include "lang.hpp"
 
@@ -26,6 +29,57 @@ enum class ValidatePart { all, tasks, chains };
 // "tasks" or "chains"; nullopt for any other text (the command line's `--part`).
 std::optional<ValidatePart> parse_validate_part(std::string_view text);
 
+// Shard `index` of `count` (`--shard K/N`, 1 <= K <= N <= max_validate_shards).
+inline constexpr std::size_t max_validate_shards = 8;
+struct ValidateShard {
+    std::size_t index = 1;
+    std::size_t count = 1;
+};
+
+// "K/N" as two plain decimal integers; nullopt for any other text, K or N zero,
+// K > N or N > max_validate_shards.
+inline std::optional<ValidateShard> parse_validate_shard(std::string_view text) {
+    const std::size_t slash = text.find('/');
+    const auto number = [](std::string_view digits) -> std::optional<std::size_t> {
+        std::size_t value = 0;
+        const char* const last = digits.data() + digits.size();
+        const auto [end, error] = std::from_chars(digits.data(), last, value);
+        if (digits.empty() || error != std::errc() || end != last) {
+            return std::nullopt;
+        }
+        return value;
+    };
+    if (slash == std::string_view::npos) {
+        return std::nullopt;
+    }
+    const std::optional<std::size_t> index = number(text.substr(0, slash));
+    const std::optional<std::size_t> count = number(text.substr(slash + 1));
+    if (!index || !count || *index == 0 || *index > *count || *count > max_validate_shards) {
+        return std::nullopt;
+    }
+    return ValidateShard{*index, *count};
+}
+
+// The command line's `--shard <text>` next to `--part` (nullopt when not given) and
+// whether `--min-tasks` was given: the reason it is a usage error, or nullopt and
+// `shard` set. A shard needs `--part tasks` and excludes `--min-tasks`.
+inline std::optional<std::string> parse_shard_option(std::string_view text,
+                                                     std::optional<ValidatePart> part,
+                                                     bool min_tasks_given, ValidateShard& shard) {
+    const std::optional<ValidateShard> parsed = parse_validate_shard(text);
+    if (!parsed) {
+        return "--shard needs K/N with 1 <= K <= N <= " + std::to_string(max_validate_shards);
+    }
+    if (part != ValidatePart::tasks) {
+        return "--shard needs --part tasks";
+    }
+    if (min_tasks_given) {
+        return "--shard cannot be combined with --min-tasks";
+    }
+    shard = *parsed;
+    return std::nullopt;
+}
+
 struct ValidateOptions {
     std::filesystem::path root = "bench/ai";
     std::size_t min_lines = 500;
@@ -33,14 +87,31 @@ struct ValidateOptions {
     // The line limit of a chain state's main.azr (gate 9); tests lower it.
     std::size_t max_azri_lines = max_azri_state_lines;
     ValidatePart part = ValidatePart::all;
+    // Run only this shard of the `tasks` part (validate_command). Needs part `tasks`
+    // and min_tasks 0, else validate_command prints a reason and returns 2.
+    std::optional<ValidateShard> shard;
     Toolchain tools;
-    // Build directories; removed before and after the run.
+    // The parent of the build directories. Each run uses its own directory below it
+    // (validate_scratch), removed before and after the run, so runs of different
+    // parts or shards over the same scratch never share files.
     std::filesystem::path scratch;
     // Worker threads for the build-and-run units. 0 derives it from the core
     // count: max(1, cores - cores / 4), leaving 25% of the cores as headroom
     // (1 when the core count is unknown). The output never depends on it.
     std::size_t jobs = 0;
 };
+
+// The directory of one run below ValidateOptions::scratch: `tasks-K-of-N` for a
+// shard, else `tasks`, `chains` or `all` by the part.
+inline std::filesystem::path validate_scratch(const ValidateOptions& options) {
+    if (options.shard) {
+        return options.scratch / ("tasks-" + std::to_string(options.shard->index) + "-of-" +
+                                  std::to_string(options.shard->count));
+    }
+    return options.scratch / (options.part == ValidatePart::tasks    ? "tasks"
+                              : options.part == ValidatePart::chains ? "chains"
+                                                                     : "all");
+}
 
 // Gates 1-9. Every failure prints `invalid <path>: <reason>`; after all of them
 // the result is 1. Success prints `<n> projects, <m> tasks, <c> chains valid` and
@@ -49,6 +120,13 @@ struct ValidateOptions {
 // With part `tasks` only gates 1-6 run (chains are not loaded) and success prints
 // `<n> projects, <m> tasks valid`; with `chains` gates 1 and 7-9 run, --min-tasks
 // is not applied, and success prints `<n> projects, <c> chains valid`.
+// With a shard K/N (part `tasks`) the units of the projects and tasks whose
+// corpus index is K - 1 modulo N run (all three languages of each), and every
+// unit of the full run is in exactly one shard. A shard also builds, without a
+// report, the base programs its tasks need; the owning shard reports them. It
+// prints its lines in the full run's relative order, the corpus load errors only
+// in shard 1, and on success `shard K/N: <n> projects, <m> tasks valid` over the
+// projects and tasks it owns.
 // Gates 7 and 8 (chains.hpp) are static and load the chains of <root>/chains (an
 // absent directory means zero chains); gate 9 builds each chain's states.
 // The units (one per project and language, then one per task and language) run

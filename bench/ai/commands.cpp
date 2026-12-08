@@ -5,10 +5,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstddef>
 #include <exception>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -148,11 +150,14 @@ private:
 };
 
 // A phase 1 unit: one program of one project. `cases` is null for a project
-// whose cases.json is unusable; such a unit only carries that report.
+// whose cases.json is unusable; such a unit only carries that report. A shard
+// also builds the bases of projects it does not own (`owned` false): those units
+// stop after the build and never report.
 struct ProjectUnit {
     const Project* project = nullptr;
     Lang lang = Lang::azri;
     const std::vector<Case>* cases = nullptr;
+    bool owned = true;
     Report report;
     std::optional<fs::path> built;  // the directory of the built program
 };
@@ -202,13 +207,27 @@ fs::path cases_dir(const fs::path& home, Lang lang) {
 
 class Validator {
 public:
+    // `options.scratch` is this run's own directory (validate_scratch).
     Validator(const ValidateOptions& options, std::size_t jobs) : options_(options), jobs_(jobs) {}
 
     void check_projects(const Corpus& corpus, Report& out);
     std::size_t check_tasks(const Corpus& corpus, Report& out) const;
     std::size_t check_chains(const std::vector<Chain>& chains, Report& out) const;
+    // How many of `total` projects or tasks (in corpus order) this run owns: all of
+    // them, or with a shard the ones whose index is K - 1 modulo N.
+    std::size_t owned_count(std::size_t total) const {
+        std::size_t count = 0;
+        for (std::size_t index = 0; index < total; ++index) {
+            count += owns(index) ? 1 : 0;
+        }
+        return count;
+    }
 
 private:
+    bool owns(std::size_t index) const {
+        return !options_.shard || index % options_.shard->count == options_.shard->index - 1;
+    }
+    std::set<std::string> needed_bases(const Corpus& corpus) const;
     BuildResult prepare(Lang lang, std::string_view source, const fs::path& dir) const;
     void check_program(ProjectUnit& unit) const;
     void check_task(const Corpus& corpus, TaskUnit& unit) const;
@@ -254,15 +273,33 @@ BuildResult Validator::prepare(Lang lang, std::string_view source, const fs::pat
     return build(lang, dir, options_.tools);
 }
 
+// The "<project>/<lang>" bases the brownfield tasks this shard owns run in phase 2.
+std::set<std::string> Validator::needed_bases(const Corpus& corpus) const {
+    std::set<std::string> keys;
+    for (std::size_t index = 0; index < corpus.tasks.size(); ++index) {
+        const Task& task = corpus.tasks[index];
+        if (task.kind == "brownfield" && owns(index)) {
+            for (const Lang lang : all_langs) {
+                keys.insert(task.project.value_or("") + "/" + lang_dir(lang));
+            }
+        }
+    }
+    return keys;
+}
+
 // Phase 1, gate 1: one unit per project and language. cases.json is read first,
 // sequentially, so a project whose cases are unusable reports once. Each
 // project's scratch directory is created here, before any unit runs, so
-// concurrent units only ever create their own leaf directories.
+// concurrent units only ever create their own leaf directories. A shard runs the
+// projects it owns, and builds (without a report or a cases.json run) the bases
+// that the tasks it owns need: the owning shard reports those.
 void Validator::check_projects(const Corpus& corpus, Report& out) {
+    const std::set<std::string> needed = needed_bases(corpus);
     std::vector<std::vector<Case>> cases(corpus.projects.size());
     std::vector<ProjectUnit> units;
     for (std::size_t index = 0; index < corpus.projects.size(); ++index) {
         const Project& project = corpus.projects[index];
+        const bool owned = owns(index);
         const fs::path cases_path = project.dir / "cases.json";
         const std::optional<std::string> cases_text = read_corpus_text(cases_path);
         std::string error = "cannot read";
@@ -271,27 +308,35 @@ void Validator::check_projects(const Corpus& corpus, Report& out) {
             parsed = parse_cases(*cases_text, &error);
         }
         if (!parsed) {
-            ProjectUnit unit;
-            unit.project = &project;
-            unit.report.add(cases_path, error);
-            units.push_back(std::move(unit));
+            if (owned) {
+                ProjectUnit unit;
+                unit.project = &project;
+                unit.report.add(cases_path, error);
+                units.push_back(std::move(unit));
+            }
             continue;
         }
         cases[index] = std::move(*parsed);
         std::error_code ignored;
         fs::create_directories(project_home(project), ignored);
         for (const Lang lang : all_langs) {
+            if (!owned && !needed.contains(project.name + "/" + lang_dir(lang))) {
+                continue;
+            }
             ProjectUnit unit;
             unit.project = &project;
             unit.lang = lang;
             unit.cases = &cases[index];
+            unit.owned = owned;
             units.push_back(std::move(unit));
         }
     }
     run_parallel(units.size(), jobs_,
                  [this, &units](std::size_t index) { check_program(units[index]); });
     for (const ProjectUnit& unit : units) {
-        out.append(unit.report);
+        if (unit.owned) {
+            out.append(unit.report);
+        }
         if (unit.built) {
             built_bases_[unit.project->name + "/" + lang_dir(unit.lang)] = *unit.built;
         }
@@ -324,6 +369,9 @@ void Validator::check_program(ProjectUnit& unit) const {
         return;
     }
     unit.built = dir;
+    if (!unit.owned) {
+        return;  // a base built only for the tasks of this shard; its project reports it
+    }
     const std::vector<CaseResult> results = run(lang, dir, *unit.cases, cases_dir(home, lang));
     if (!all_passed(results)) {
         unit.report.add(program, "fails cases.json cases: " + failed_names(results));
@@ -380,11 +428,16 @@ void Validator::check_task(const Corpus& corpus, TaskUnit& unit) const {
 
 // Phase 2, gates 4 and 5: one unit per task and language. It runs only after
 // phase 1 has finished, because the base checks run the bases phase 1 built. A
-// task is valid when none of its units reported. Returns the valid task count.
+// task is valid when none of its units reported. A shard runs the tasks it owns.
+// Returns the valid task count.
 std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
     std::vector<TaskUnit> units;
     units.reserve(corpus.tasks.size() * all_langs.size());
-    for (const Task& task : corpus.tasks) {
+    for (std::size_t index = 0; index < corpus.tasks.size(); ++index) {
+        if (!owns(index)) {
+            continue;
+        }
+        const Task& task = corpus.tasks[index];
         std::error_code ignored;
         fs::create_directories(task_home(task), ignored);
         for (const Lang lang : all_langs) {
@@ -624,16 +677,29 @@ std::optional<ValidatePart> parse_validate_part(std::string_view text) {
 // the output is the same for every worker count. `--part tasks` runs phases 1
 // and 2 (gates 1-6) and never loads the chains; `--part chains` runs phases 1 and
 // 3 (gates 1 and 7-9) and does not apply --min-tasks. The errors of load_corpus
-// are reported in every part: they belong to gates 1-3.
+// are reported in every part: they belong to gates 1-3 (only shard 1 prints them).
+// The run works in its own validate_scratch directory.
 int validate_command(const ValidateOptions& options, std::ostream& out) {
+    if (options.shard && (options.part != ValidatePart::tasks || options.min_tasks != 0)) {
+        out << "--shard needs --part tasks and no --min-tasks\n";
+        return 2;
+    }
     if (options.tools.python.empty()) {
         out << "python3 not found\n";
         return 1;
     }
     const bool with_tasks = options.part != ValidatePart::chains;
     const bool with_chains = options.part != ValidatePart::tasks;
+    ValidateOptions run = options;
+    run.scratch = validate_scratch(options);
     std::error_code ignored;
-    fs::remove_all(options.scratch, ignored);
+    fs::remove_all(run.scratch, ignored);
+    // Another run's closing fs::remove(options.scratch) can delete the empty parent
+    // between the two mkdirs of create_directories. Each run removes it at most once
+    // and only while it is empty, so a bounded retry ends with run.scratch present.
+    for (int attempt = 0; attempt < 16 && !fs::is_directory(run.scratch); ++attempt) {
+        fs::create_directories(run.scratch, ignored);
+    }
     Report report;
     std::vector<std::string> errors;
     const std::optional<Corpus> corpus = load_corpus(options.root, &errors);
@@ -642,12 +708,16 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
         chains = load_chains(options.root, *corpus, &errors);
     }
     for (const std::string& error : errors) {
-        report.add(error);
+        if (!options.shard || options.shard->index == 1) {
+            report.add(error);
+        }
     }
+    std::size_t projects = 0;
     std::size_t valid_tasks = 0;
     std::size_t valid_chains = 0;
     if (corpus) {
-        Validator validator(options, options.jobs == 0 ? derived_validate_jobs() : options.jobs);
+        Validator validator(run, options.jobs == 0 ? derived_validate_jobs() : options.jobs);
+        projects = validator.owned_count(corpus->projects.size());
         validator.check_projects(*corpus, report);
         if (with_tasks) {
             valid_tasks = validator.check_tasks(*corpus, report);
@@ -661,17 +731,18 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
                                                    std::to_string(options.min_tasks));
         }
     }
-    fs::remove_all(options.scratch, ignored);
+    fs::remove_all(run.scratch, ignored);
+    fs::remove(options.scratch, ignored);  // only when empty: another run may still use it
     report.print(out);
     if (!corpus || !report.empty()) {
         return 1;
     }
-    out << corpus->projects.size() << " projects, ";
-    if (with_tasks) {
-        out << valid_tasks << " tasks";
+    if (options.shard) {
+        out << "shard " << options.shard->index << '/' << options.shard->count << ": ";
     }
-    if (with_tasks && with_chains) {
-        out << ", ";
+    out << projects << " projects, ";
+    if (with_tasks) {
+        out << valid_tasks << " tasks" << (with_chains ? ", " : "");
     }
     if (with_chains) {
         out << valid_chains << " chains";

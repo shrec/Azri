@@ -10,6 +10,7 @@
 // and workspaces live under `.scratch/ai_validate_test/` of the source tree and
 // are removed when the test ends.
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -60,13 +62,15 @@ struct Outcome {
 // `jobs` 0 is the core-derived default the other tests and the ctest use.
 Outcome validate(const Scratch& scratch, const fs::path& root, std::size_t min_tasks = 0,
                  std::size_t jobs = 0, azri::ai::ValidatePart part = azri::ai::ValidatePart::all,
-                 std::size_t max_azri_lines = azri::ai::max_azri_state_lines) {
+                 std::size_t max_azri_lines = azri::ai::max_azri_state_lines,
+                 std::optional<azri::ai::ValidateShard> shard = std::nullopt) {
     azri::ai::ValidateOptions options;
     options.root = root;
     options.min_lines = 1;
     options.min_tasks = min_tasks;
     options.max_azri_lines = max_azri_lines;
     options.part = part;
+    options.shard = shard;
     options.tools = azri::ai::default_toolchain();
     options.scratch = scratch.directory() / "build";
     options.jobs = jobs;
@@ -504,6 +508,160 @@ TEST_CASE("parse_validate_part accepts tasks and chains only") {
     for (const char* other : {"", "all", "task", "Tasks", "tasks,chains", "everything"}) {
         CHECK_FALSE(azri::ai::parse_validate_part(other).has_value());
     }
+}
+
+namespace {
+
+using azri::ai::ValidatePart;
+using azri::ai::ValidateShard;
+
+// Shard `index` of `count` of the tasks part over `root`.
+Outcome run_shard(const Scratch& scratch, const fs::path& root, std::size_t index,
+                  std::size_t count, ValidatePart part = ValidatePart::tasks,
+                  std::size_t min_tasks = 0) {
+    return validate(scratch, root, min_tasks, 0, part, azri::ai::max_azri_state_lines,
+                    ValidateShard{index, count});
+}
+
+// The lines of `part` occur in `full` in the same relative order.
+bool in_order(const std::vector<std::string>& part, const std::vector<std::string>& full) {
+    auto next = full.begin();
+    for (const std::string& line : part) {
+        next = std::find(next, full.end(), line);
+        if (next == full.end()) {
+            return false;
+        }
+        ++next;
+    }
+    return true;
+}
+
+// The shards 1/count .. count/count over `root`, a corpus the full tasks part
+// reports on: their lines (the `shard K/N:` success lines aside) are the full part's
+// lines each exactly once, and every shard keeps the full order. Returns the shard
+// outputs, index 1 first, so a caller checks facts without running a shard again.
+std::vector<Outcome> check_shards(const Scratch& scratch, const fs::path& root,
+                                  std::size_t count) {
+    const std::vector<std::string> full =
+        lines_of(validate(scratch, root, 0, 0, ValidatePart::tasks).out);
+    std::vector<std::string> united;
+    std::vector<Outcome> outcomes;
+    for (std::size_t index = 1; index <= count; ++index) {
+        outcomes.push_back(run_shard(scratch, root, index, count));
+        const Outcome& shard = outcomes.back();
+        std::vector<std::string> lines;
+        for (const std::string& line : lines_of(shard.out)) {
+            if (!line.starts_with("shard ")) {
+                lines.push_back(line);
+            }
+        }
+        CAPTURE(index);
+        CHECK(in_order(lines, full));
+        CHECK(shard.code == (lines.empty() ? 0 : 1));
+        united.insert(united.end(), lines.begin(), lines.end());
+    }
+    std::vector<std::string> sorted = full;
+    std::sort(sorted.begin(), sorted.end());
+    std::sort(united.begin(), united.end());
+    CHECK(united == sorted);  // the same lines, so each exactly once
+    return outcomes;
+}
+
+}  // namespace
+
+// Three shards over the fixtures (one full run and three shard runs). Two shards stay
+// covered by the concurrent run over the small corpus below.
+TEST_CASE("validate --shard: the shards print the full tasks part's lines once each, in order") {
+    const Scratch scratch;
+    const std::vector<Outcome> shards = check_shards(scratch, fixtures(), 3);
+    REQUIRE(shards.size() == 3);
+    // Shard 3 of 3 owns sum-base-passes but not the project sum: it builds the base
+    // it needs and reports the three base lines. Shard 2 owns only green-reverse.
+    const Outcome& third = shards[2];
+    CHECK(lines_of(third.out).size() == 3);
+    CHECK(third.out.find("/tasks/sum-base-passes") != std::string::npos);
+    const Outcome& second = shards[1];
+    CHECK(second.out == "shard 2/3: 0 projects, 1 tasks valid\n");
+    CHECK(second.code == 0);
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
+}
+
+TEST_CASE("--shard K/N: every invalid form is a usage error") {
+    for (const char* text : {"", "2", "2/", "/3", "a/3", "2/b", "2/3/4", "0/3", "1/0", "4/3", "1/9",
+                             "9/9", "-1/3", "+1/3", " 1/3", "1/3 ", "1.5/3", "1\\3", "1/-3"}) {
+        CAPTURE(text);
+        CHECK_FALSE(azri::ai::parse_validate_shard(text).has_value());
+    }
+    const std::optional<ValidateShard> last = azri::ai::parse_validate_shard("8/8");
+    REQUIRE(last.has_value());
+    CHECK((last->index == 8 && last->count == 8));
+    // Only with --part tasks, and never with --min-tasks (even `--min-tasks 0`).
+    ValidateShard shard;
+    CHECK_FALSE(azri::ai::parse_shard_option("2/3", ValidatePart::tasks, false, shard).has_value());
+    CHECK(shard.index == 2);
+    for (const std::optional<ValidatePart> part :
+         {std::optional<ValidatePart>(), std::optional<ValidatePart>(ValidatePart::chains)}) {
+        CHECK(azri::ai::parse_shard_option("2/3", part, false, shard).has_value());
+    }
+    CHECK(azri::ai::parse_shard_option("2/3", ValidatePart::tasks, true, shard).has_value());
+    CHECK(azri::ai::parse_shard_option("4/3", ValidatePart::tasks, false, shard).has_value());
+    // validate_command refuses the same combinations with exit 2 and runs nothing.
+    const Scratch scratch;
+    for (const ValidatePart part : {ValidatePart::all, ValidatePart::chains}) {
+        const Outcome refused = run_shard(scratch, fixtures(), 1, 2, part);
+        CHECK(refused.code == 2);
+        CHECK(refused.out.starts_with("--shard needs --part tasks"));
+    }
+    CHECK(run_shard(scratch, fixtures(), 1, 2, ValidatePart::tasks, 1).code == 2);
+}
+
+TEST_CASE("validate runs of different parts and shards use their own scratch directories") {
+    azri::ai::ValidateOptions options;
+    options.scratch = "s";
+    std::set<fs::path> directories;
+    for (const ValidatePart part : {ValidatePart::all, ValidatePart::tasks, ValidatePart::chains}) {
+        options.part = part;
+        directories.insert(azri::ai::validate_scratch(options));
+    }
+    options.part = ValidatePart::tasks;
+    for (const ValidateShard shard : {ValidateShard{1, 3}, ValidateShard{2, 3}, ValidateShard{1, 2}}) {
+        options.shard = shard;
+        directories.insert(azri::ai::validate_scratch(options));
+    }
+    CHECK(directories.size() == 6);
+    for (const fs::path& directory : directories) {
+        CHECK(directory.parent_path() == fs::path("s"));
+    }
+    CHECK(azri::ai::validate_scratch(options) == fs::path("s") / "tasks-1-of-2");
+
+    // A run never touches another's directory: a file in the chains directory
+    // survives a tasks run, and four runs at once over one root all succeed.
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(scratch, "scratch-parts", {"sum-chain"});
+    fs::copy(fixtures() / "tasks/sum-count", corpus / "tasks/sum-count", fs::copy_options::recursive);
+    const fs::path other = scratch.directory() / "build" / "chains";
+    fs::create_directories(other);
+    REQUIRE(azri::ai::write_file(other / "marker", "x"));
+    CHECK(validate(scratch, corpus, 0, 0, ValidatePart::tasks).out == "1 projects, 1 tasks valid\n");
+    CHECK(fs::exists(other / "marker"));
+    CHECK_FALSE(fs::exists(scratch.directory() / "build" / "tasks"));
+    fs::remove_all(other);
+    std::vector<Outcome> outcomes(4);
+    {
+        std::vector<std::jthread> runs;
+        runs.emplace_back([&] { outcomes[0] = validate(scratch, corpus, 0, 0, ValidatePart::tasks); });
+        runs.emplace_back([&] { outcomes[1] = validate(scratch, corpus, 0, 0, ValidatePart::chains); });
+        runs.emplace_back([&] { outcomes[2] = run_shard(scratch, corpus, 1, 2); });
+        runs.emplace_back([&] { outcomes[3] = run_shard(scratch, corpus, 2, 2); });
+    }
+    CHECK(outcomes[0].out == "1 projects, 1 tasks valid\n");
+    CHECK(outcomes[1].out == "1 projects, 1 chains valid\n");
+    CHECK(outcomes[2].out == "shard 1/2: 1 projects, 1 tasks valid\n");
+    CHECK(outcomes[3].out == "shard 2/2: 0 projects, 0 tasks valid\n");
+    for (const Outcome& outcome : outcomes) {
+        CHECK(outcome.code == 0);
+    }
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
 TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {
