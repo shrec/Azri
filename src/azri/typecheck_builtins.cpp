@@ -238,6 +238,9 @@ std::optional<BuiltinFunction> builtin_function(std::string_view name) {
     if (name == "panic") {
         return make(BuiltinOp::panic, {"message"}, 0, false);
     }
+    if (name == "is_ascii_digit") return make(BuiltinOp::is_ascii_digit, {"byte"}, 0, false);
+    if (name == "is_ascii_letter") return make(BuiltinOp::is_ascii_letter, {"byte"}, 0, false);
+    if (name == "is_ascii_space") return make(BuiltinOp::is_ascii_space, {"byte"}, 0, false);
     return std::nullopt;
 }
 
@@ -369,9 +372,10 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
     if (builtin->integer_generic) {
         return generic_integer_call(n, e, *builtin);
     }
+    const bool byte = !builtin->params.empty() && builtin->params.front() == "byte";
     std::vector<ParamSig> params;
     for (const std::string& entry : builtin->params) {
-        params.push_back(param(entry, make_type(TypeTag::string)));
+        params.push_back(param(entry, make_type(byte ? TypeTag::int64 : TypeTag::string)));
     }
     check_args(n.args, params, false, e, std::string(name));
     Signature signature;
@@ -392,7 +396,7 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
         break;
     }
     default:
-        signature.result = make_type(TypeTag::unit);
+        signature.result = make_type(byte ? TypeTag::boolean : TypeTag::unit);
         break;
     }
     Type result = signature.result;

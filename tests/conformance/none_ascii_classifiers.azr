@@ -1,0 +1,34 @@
+// expect: none
+module NoneAsciiClassifiers
+
+fn count_classes(text: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        let byte: Int64 = text.byte_at(index)
+        if is_ascii_digit(byte) {
+            total = total + 1
+        }
+        if is_ascii_letter(byte) {
+            total = total + 10
+        }
+        if is_ascii_space(byte) {
+            total = total + 100
+        }
+        index = index + 1
+    }
+    return total
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let text: String = "ab 12\n"
+    let total: Int64 = count_classes(text: ref text)
+    if total == 222 {
+        return ExitCode.Success
+    }
+    return ExitCode.Failure
+}

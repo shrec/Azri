@@ -397,6 +397,19 @@ Value numeric_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             require_same_integer(value, value);
             return from_bits(value.kind, std::uint64_t{0} - bits_of(value));
         }
+        case Builtin::is_ascii_digit:
+        case Builtin::is_ascii_letter:
+        case Builtin::is_ascii_space: {
+            const Value operand = pop(stack);
+            const std::int64_t byte = view(operand).integer;
+            if (in.builtin == Builtin::is_ascii_digit) {
+                return make_bool(byte >= 48 && byte <= 57);
+            }
+            if (in.builtin == Builtin::is_ascii_letter) {
+                return make_bool((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122));
+            }
+            return make_bool(byte == 32 || byte == 9 || byte == 13 || byte == 10);
+        }
         default:
             return conversion_builtin(in, pop(stack));
     }
@@ -726,7 +739,7 @@ void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
                  const ir::Module& module) {
     const Builtin builtin = instruction.builtin;
     Value result;
-    if (builtin <= Builtin::wrapping_neg) {
+    if (builtin <= Builtin::is_ascii_space) {
         result = numeric_builtin(instruction, stack);
     } else if (builtin <= Builtin::string_to_float64) {
         result = string_builtin(instruction, stack);

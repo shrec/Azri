@@ -334,6 +334,7 @@ effects: none
 | `s.contains(part: String)`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)` | `Bool` | byte-wise; an empty argument gives `true` |
 | `s.find(part: String)` | `Option<Int64>` | byte index of the first occurrence; an empty `part` gives `Some(0)` |
 | `s.trim()` | `String` | without leading and trailing ASCII space, tab, CR and LF |
+| `is_ascii_digit`, `is_ascii_letter`, `is_ascii_space` `(byte: Int64)` | `Bool` | `0`-`9`; `A`-`Z`, `a`-`z`; space, tab, CR, LF (as `trim`); any other value, even negative or above 255, is `false` |
 | `Vector<T>.empty()` | `Vector<T>` | an empty vector |
 | `v.length()` | `Int64` | element count |
 | `v.push(x: T)` | `Unit` | mutating |

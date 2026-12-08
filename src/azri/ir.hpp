@@ -162,6 +162,9 @@ enum class Builtin : std::uint8_t {
     wrapping_sub,        // [a, b] -> [I]
     wrapping_mul,        // [a, b] -> [I]
     wrapping_neg,        // [a] -> [I]
+    is_ascii_digit,      // [byte] -> [Bool]
+    is_ascii_letter,     // [byte] -> [Bool]
+    is_ascii_space,      // [byte] -> [Bool]
     string_length,       // [s] -> [Int64]
     string_slice,        // [s, start, end] -> [String]; AZ-P0007
     string_byte_at,      // [s, index] -> [Int64]; AZ-P0003

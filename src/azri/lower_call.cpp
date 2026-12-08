@@ -31,6 +31,9 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::wrapping_sub: return Builtin::wrapping_sub;
         case BuiltinOp::wrapping_mul: return Builtin::wrapping_mul;
         case BuiltinOp::wrapping_neg: return Builtin::wrapping_neg;
+        case BuiltinOp::is_ascii_digit: return Builtin::is_ascii_digit;
+        case BuiltinOp::is_ascii_letter: return Builtin::is_ascii_letter;
+        case BuiltinOp::is_ascii_space: return Builtin::is_ascii_space;
         case BuiltinOp::string_length: return Builtin::string_length;
         case BuiltinOp::string_slice: return Builtin::string_slice;
         case BuiltinOp::string_byte_at: return Builtin::string_byte_at;
