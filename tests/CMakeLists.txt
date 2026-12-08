@@ -24,7 +24,18 @@ if(AZRI_HAS_WC2Y_EXTENSIONS)
   target_compile_options(azri_tests PRIVATE -Wno-c2y-extensions)
 endif()
 
-add_test(NAME azri_tests COMMAND azri_tests)
+# azri_tests runs in four shards, so `ctest -j` spreads it over cores and no quality
+# check reaches AIWorkHub's 300 s limit. Measured on 2026-12-08: the whole binary took
+# 264 s alone, and its `validate` cases (fixture builds) took about 230 s of that.
+# Every case runs in exactly one shard: the first excludes `validate*`, and the last
+# takes the `validate*` cases the two named shards do not.
+add_test(NAME azri_tests COMMAND azri_tests "--test-case-exclude=validate*")
+add_test(NAME azri_tests_validate_1 COMMAND azri_tests
+  "--test-case=validate reports each chain gate failure*")
+add_test(NAME azri_tests_validate_2 COMMAND azri_tests
+  "--test-case=validate prints the same output*,validate --part*")
+add_test(NAME azri_tests_validate_3 COMMAND azri_tests "--test-case=validate*"
+  "--test-case-exclude=validate reports each chain gate failure*,validate prints the same output*,validate --part*")
 
 add_test(NAME azri_cli_version COMMAND azri --version)
 set_tests_properties(azri_cli_version PROPERTIES PASS_REGULAR_EXPRESSION
