@@ -114,3 +114,22 @@ The budget becomes 16,500 bytes (`tests/reference_budget_test.cpp`). compact-2 i
 - the median cost per run stays at least 25% below e2-1's azri-text.
 
 **Otherwise** compact-1's text is restored.
+
+### As measured: compact-2
+
+compact-2 was run on 2026-12-08: 94 runs, the same build as compact-1, and `azri-compact.md` at 16,315 bytes.
+
+| model | green | first-pass | cost per run, median USD (vs e2-1) | cost of all 47 runs (vs e2-1, vs compact-1) | output tokens, median (compact-1, e2-1) |
+|---|---|---|---|---|---|
+| Haiku 5.5 | 47/47 | **45/47** | 0.0111 (**−24.5%**) | 0.740 (−16.6%, −10.8%) | 7,176 (7,402; 7,207) |
+| Sonnet 5.5 | 47/47 | 47/47 | 0.1130 (−31.6%) | 5.986 (−28.5%, −7.2%) | 2,272 (2,822; 2,366) |
+
+What the revision changed in greenfield runs:
+
+- The runs that hit AZ-E0107, AZ-E0201 or AZ-E0602 fell from 14 to 7 (Haiku) and from 10 to 5 (Sonnet).
+- AZ-E0201 and AZ-E0007 no longer occur.
+- Greenfield cost fell 21% (Haiku) and 16% (Sonnet) against compact-1.
+
+**Decision: compact-1's text is restored.** Haiku fails two of the four conditions: first-pass is 45/47 (two runs needed one repair round each), and the median cost is 24.5% below e2-1, short of 25%. The difference from 47/47 is inside the Wilson intervals. The rule was fixed before the run, so it is applied as written.
+
+Sonnet improved on every measure. Its output tokens fell 19.5% against compact-1, which matters because output is the most expensive token. A later revision can start from this evidence. The next measurement is the long-horizon chains (`Docs/plans/2026-12-08-azri-p3-long-horizon.md`), not another compact revision.

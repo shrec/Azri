@@ -38,56 +38,9 @@ primary = literal | ValueName [args] | t . TypeName ["(" expr ")"] | t . ValueNa
 ```
 
 - `TypeName <` opens type arguments; after `if` `while` `match`, `TypeName {` is no struct literal (parenthesize).
-- A call of a user function, `Own<T>.create` or `Shared<T>.create` names every argument in declaration order, `add(total: t, line: s)`: positional E0107, wrong names or order E0108. Other built-ins take positional arguments only, `checked_add(a, b)`, named E0107. Struct literals name every field once, in order E0109.
+- User functions and `Own<T>.create`, `Shared<T>.create` take only named arguments `name: expr` in declaration order, other built-ins only positional E0107; wrong names or order E0108. Struct literals name every field once, in order E0109.
 - A bare function name or payload `Enum.Variant` (converter reference) only as the `map_error` argument E0319.
 - `try` only as a whole `let` initializer, assignment right side, `return` operand or expression statement, over a whole postfix chain E0105. `expect` only in a test `case`, no `return` there E0110. `if` and `match` are statements.
-
-A complete module, `tally.azr`, in `azri fmt` layout:
-
-```azri
-module Tally
-
-fn add(total: Int64, line: String) -> Option<Int64>
-effects: none
-{
-    let value: Int64 = try line.trim().to_int64()
-    return checked_add(total, value)
-}
-
-fn sum_lines(text: String) -> Option<Int64>
-effects: none
-{
-    let lines: Vector<String> = text.split("\n")
-    let mut total: Int64 = 0
-    for line: Ref<String> in lines {
-        total = try add(total: total, line: line.clone())
-    }
-    return Some(total)
-}
-
-entry main() -> ExitCode
-effects: io.stdout, io.stderr, io.fs, process
-{
-    let argv: Vector<String> = args()
-    if argv.length() != 1 {
-        print_error("usage: tally <file>")
-        return ExitCode.Failure
-    }
-    match read_text_file(argv[0].clone()) {
-        Ok(text) => {
-            match sum_lines(text: move text) {
-                Some(total) => print(total.to_string())
-                None => return ExitCode.Failure
-            }
-        }
-        Error(e) => {
-            print_error(e.name())
-            return ExitCode.Failure
-        }
-    }
-    return ExitCode.Success
-}
-```
 
 ## 3. Operator precedence
 
@@ -101,7 +54,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 |---|---|
 | `Int32` `Int64` `UInt64` | `I`: two's complement 32, 64 bit, 0..2^64-1; copy, `==`, ord |
 | `Float64` | IEEE binary64, never panics; copy, `==`, ord, NaN compares false |
-| `Bool` `Unit` `ExitCode` `IoError` | `true`/`false`; `()`; `ExitCode.Success`/`ExitCode.Failure`; `IoError.X`, X `NotFound` `PermissionDenied` `InvalidUtf8` `Other`; copy, `==` |
+| `Bool` `Unit` `ExitCode` `IoError` | `true`/`false`; `()`; `Success`/`Failure`; `NotFound`/`PermissionDenied`/`InvalidUtf8`/`Other`; copy, `==` |
 | `String` | immutable UTF-8 bytes; `==`, bytewise ord, not copy |
 | `Option` `Result` | `Option<T>`, `Result<T, E>`; copy, `==` if arguments are |
 | `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)` |
@@ -112,8 +65,8 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `from` | `Int64.from(Int32)`, `Float64.from(Int32)`, `S.from(B)` (`S` semantic over `B`); lossless |
 | `checked_from` | `I.checked_from(x) -> Option<I>`, x another integer or `Float64` (truncated); None out of range, NaN, infinity |
 | `round_from` | `Float64.round_from(x) -> Float64`, x `Int64` or `UInt64`; ties to even |
-| `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | free functions `checked_add(a, b) -> Option<I>`, `a` `b` one `I`, `checked_neg(a)`; None on overflow or zero divisor |
-| `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | free functions `wrapping_add(a, b) -> I`, `wrapping_neg(a)`; modulo 2^bits |
+| `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | `(I, I) -> Option<I>`, `checked_neg(I)`; None on overflow or zero divisor |
+| `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | `(I, I) -> I`, `wrapping_neg(I)`; modulo 2^bits |
 | `length` `concat` `clone` | `s.length()`, `v.length() -> Int64`, `s.concat(String)`, `s.clone() -> String`, `p.clone() -> Shared<T>` |
 | `slice` `byte_at` | `s.slice(Int64, Int64) -> String` (bytes [start, end)), `s.byte_at(Int64) -> Int64`; P0007 unless 0<=start<=end<=length on UTF-8 boundaries, P0003 index out of range |
 | `to_int32` `to_int64` `to_uint64` | `s.to_int32() -> Option<I>`; whole string `-?[0-9]+`, in range |
@@ -129,7 +82,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `create` | `Own<T>.create(f: e, ..)`, `Shared<T>.create(..)`; named fields |
 | `print` `print_error` | `(String) -> Unit`; `io.stdout`, `io.stderr`; LF |
 | `read_text_file` `write_text_file` | `(path) -> Result<String, IoError>`, `(path, text) -> Result<Unit, IoError>`, Strings; `io.fs` |
-| `args` | `() -> Vector<String>`, the arguments without the program name; `process` |
+| `args` | `() -> Vector<String>`; `process` |
 | `panic` | `(String) -> Unit`; P0006, ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` | keywords |
