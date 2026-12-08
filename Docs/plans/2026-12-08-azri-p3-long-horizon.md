@@ -43,6 +43,19 @@ Token counts and code size are reported but do not decide.
 
   The visible test runner prints only a failing program's exit code and stdout, so a crash it runs counts as stage 3 in every language alike. Stage 2 counts only crashes the model saw directly.
 - **H-LH6 total cost (the owner's prediction, 2026-12-08).** A unit's cost is the sum of `costUSD` over every session of every step, repairs and resets included. A unit that never finishes counts every session it ran. The owner predicts that the median AZRI unit costs no more than the median Python unit, although one AZRI session cost 3.4x one Python session in e2-1 (Sonnet). It is reported per model and arm beside H-LH1–5 and does not override them.
+- **The target: total cost per verified change (owner, 2026-12-08).** A language is judged as a production technology, by the full cost of building and maintaining verified software, not by tokens per task. A token count alone never fails an experiment. The report states, per model and arm, in this priority:
+  1. **Critical.**
+     - Functional correctness: green, first-pass.
+     - Escaped bugs: stage 4.
+     - Verified changes per hour: green steps over the summed `seconds`.
+     - Cost per verified change: summed `costUSD` over green steps, repairs included.
+     - Repair and regression cost: rounds and `costUSD` spent after round 1, and on steps with a carried failure.
+  2. **High.** Run-time performance of the delivered program, when a chain measures it.
+  3. **Diagnostic.** Tokens by kind.
+
+  Two costs this bench cannot observe are recorded as not measured, never as zero:
+  - human intervention: every run is unattended, so a unit never finished stands for the case a human would have to take over;
+  - infrastructure: build and run CPU.
 - **Reported, not decisive:** per-step first-pass and green, and tokens per green step by step index.
 
 Each is decided by measurement on the same models, seed and arms as first-1; none is assumed.
