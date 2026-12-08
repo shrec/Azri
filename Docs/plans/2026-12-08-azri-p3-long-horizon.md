@@ -8,9 +8,31 @@
 
 ## Hypotheses
 
-- **H-LH1 correctness over the horizon.** Per-step first-pass and green of the AZRI arms do not fall behind Python's as the step index grows.
-- **H-LH2 regressions.** The AZRI arms break carried behaviour (cases an earlier step or the project established) no more often than Python.
-- **H-LH3 cost over the horizon.** The ratio of AZRI to Python tokens per green step does not grow with the step index.
+**What decides (owner, 2026-12-08).** AZRI is compared with the other languages (python, cpp) on five measures, in this order:
+
+1. **Repeated repairs.** How many repair loops a chain needs in total, and at which steps.
+2. **Time.** Which language reaches the finished project sooner with AI, in wall-clock time.
+3. **Logic-bug surface.** Which language leaves less room for logic bugs.
+4. **Finding a bug.** Once a failure is seen, how quickly it is located and fixed.
+5. **How early a bug is caught.** The stage at which each failure first shows. A language that stops a class of bugs earlier, or makes it impossible to write, wins.
+
+Token counts and code size are reported but do not decide.
+
+- **H-LH1 repeated repairs.** Over a chain, the AZRI arms need no more repair rounds in total than Python and C++, and their repair rounds do not grow faster with the step index.
+- **H-LH2 time to the finished project.** A chain unit's wall-clock time is the sum of its steps' `seconds`, until the last step is green. In the AZRI arms it is no longer than Python's and C++'s.
+- **H-LH3 logic-bug surface.** The AZRI arms produce no more logic bugs than Python and C++. Logic bugs are counted in three ways:
+  - rounds that build but fail a hidden case;
+  - regressions, where a carried case fails;
+  - steps that end only after a reset.
+- **H-LH4 finding a bug.** For each step whose first round fails: the rounds, and the summed round `seconds`, from the first failed round until the step is green. A step never green counts all its remaining rounds and time. In the AZRI arms the median is no higher than Python's and C++'s.
+- **H-LH5 how early.** Every failure in a chain is placed at the first stage that showed it:
+  1. **static:** inside the session, the AZRI checker or the C++ compiler rejected the code, or Python raised a syntax error;
+  2. **crash:** inside the session, a self-test ended in a panic, a crash or an uncaught exception;
+  3. **visible:** inside the session, a self-test printed wrong output;
+  4. **escaped:** the round's evaluation failed: the delivered code did not build, a hidden case failed, or a carried case failed.
+
+  Stages 1–3 come from the transcripts and stage 4 from the records. In the AZRI arms a larger share of failures stops at stage 1, and fewer reach stage 4, than in Python and C++.
+- **Reported, not decisive:** per-step first-pass and green, and tokens per green step by step index.
 
 Each is decided by measurement on the same models, seed and arms as first-1; none is assumed.
 
@@ -54,7 +76,31 @@ Gate 9 runs on the validate worker pool, per state and not per chain: per chain 
 
 ## Report
 
-When chain records are present, `report` adds a chain section per (model, arm): steps green / total; first-pass and green by step index; mean horizon (steps green in a row from step 1, per unit); steps with `carried_failed` not empty (regressions); tokens per green step by step index; and the pairs `azri-text vs python`, `azri-mcp vs python` on per-step first-pass with Wilson intervals as today. The stop gate is unchanged.
+When chain records are present, `report` adds a chain section per (model, arm), in `bench/ai/report_chains.cpp`. Groups 1–5 are the deciding measures, in the owner's order. Rows not yet reported are marked "to add":
+
+1. Repeated repairs:
+   - repair rounds in total, per unit and summed over units;
+   - repair rounds by step index;
+   - steps green / total (implemented).
+2. Time:
+   - per unit, the summed `seconds` of its steps (to add);
+   - the time until its last step is green, and the median over units (to add).
+3. Logic-bug surface, per arm:
+   - rounds that built but failed a hidden case (to add);
+   - steps with `carried_failed` not empty, the regressions (implemented);
+   - steps marked `after_reset` (to add).
+4. Finding a bug (to add): for the steps whose first round failed, the rounds and the summed round `seconds` from the first failed round until green. Reported as a median and a count per value, per arm, with `bugfix` steps also shown separately.
+5. How early (to add):
+   - stage 4, from the records: rounds whose build failed, rounds that built but failed a hidden case, and rounds with a failing carried case;
+   - stages 1–3, from the transcripts: failures per stage, and each stage's share of all failures, per arm.
+6. Reported, not decisive (implemented):
+   - first-pass and green by step index;
+   - mean horizon (steps green in a row from step 1, per unit);
+   - tokens per green step by step index.
+
+The pairs on per-step first-pass with Wilson intervals are `azri-text vs python` and `azri-mcp vs python` (implemented). The same pairs against `cpp`, and on measures 1–5, are to add. The stop gate is unchanged.
+
+The record-based rows marked "to add" (groups 1–4 and stage 4) are one card, LH-7. Stages 1–3 need the transcripts and are a second card, LH-8. Both run before chains-1.
 
 ## Chains (3)
 
@@ -77,5 +123,7 @@ Rules for the steps:
 1. **LH-1 corpus and validate** (bench/ai corpus loader and validate, tests, the Corpus and validate sections of the measurement doc): gates 7-9, with fixture chains under `tests/ai_fixtures` (one valid, one per gate failure).
 2. **LH-2 driver and report** (`run --chains`, chain records, resume, the report section, the fake-claude fixture chain, the Protocol and Report sections). Depends on LH-1.
 3. **LH-3..5 data**: one card per chain, each passing `azri_ai_validate`. Depend on LH-1; independent of each other and of LH-2.
+4. **LH-7 record-based measures** (`bench/ai/report_chains.cpp`, its tests, the Report section of the measurement doc): the rows of Report groups 1–4 and stage 4 marked "to add", and the pairs against `cpp`. They are computed from the fields the chain records already carry (`rounds` with their `seconds`, `build_ok`, `passed` and `total`; `category`, `after_reset` and `carried_failed`), so the record format does not change. Independent of LH-3..5.
+5. **LH-8 stages 1–3 from the transcripts** (`report --transcripts <dir>`, a stage classifier, its tests with transcript fixtures for each language, and the measurement doc): each tool result of a self-test or check run inside a session is placed at stage 1, 2 or 3, or none. The patterns per language are written into the measurement doc before chains-1 and are not changed after it starts. Independent of LH-7.
 
-The chain corpus is fixed when its cards are accepted (hard-tier rule 6). The first measurement, `chains-1`, runs after all five cards: `run --label chains-1 --chains all --arms python,cpp,azri-text,azri-mcp,azri-skel --models claude-sonnet-5-5,claude-haiku-5-5 --seed 1 --jobs 2`.
+The chain corpus is fixed when its cards are accepted (hard-tier rule 6). The first measurement, `chains-1`, runs after these cards: `run --label chains-1 --chains all --arms python,cpp,azri-text,azri-mcp,azri-skel --models claude-sonnet-5-5,claude-haiku-5-5 --seed 1 --jobs 2`. Its verdict is H-LH1..5 in the owner's order: repeated repairs, time to the finished project, logic-bug surface, finding a bug, how early a bug is caught.
