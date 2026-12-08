@@ -1,0 +1,109 @@
+<<<<<<< FIND
+    std::int64_t cost = 0;
+=======
+    std::int64_t cost = 0;
+    std::int64_t scrapped = 0;
+    std::int64_t loss = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (kind == "receive" || kind == "ship" || kind == "return" || kind == "buy" || kind == "count" || kind == "price") {
+=======
+    if (kind == "receive" || kind == "ship" || kind == "return" || kind == "buy" || kind == "count" || kind == "price" || kind == "scrap") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    store.items.push_back(Item{record.sku, record.quantity, record.extra, 0, 0, 0, 0});
+=======
+    store.items.push_back(Item{record.sku, record.quantity, record.extra, 0, 0, 0, 0, 0, 0});
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+    } else if (record.kind == "buy") {
+=======
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+    } else if (record.kind == "scrap") {
+        if (record.quantity > item.on_hand) {
+            throw StockError{fail_at(record.line, "not enough " + record.sku)};
+        }
+        item.on_hand = item.on_hand - record.quantity;
+        item.scrapped = item.scrapped + record.quantity;
+        item.loss = item.loss + record.quantity * item.cost;
+    } else if (record.kind == "buy") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        std::cout << item.sku << " on_hand " << item.on_hand << " on_order " << item.on_order << " reserved " << item.reserved << "\n";
+=======
+        std::cout << item.sku << " on_hand " << item.on_hand << " on_order " << item.on_order << " reserved " << item.reserved;
+        if (item.scrapped > 0) {
+            std::cout << " scrapped " << item.scrapped;
+        }
+        std::cout << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::int64_t total_reserved = 0;
+=======
+    std::int64_t total_reserved = 0;
+    std::int64_t total_scrapped = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total_reserved = total_reserved + item.reserved;
+=======
+        total_reserved = total_reserved + item.reserved;
+        total_scrapped = total_scrapped + item.scrapped;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "reserved " << total_reserved << "\n";
+    std::cout << "open_orders " << open_orders << "\n";
+=======
+    std::cout << "reserved " << total_reserved << "\n";
+    if (total_scrapped > 0) {
+        std::cout << "scrapped " << total_scrapped << "\n";
+    }
+    std::cout << "open_orders " << open_orders << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::int64_t total = 0;
+    for (const Item& item : store.items) {
+        const std::int64_t worth = item.on_hand * item.cost;
+=======
+    std::int64_t total = 0;
+    std::int64_t scrap_total = 0;
+    std::int64_t loss_total = 0;
+    for (const Item& item : store.items) {
+        const std::int64_t worth = item.on_hand * item.cost;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total = total + worth;
+    }
+    std::cout << "total " << format_cents(total) << "\n";
+=======
+        total = total + worth;
+        scrap_total = scrap_total + item.scrapped;
+        loss_total = loss_total + item.loss;
+    }
+    std::cout << "total " << format_cents(total) << "\n";
+    if (scrap_total > 0) {
+        std::cout << "written_off " << format_cents(loss_total) << "\n";
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "unit_cost " << format_cents(store.items[index].cost) << "\n";
+    std::cout << "open_orders " << open_orders << "\n";
+=======
+    std::cout << "unit_cost " << format_cents(store.items[index].cost) << "\n";
+    std::cout << "open_orders " << open_orders << "\n";
+    if (store.items[index].scrapped > 0) {
+        std::cout << "scrapped " << store.items[index].scrapped << "\n";
+    }
+>>>>>>> REPLACE

@@ -1,0 +1,102 @@
+<<<<<<< FIND
+struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool }
+=======
+struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool, given: Int64, served: Bool }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    store.orders.push(Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+=======
+    store.orders.push(Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true, given: 0, served: false })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+=======
+fn serve_orders(store: Mut<Store>, index: Int64) -> Unit
+effects: none
+{
+    let missing: Int64 = store.orders.length()
+    let mut remaining: Int64 = store.items[index].on_hand
+    let mut best: Int64 = 0
+    while best < missing {
+        best = missing
+        let mut position: Int64 = 0
+        while position < missing {
+            if (store.orders[position].item == index) && store.orders[position].open && !store.orders[position].served {
+                if (best == missing) || (store.orders[position].quantity < store.orders[best].quantity) {
+                    best = position
+                }
+            }
+            position = position + 1
+        }
+        if best < missing {
+            let want: Int64 = store.orders[best].quantity
+            let mut take: Int64 = want
+            if remaining < want {
+                take = remaining
+            }
+            store.orders[best].given = take
+            store.orders[best].served = true
+            remaining = remaining - take
+        }
+    }
+}
+
+fn run_allocate(store: Mut<Store>, index: Int64) -> Result<Unit, String>
+effects: io.stdout
+{
+    let sku: String = store.items[index].sku.clone()
+    let on_hand: Int64 = store.items[index].on_hand
+    let mut open_count: Int64 = 0
+    let mut position: Int64 = 0
+    while position < store.orders.length() {
+        if (store.orders[position].item == index) && store.orders[position].open {
+            open_count = open_count + 1
+        }
+        position = position + 1
+    }
+    if open_count == 0 {
+        print("no open orders for ".concat(sku.clone()))
+        return Ok(())
+    }
+    if on_hand == 0 {
+        return Error("no stock for ".concat(sku.clone()))
+    }
+    serve_orders(store: mut store, index: index)
+    let mut allocated: Int64 = 0
+    position = 0
+    while position < store.orders.length() {
+        if (store.orders[position].item == index) && store.orders[position].open {
+            let key: String = store.orders[position].key.clone()
+            let want: Int64 = store.orders[position].quantity
+            let given: Int64 = store.orders[position].given
+            print(key.concat(" wants ").concat(want.to_string()).concat(" gets ").concat(given.to_string()))
+            allocated = allocated + given
+        }
+        position = position + 1
+    }
+    let free: Int64 = on_hand - allocated
+    print("stock ".concat(on_hand.to_string()).concat(" allocated ").concat(allocated.to_string()).concat(" free ").concat(free.to_string()))
+    return Ok(())
+}
+
+fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let store: Store = try build_store(records: ref records)
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or("unknown item ".concat(words[2].clone()))
+=======
+    let mut store: Store = try build_store(records: ref records)
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or("unknown item ".concat(words[2].clone()))
+    if words[0] == "allocate" {
+        return run_allocate(store: mut store, index: index)
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "history") || (command == "status") {
+=======
+    if (command == "history") || (command == "status") || (command == "allocate") {
+>>>>>>> REPLACE

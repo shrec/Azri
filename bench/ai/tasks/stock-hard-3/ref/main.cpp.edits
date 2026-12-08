@@ -1,0 +1,99 @@
+<<<<<<< FIND
+    bool open = true;
+=======
+    bool open = true;
+    std::int64_t given = 0;
+    bool served = false;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void run_item_command(const std::vector<std::string>& words) {
+=======
+void serve_orders(Store& store, std::size_t index) {
+    const std::size_t missing = store.orders.size();
+    std::int64_t remaining = store.items[index].on_hand;
+    std::size_t best = 0;
+    while (best < missing) {
+        best = missing;
+        std::size_t position = 0;
+        while (position < missing) {
+            const Order& order = store.orders[position];
+            if (order.item == index && order.open && !order.served) {
+                if (best == missing || order.quantity < store.orders[best].quantity) {
+                    best = position;
+                }
+            }
+            position = position + 1;
+        }
+        if (best < missing) {
+            const std::int64_t want = store.orders[best].quantity;
+            std::int64_t take = want;
+            if (remaining < want) {
+                take = remaining;
+            }
+            store.orders[best].given = take;
+            store.orders[best].served = true;
+            remaining = remaining - take;
+        }
+    }
+}
+
+void run_allocate(Store& store, std::size_t index) {
+    const std::string sku = store.items[index].sku;
+    const std::int64_t on_hand = store.items[index].on_hand;
+    std::int64_t open_count = 0;
+    for (const Order& order : store.orders) {
+        if (order.item == index && order.open) {
+            open_count = open_count + 1;
+        }
+    }
+    if (open_count == 0) {
+        std::cout << "no open orders for " << sku << "\n";
+        return;
+    }
+    if (on_hand == 0) {
+        throw StockError{"no stock for " + sku};
+    }
+    serve_orders(store, index);
+    std::int64_t allocated = 0;
+    for (const Order& order : store.orders) {
+        if (order.item == index && order.open) {
+            std::cout << order.key << " wants " << order.quantity << " gets " << order.given << "\n";
+            allocated = allocated + order.given;
+        }
+    }
+    std::cout << "stock " << on_hand << " allocated " << allocated << " free " << on_hand - allocated << "\n";
+}
+
+void run_item_command(const std::vector<std::string>& words) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const Store store = build_store(records);
+    const std::optional<std::size_t> index = find_item(store.items, words[2]);
+=======
+    Store store = build_store(records);
+    const std::optional<std::size_t> index = find_item(store.items, words[2]);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words[0] == "status") {
+        show_status(store, *index);
+        return;
+    }
+=======
+    if (words[0] == "allocate") {
+        run_allocate(store, *index);
+        return;
+    }
+    if (words[0] == "status") {
+        show_status(store, *index);
+        return;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "history" || command == "status") {
+=======
+    if (command == "history" || command == "status" || command == "allocate") {
+>>>>>>> REPLACE

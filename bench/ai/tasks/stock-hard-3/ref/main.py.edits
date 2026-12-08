@@ -1,0 +1,78 @@
+<<<<<<< FIND
+        self.open = True
+=======
+        self.open = True
+        self.given = 0
+        self.served = False
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def run_item_command(words):
+=======
+def serve_orders(store, index):
+    """Gives the stock on hand to the open orders of one item, smallest quantity first."""
+    missing = len(store.orders)
+    remaining = store.items[index].on_hand
+    best = 0
+    while best < missing:
+        best = missing
+        position = 0
+        while position < missing:
+            order = store.orders[position]
+            if order.item == index and order.open and not order.served:
+                if best == missing or order.quantity < store.orders[best].quantity:
+                    best = position
+            position = position + 1
+        if best < missing:
+            want = store.orders[best].quantity
+            take = want
+            if remaining < want:
+                take = remaining
+            store.orders[best].given = take
+            store.orders[best].served = True
+            remaining = remaining - take
+
+
+def run_allocate(store, index):
+    """Prints the `allocate` command for the item at index."""
+    sku = store.items[index].sku
+    on_hand = store.items[index].on_hand
+    open_count = 0
+    for order in store.orders:
+        if order.item == index and order.open:
+            open_count = open_count + 1
+    if open_count == 0:
+        print("no open orders for " + sku)
+        return
+    if on_hand == 0:
+        raise StockError("no stock for " + sku)
+    serve_orders(store, index)
+    allocated = 0
+    for order in store.orders:
+        if order.item == index and order.open:
+            print(order.key + " wants " + str(order.quantity) + " gets " + str(order.given))
+            allocated = allocated + order.given
+    print("stock " + str(on_hand) + " allocated " + str(allocated) + " free " + str(on_hand - allocated))
+
+
+def run_item_command(words):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words[0] == "status":
+        show_status(store, index)
+        return
+=======
+    if words[0] == "allocate":
+        run_allocate(store, index)
+        return
+    if words[0] == "status":
+        show_status(store, index)
+        return
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "history" or command == "status":
+=======
+    if command == "history" or command == "status" or command == "allocate":
+>>>>>>> REPLACE

@@ -1,0 +1,192 @@
+<<<<<<< FIND
+fn split_lines(text: Ref<String>) -> Vector<String>
+=======
+fn parse_milli(text: Ref<String>, line: Int64) -> Result<Int64, String>
+effects: none
+{
+    let mut whole: Int64 = 0
+    let mut frac: Int64 = 0
+    let mut digits: Int64 = 0
+    let mut decimals: Int64 = 0
+    let mut seen_dot: Bool = false
+    let mut index: Int64 = 0
+    while index < text.length() {
+        let byte: Int64 = text.byte_at(index)
+        if byte == 46 {
+            if seen_dot || (digits == 0) {
+                return Error(fail_at(line: line, message: "bad quantity"))
+            }
+            seen_dot = true
+        } else if is_digit(byte: byte) {
+            if seen_dot {
+                frac = frac * 10 + (byte - 48)
+                decimals = decimals + 1
+                if decimals > 3 {
+                    return Error(fail_at(line: line, message: "bad quantity"))
+                }
+            } else {
+                whole = whole * 10 + (byte - 48)
+                digits = digits + 1
+                if whole > 1000000 {
+                    return Error(fail_at(line: line, message: "bad quantity"))
+                }
+            }
+        } else {
+            return Error(fail_at(line: line, message: "bad quantity"))
+        }
+        index = index + 1
+    }
+    if seen_dot && (decimals == 0) {
+        return Error(fail_at(line: line, message: "bad quantity"))
+    }
+    while decimals < 3 {
+        frac = frac * 10
+        decimals = decimals + 1
+    }
+    return Ok(whole * 1000 + frac)
+}
+
+fn format_qty(milli: Int64) -> String
+effects: none
+{
+    let mut magnitude: Int64 = milli
+    if milli < 0 {
+        magnitude = 0 - milli
+    }
+    let whole: Int64 = magnitude / 1000
+    let rest: Int64 = magnitude % 1000
+    let mut text: String = whole.to_string()
+    if rest > 0 {
+        let tenths: Int64 = rest / 100
+        let hundredths: Int64 = (rest / 10) % 10
+        let thousandths: Int64 = rest % 10
+        text = text.concat(".").concat(tenths.to_string())
+        if (rest % 100) > 0 {
+            text = text.concat(hundredths.to_string())
+        }
+        if thousandths > 0 {
+            text = text.concat(thousandths.to_string())
+        }
+    }
+    if milli < 0 {
+        return "-".concat(text.clone())
+    }
+    return text
+}
+
+fn worth_of(milli: Int64, cents: Int64) -> Int64
+effects: none
+{
+    let product: Int64 = milli * cents
+    let whole: Int64 = product / 1000
+    let rest: Int64 = product % 1000
+    if rest > 500 {
+        return whole + 1
+    }
+    if (rest == 500) && ((whole % 2) == 1) {
+        return whole + 1
+    }
+    return whole
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let low: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+    let high: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    if (low < 0) || (high > 1000000) {
+=======
+    let low: Int64 = try parse_milli(text: ref words[2], line: line)
+    let high: Int64 = try parse_milli(text: ref words[3], line: line)
+    if (low < 0) || (high > 1000000000) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let quantity: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+    let mut least: Int64 = 1
+    if (words[0] == "count") || (words[0] == "price") {
+        least = 0
+    }
+    if (quantity < least) || (quantity > 1000000) {
+=======
+    if words[0] == "price" {
+        let cents: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+        if (cents < 0) || (cents > 1000000) {
+            return Error(fail_at(line: line, message: "bad quantity"))
+        }
+        return Ok(Record { line: line, kind: words[0].clone(), sku: words[1].clone(), key: "", quantity: cents, extra: 0 })
+    }
+    let quantity: Int64 = try parse_milli(text: ref words[2], line: line)
+    let mut least: Int64 = 1
+    if words[0] == "count" {
+        least = 0
+    }
+    if (quantity < least) || (quantity > 1000000000) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    if (quantity < 1) || (quantity > 1000000) {
+=======
+    let quantity: Int64 = try parse_milli(text: ref words[3], line: line)
+    if (quantity < 1) || (quantity > 1000000000) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string()))
+=======
+        print(item.sku.concat(" on_hand ").concat(format_qty(milli: item.on_hand)).concat(" on_order ").concat(format_qty(milli: item.on_order)).concat(" reserved ").concat(format_qty(milli: item.reserved)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print(item.sku.concat(" order ").concat(amount.to_string()))
+=======
+            print(item.sku.concat(" order ").concat(format_qty(milli: amount)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print(order.key.concat(" ").concat(order.sku.clone()).concat(" ").concat(order.quantity.to_string()))
+=======
+            print(order.key.concat(" ").concat(order.sku.clone()).concat(" ").concat(format_qty(milli: order.quantity)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("on_hand ".concat(total_on_hand.to_string()))
+    print("on_order ".concat(total_on_order.to_string()))
+    print("reserved ".concat(total_reserved.to_string()))
+=======
+    print("on_hand ".concat(format_qty(milli: total_on_hand)))
+    print("on_order ".concat(format_qty(milli: total_on_order)))
+    print("reserved ".concat(format_qty(milli: total_reserved)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        let worth: Int64 = item.on_hand * item.cost
+        print(item.sku.concat(" ").concat(item.on_hand.to_string()).concat(" x ").concat(format_cents(cents: item.cost)).concat(" = ").concat(format_cents(cents: worth)))
+=======
+        let worth: Int64 = worth_of(milli: item.on_hand, cents: item.cost)
+        print(item.sku.concat(" ").concat(format_qty(milli: item.on_hand)).concat(" x ").concat(format_cents(cents: item.cost)).concat(" = ").concat(format_cents(cents: worth)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("on_hand ".concat(store.items[index].on_hand.to_string()))
+    print("on_order ".concat(store.items[index].on_order.to_string()))
+    print("reserved ".concat(store.items[index].reserved.to_string()))
+    print("available ".concat(available.to_string()))
+    print("reorder_point ".concat(store.items[index].low.to_string()))
+    print("target ".concat(store.items[index].high.to_string()))
+=======
+    print("on_hand ".concat(format_qty(milli: store.items[index].on_hand)))
+    print("on_order ".concat(format_qty(milli: store.items[index].on_order)))
+    print("reserved ".concat(format_qty(milli: store.items[index].reserved)))
+    print("available ".concat(format_qty(milli: available)))
+    print("reorder_point ".concat(format_qty(milli: store.items[index].low)))
+    print("target ".concat(format_qty(milli: store.items[index].high)))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print("line ".concat(record.line.to_string()).concat(" ").concat(record.kind.clone()).concat(" ").concat(record.quantity.to_string()).concat(" -> ").concat(store.items[index].on_hand.to_string()))
+=======
+            print("line ".concat(record.line.to_string()).concat(" ").concat(record.kind.clone()).concat(" ").concat(format_qty(milli: record.quantity)).concat(" -> ").concat(format_qty(milli: store.items[index].on_hand)))
+>>>>>>> REPLACE

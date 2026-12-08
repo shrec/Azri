@@ -1,0 +1,222 @@
+<<<<<<< FIND
+std::vector<std::string> split_lines(const std::string& text) {
+=======
+std::int64_t parse_milli(const std::string& text, std::int64_t line) {
+    std::int64_t whole = 0;
+    std::int64_t frac = 0;
+    std::int64_t digits = 0;
+    std::int64_t decimals = 0;
+    bool seen_dot = false;
+    std::size_t index = 0;
+    while (index < text.size()) {
+        const std::int64_t byte = static_cast<unsigned char>(text[index]);
+        if (byte == 46) {
+            if (seen_dot || digits == 0) {
+                throw StockError{fail_at(line, "bad quantity")};
+            }
+            seen_dot = true;
+        } else if (is_digit(byte)) {
+            if (seen_dot) {
+                frac = frac * 10 + (byte - 48);
+                decimals = decimals + 1;
+                if (decimals > 3) {
+                    throw StockError{fail_at(line, "bad quantity")};
+                }
+            } else {
+                whole = whole * 10 + (byte - 48);
+                digits = digits + 1;
+                if (whole > 1000000) {
+                    throw StockError{fail_at(line, "bad quantity")};
+                }
+            }
+        } else {
+            throw StockError{fail_at(line, "bad quantity")};
+        }
+        index = index + 1;
+    }
+    if (seen_dot && decimals == 0) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    while (decimals < 3) {
+        frac = frac * 10;
+        decimals = decimals + 1;
+    }
+    return whole * 1000 + frac;
+}
+
+std::string format_qty(std::int64_t milli) {
+    std::int64_t magnitude = milli;
+    if (milli < 0) {
+        magnitude = 0 - milli;
+    }
+    const std::int64_t whole = magnitude / 1000;
+    const std::int64_t rest = magnitude % 1000;
+    std::string text = std::to_string(whole);
+    if (rest > 0) {
+        text = text + "." + std::to_string(rest / 100);
+        if (rest % 100 > 0) {
+            text = text + std::to_string((rest / 10) % 10);
+        }
+        if (rest % 10 > 0) {
+            text = text + std::to_string(rest % 10);
+        }
+    }
+    if (milli < 0) {
+        return "-" + text;
+    }
+    return text;
+}
+
+std::int64_t worth_of(std::int64_t milli, std::int64_t cents) {
+    const std::int64_t product = milli * cents;
+    const std::int64_t whole = product / 1000;
+    const std::int64_t rest = product % 1000;
+    if (rest > 500) {
+        return whole + 1;
+    }
+    if (rest == 500 && whole % 2 == 1) {
+        return whole + 1;
+    }
+    return whole;
+}
+
+std::vector<std::string> split_lines(const std::string& text) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> low = parse_number(words[2]);
+    if (!low) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    const std::optional<std::int64_t> high = parse_number(words[3]);
+    if (!high) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    if (*low < 0 || *high > 1000000) {
+=======
+    const std::int64_t low = parse_milli(words[2], line);
+    const std::int64_t high = parse_milli(words[3], line);
+    if (low < 0 || high > 1000000000) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (*high < *low) {
+        throw StockError{fail_at(line, "bad levels")};
+    }
+    return Record{line, "item", words[1], "", *low, *high};
+=======
+    if (high < low) {
+        throw StockError{fail_at(line, "bad levels")};
+    }
+    return Record{line, "item", words[1], "", low, high};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> quantity = parse_number(words[2]);
+    if (!quantity) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    std::int64_t least = 1;
+    if (words[0] == "count" || words[0] == "price") {
+        least = 0;
+    }
+    if (*quantity < least || *quantity > 1000000) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    return Record{line, words[0], words[1], "", *quantity, 0};
+=======
+    if (words[0] == "price") {
+        const std::optional<std::int64_t> cents = parse_number(words[2]);
+        if (!cents) {
+            throw StockError{fail_at(line, "bad quantity")};
+        }
+        if (*cents < 0 || *cents > 1000000) {
+            throw StockError{fail_at(line, "bad quantity")};
+        }
+        return Record{line, words[0], words[1], "", *cents, 0};
+    }
+    const std::int64_t quantity = parse_milli(words[2], line);
+    std::int64_t least = 1;
+    if (words[0] == "count") {
+        least = 0;
+    }
+    if (quantity < least || quantity > 1000000000) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    return Record{line, words[0], words[1], "", quantity, 0};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> quantity = parse_number(words[3]);
+    if (!quantity) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    if (*quantity < 1 || *quantity > 1000000) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    return Record{line, "order", words[2], words[1], *quantity, 0};
+=======
+    const std::int64_t quantity = parse_milli(words[3], line);
+    if (quantity < 1 || quantity > 1000000000) {
+        throw StockError{fail_at(line, "bad quantity")};
+    }
+    return Record{line, "order", words[2], words[1], quantity, 0};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        std::cout << item.sku << " on_hand " << item.on_hand << " on_order " << item.on_order << " reserved " << item.reserved << "\n";
+=======
+        std::cout << item.sku << " on_hand " << format_qty(item.on_hand) << " on_order " << format_qty(item.on_order) << " reserved " << format_qty(item.reserved) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            std::cout << item.sku << " order " << amount << "\n";
+=======
+            std::cout << item.sku << " order " << format_qty(amount) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            std::cout << order.key << " " << order.sku << " " << order.quantity << "\n";
+=======
+            std::cout << order.key << " " << order.sku << " " << format_qty(order.quantity) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "on_hand " << total_on_hand << "\n";
+    std::cout << "on_order " << total_on_order << "\n";
+    std::cout << "reserved " << total_reserved << "\n";
+=======
+    std::cout << "on_hand " << format_qty(total_on_hand) << "\n";
+    std::cout << "on_order " << format_qty(total_on_order) << "\n";
+    std::cout << "reserved " << format_qty(total_reserved) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        const std::int64_t worth = item.on_hand * item.cost;
+        std::cout << item.sku << " " << item.on_hand << " x " << format_cents(item.cost) << " = " << format_cents(worth) << "\n";
+=======
+        const std::int64_t worth = worth_of(item.on_hand, item.cost);
+        std::cout << item.sku << " " << format_qty(item.on_hand) << " x " << format_cents(item.cost) << " = " << format_cents(worth) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "on_hand " << store.items[index].on_hand << "\n";
+    std::cout << "on_order " << store.items[index].on_order << "\n";
+    std::cout << "reserved " << store.items[index].reserved << "\n";
+    std::cout << "available " << available << "\n";
+    std::cout << "reorder_point " << store.items[index].low << "\n";
+    std::cout << "target " << store.items[index].high << "\n";
+=======
+    std::cout << "on_hand " << format_qty(store.items[index].on_hand) << "\n";
+    std::cout << "on_order " << format_qty(store.items[index].on_order) << "\n";
+    std::cout << "reserved " << format_qty(store.items[index].reserved) << "\n";
+    std::cout << "available " << format_qty(available) << "\n";
+    std::cout << "reorder_point " << format_qty(store.items[index].low) << "\n";
+    std::cout << "target " << format_qty(store.items[index].high) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            std::cout << "line " << record.line << " " << record.kind << " " << record.quantity << " -> " << store.items[*index].on_hand << "\n";
+=======
+            std::cout << "line " << record.line << " " << record.kind << " " << format_qty(record.quantity) << " -> " << format_qty(store.items[*index].on_hand) << "\n";
+>>>>>>> REPLACE

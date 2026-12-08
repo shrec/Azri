@@ -1,0 +1,177 @@
+<<<<<<< FIND
+def split_lines(text):
+=======
+def parse_milli(text, line):
+    """Parses digits with an optional point and up to 3 decimals into thousandths."""
+    whole = 0
+    frac = 0
+    digits = 0
+    decimals = 0
+    seen_dot = False
+    index = 0
+    while index < len(text):
+        byte = ord(text[index])
+        if byte == 46:
+            if seen_dot or digits == 0:
+                raise StockError(fail_at(line, "bad quantity"))
+            seen_dot = True
+        elif is_digit(byte):
+            if seen_dot:
+                frac = frac * 10 + (byte - 48)
+                decimals = decimals + 1
+                if decimals > 3:
+                    raise StockError(fail_at(line, "bad quantity"))
+            else:
+                whole = whole * 10 + (byte - 48)
+                digits = digits + 1
+                if whole > 1000000:
+                    raise StockError(fail_at(line, "bad quantity"))
+        else:
+            raise StockError(fail_at(line, "bad quantity"))
+        index = index + 1
+    if seen_dot and decimals == 0:
+        raise StockError(fail_at(line, "bad quantity"))
+    while decimals < 3:
+        frac = frac * 10
+        decimals = decimals + 1
+    return whole * 1000 + frac
+
+
+def format_qty(milli):
+    """Formats thousandths without trailing zeros; negative values get a leading minus."""
+    magnitude = milli
+    if milli < 0:
+        magnitude = 0 - milli
+    whole = magnitude // 1000
+    rest = magnitude % 1000
+    text = str(whole)
+    if rest > 0:
+        text = text + "." + str(rest // 100)
+        if rest % 100 > 0:
+            text = text + str((rest // 10) % 10)
+        if rest % 10 > 0:
+            text = text + str(rest % 10)
+    if milli < 0:
+        return "-" + text
+    return text
+
+
+def worth_of(milli, cents):
+    """Quantity in thousandths times cents per unit, rounded half-even to whole cents."""
+    product = milli * cents
+    whole = product // 1000
+    rest = product % 1000
+    if rest > 500:
+        return whole + 1
+    if rest == 500 and whole % 2 == 1:
+        return whole + 1
+    return whole
+
+
+def split_lines(text):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    low = parse_number(words[2])
+    if low is None:
+        raise StockError(fail_at(line, "bad quantity"))
+    high = parse_number(words[3])
+    if high is None:
+        raise StockError(fail_at(line, "bad quantity"))
+    if low < 0 or high > 1000000:
+=======
+    low = parse_milli(words[2], line)
+    high = parse_milli(words[3], line)
+    if low < 0 or high > 1000000000:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    quantity = parse_number(words[2])
+    if quantity is None:
+        raise StockError(fail_at(line, "bad quantity"))
+    least = 1
+    if words[0] == "count" or words[0] == "price":
+        least = 0
+    if quantity < least or quantity > 1000000:
+=======
+    if words[0] == "price":
+        cents = parse_number(words[2])
+        if cents is None:
+            raise StockError(fail_at(line, "bad quantity"))
+        if cents < 0 or cents > 1000000:
+            raise StockError(fail_at(line, "bad quantity"))
+        return Record(line, words[0], words[1], "", cents, 0)
+    quantity = parse_milli(words[2], line)
+    least = 1
+    if words[0] == "count":
+        least = 0
+    if quantity < least or quantity > 1000000000:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    quantity = parse_number(words[3])
+    if quantity is None:
+        raise StockError(fail_at(line, "bad quantity"))
+    if quantity < 1 or quantity > 1000000:
+=======
+    quantity = parse_milli(words[3], line)
+    if quantity < 1 or quantity > 1000000000:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(item.sku + " on_hand " + str(item.on_hand) + " on_order " + str(item.on_order) + " reserved " + str(item.reserved))
+=======
+        print(item.sku + " on_hand " + format_qty(item.on_hand) + " on_order " + format_qty(item.on_order) + " reserved " + format_qty(item.reserved))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print(item.sku + " order " + str(amount))
+=======
+            print(item.sku + " order " + format_qty(amount))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print(order.key + " " + order.sku + " " + str(order.quantity))
+=======
+            print(order.key + " " + order.sku + " " + format_qty(order.quantity))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("on_hand " + str(total_on_hand))
+    print("on_order " + str(total_on_order))
+    print("reserved " + str(total_reserved))
+=======
+    print("on_hand " + format_qty(total_on_hand))
+    print("on_order " + format_qty(total_on_order))
+    print("reserved " + format_qty(total_reserved))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        worth = item.on_hand * item.cost
+        print(item.sku + " " + str(item.on_hand) + " x " + format_cents(item.cost) + " = " + format_cents(worth))
+=======
+        worth = worth_of(item.on_hand, item.cost)
+        print(item.sku + " " + format_qty(item.on_hand) + " x " + format_cents(item.cost) + " = " + format_cents(worth))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("on_hand " + str(store.items[index].on_hand))
+    print("on_order " + str(store.items[index].on_order))
+    print("reserved " + str(store.items[index].reserved))
+    print("available " + str(available))
+    print("reorder_point " + str(store.items[index].low))
+    print("target " + str(store.items[index].high))
+=======
+    print("on_hand " + format_qty(store.items[index].on_hand))
+    print("on_order " + format_qty(store.items[index].on_order))
+    print("reserved " + format_qty(store.items[index].reserved))
+    print("available " + format_qty(available))
+    print("reorder_point " + format_qty(store.items[index].low))
+    print("target " + format_qty(store.items[index].high))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print("line " + str(record.line) + " " + record.kind + " " + str(record.quantity) + " -> " + str(store.items[index].on_hand))
+=======
+            print("line " + str(record.line) + " " + record.kind + " " + format_qty(record.quantity) + " -> " + format_qty(store.items[index].on_hand))
+>>>>>>> REPLACE

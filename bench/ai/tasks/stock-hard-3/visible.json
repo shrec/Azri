@@ -1,0 +1,3 @@
+[
+  {"name": "allocate-basic", "args": ["allocate", "j.txt", "A"], "files": {"j.txt": "item A 1 9\nreceive A 10\norder 1 A 4\norder 2 A 3\n"}, "stdout": "1 wants 4 gets 4\n2 wants 3 gets 3\nstock 10 allocated 7 free 3\n", "exit": 0}
+]
