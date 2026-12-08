@@ -8,9 +8,26 @@ Status: proposal, 2026-12-08, awaiting the owner's decision. It is the first pre
 - S1 needs programs of about 1,200 lines and more, split into the same modules in every language.
 - The rule that every name resolves at compile time (manifesto §6, spec §6.3) must hold across files too, including for the MCP edit gate: an edit may not leave a caller in another file broken.
 
-## 2. Decisions proposed
+## 2. Starting point: established module practice
 
-Each decision states its reason. Where the reason is a prediction, §6 names the measurement that revisits it.
+M1 adopts what mature module systems already ship and their style guides or tools enforce. Each row is one practice, where it is established, and the decision of §3 that takes it. §3 then adds what makes modules cheaper for an AI agent, where established practice is silent or leaves a choice open.
+
+| Practice | Established in | M1 |
+|---|---|---|
+| One file is one module, and its name follows from its path | Python, OCaml, Elm, Gleam, Haskell | D1, D7 |
+| Imports are explicit and resolve at compile time | Go, Elm, Gleam, OCaml, Haskell | D1, D5 |
+| Items of another module are used qualified | Go (`pkg.Name`), OCaml (`Module.x`), Elm and Gleam (`module.fn`), Haskell (`import qualified`) | D2 |
+| Items are private unless exported | Gleam and Zig (`pub`), Elm (`exposing`), Go (capitalised names), Swift (`internal` by default) | D3 |
+| An import cycle is an error | Go, Elm, Gleam, OCaml | D4 |
+| An unused import is an error | Go | AZ-E0210 |
+| The formatter sorts imports | gofmt, isort and ruff, clang-format (`SortIncludes`), dotnet format | D1 |
+| No wildcard imports | Google Java Style, PEP 8, Go linters (dot imports) | D2, D7 |
+| A module's interface can be read without its bodies | OCaml `.mli`, `go doc`, C# reference assemblies | D8 |
+| A changed interface re-checks its dependents only | OCaml (`.cmi`), GHC (interface hashes) | §5 |
+
+## 3. Decisions
+
+D1 to D6 take the practices of §2. Each decision states its reason. Where the reason is a prediction, §7 names the measurement that revisits it.
 
 **D1. A module is one file; `use` names a module.** After the `module Name` line and its blank line come the `use` lines, one per line, sorted by name (`azri fmt` sorts them), then one blank line:
 
@@ -45,7 +62,28 @@ effects: none
 
 **D6. The MCP edit gate checks every dependent.** An edit, or a transaction commit, commits only when no file of the workspace that reaches an edited file through `use` has an error. A changed `pub` signature that breaks a caller in another file is refused with that caller's diagnostics.
 
-## 3. Diagnostics
+D7 to D10 are the AI-friendly additions. Each one makes a name, a dependency or a blast radius answerable from one place, without reading or searching other files.
+
+**D7. One spelling per item, and the name gives the file.** Outside its module an item is written one way only, `Module.item`. There is no alias (`use X as Y`), re-export, wildcard or nested path. The module name and the file path determine each other: `Ledger` is `ledger.azr` and `ledger.azr` is `Ledger` (AZ-E0106).
+
+- A literal search for `Ledger.post` finds every use in the program. A rename is a mechanical text change, and a diff names the origin at every changed site.
+- A qualified name leads to its defining file with no search path, build file or index.
+- Established practice discourages wildcards and aliases (§2); M1 makes them unwritable, the stricter default first.
+
+**D8. A module's interface reads without its bodies.** MCP `read` with `view: "pub"` returns the outline of the module's `pub` items only (`Docs/reference/azri-mcp.md` §4), each followed by what `explain` gives for it: the signature, `effects:`, `requires:` and `ensures:`, and every field and variant of a `pub` type. No body text.
+
+- An agent that calls a module needs its contract, not its implementation.
+- The view is derived from the code, never written by hand, so it cannot drift from it. It is the same interface whose hash keys incremental checking (§5).
+
+**D9. `explain` lists the dependents of a `pub` item.** For a `pub` item, `explain` adds one `used: <file>:<line>` line per use site in the program. For a private item it adds `used: this file only`.
+
+- The list is exact, because every name resolves at compile time and has one spelling (D2, D7). An agent sees the blast radius of a signature change before it edits; D6 enforces the same set after.
+
+**D10. A diagnostic across modules names both sides.** When a diagnostic involves an item of another module (AZ-E0208, AZ-E0211, a type mismatch against a `pub` signature, a D6 refusal), it gives the use site's `file:line` and the definition's `file:line`. Its fix applies to one named file.
+
+- The agent reading the diagnostic does not open or search a second file to find the other side.
+
+## 4. Diagnostics
 
 The names group of the catalog (`Docs/reference/azri-toolchain.md`) ends at AZ-E0206. M1 adds:
 
@@ -66,7 +104,7 @@ Also:
 
 AZ-E0210 is an error, not a warning: the stricter default first (decide by measurement).
 
-## 4. Commands
+## 5. Commands
 
 | Command | M1 contract |
 |---|---|
@@ -75,7 +113,7 @@ AZ-E0210 is an error, not a warning: the stricter default first (decide by measu
 | `test <root>` | Runs the test blocks of every module, dependencies first, then each module's source order. Zero executed is still not a pass. |
 | `fmt <file>` | One file, as before, and sorts its `use` lines. |
 | `skeleton <file> <fn>` | As before. The result is checked as the program rooted at `<file>`. |
-| `mcp [<dir>]` | `check`, `test` and `run` take a root file. `read`, `edit` and `explain` work on one file, and `explain` follows `M.x` into another file. Transactions already span files (`Docs/reference/azri-mcp.md` §6); the edit gate is D6. |
+| `mcp [<dir>]` | `check`, `test` and `run` take a root file. `read`, `edit` and `explain` work on one file; `read` has the interface view (D8), and `explain` follows `M.x` into another file and lists the dependents of a `pub` item (D9). Transactions already span files (`Docs/reference/azri-mcp.md` §6); the edit gate is D6. |
 
 - The limits stay per file: AZ-E0704 (800 lines) and AZ-E0705 (80 statements per body).
 - A panic report and every diagnostic give `file:line`.
@@ -87,22 +125,23 @@ AZ-E0210 is an error, not a warning: the stricter default first (decide by measu
 
 The MVP target of under 100 ms per edit check on a 10k-line project (manifesto §13) applies to a 10k-line program of several modules.
 
-## 5. Cards
+## 6. Cards
 
 Each card declares `git diff --check` as its validation. The repository quality checks are the build and test gate. Docs travel with code.
 
 | Card | Scope | Done when |
 |---|---|---|
-| M1-1 | lexer, parser and fmt: `use` lines, `pub`; the grammar in `azri-mvp.md` §2 and the layout rule L2 | `use` and `pub` parse and format; fmt sorts `use` lines; the syntax errors of §3 |
-| M1-2 | the program loader and resolver: files, the `use` graph, qualified names, visibility; typing across modules | AZ-E0207 to AZ-E0212 each have a failing and a passing test; a three-module program checks clean |
+| M1-1 | lexer, parser and fmt: `use` lines, `pub`; the grammar in `azri-mvp.md` §2 and the layout rule L2 | `use` and `pub` parse and format; fmt sorts `use` lines; the syntax errors of §4 |
+| M1-2 | the program loader and resolver: files, the `use` graph, qualified names, visibility; typing across modules; diagnostics that name both sides (D10) | AZ-E0207 to AZ-E0212 each have a failing and a passing test; a three-module program checks clean; a cross-module diagnostic gives both `file:line` |
 | M1-3 | lowering and the VM link every module; `run` and `test` over the program; the CLI and toolchain §8 | a multi-file example in `examples/` runs and tests green on Windows and Linux |
-| M1-4 | MCP: the D6 edit gate, `explain` across files, the incremental key | an edit breaking a caller in another file is refused with that caller's diagnostic; the edit-check benchmark is measured on a multi-module program |
+| M1-4 | MCP: the D6 edit gate, `explain` across files with the dependents of a `pub` item (D9), the interface view (D8), the incremental key | an edit breaking a caller in another file is refused with that caller's diagnostic; `explain` on a `pub` item lists exactly its use sites; the interface view holds no body text; the edit-check benchmark is measured on a multi-module program |
 | M1-5 | `Docs/reference/azri-compact.md`: one module section the AZRI arms read | every example in it checks |
 
 M1-2 depends on M1-1; M1-3 and M1-4 depend on M1-2; M1-5 can run beside M1-3.
 
-## 6. Measurement
+## 7. Measurement
 
 - D2 is a prediction: qualified names cost tokens and buy locality. In `scale-1`, if AZ-E0201 qualification errors plus AZ-E0207 to AZ-E0212 are more than a quarter of the AZRI arms' checker rejections, D2 is revisited with an explicit import form as the alternative.
 - D3 is revisited if private-by-default causes more than a quarter of those rejections (AZ-E0208, AZ-E0211).
-- Neither threshold changes H-LH1–6 or their verdict.
+- D8 and D9 are predictions about what an agent reads. `scale-1` reports, per AZRI step, how often the interface view and `explain` are called and the bytes of source read. A tool no arm calls is a candidate for removal, not for a place in the reference.
+- None of these thresholds changes H-LH1–6 or their verdict.
