@@ -79,8 +79,8 @@ Gate 9 runs on the validate worker pool, per state and not per chain: per chain 
 When chain records are present, `report` adds a chain section per (model, arm), in `bench/ai/report_chains.cpp`. Groups 1–5 are the deciding measures, in the owner's order. Rows not yet reported are marked "to add":
 
 1. Repeated repairs:
-   - repair rounds in total, per unit and summed over units;
-   - repair rounds by step index;
+   - repair rounds in total, per unit and summed over units (to add);
+   - repair rounds by step index (to add);
    - steps green / total (implemented).
 2. Time:
    - per unit, the summed `seconds` of its steps (to add);
@@ -98,7 +98,7 @@ When chain records are present, `report` adds a chain section per (model, arm), 
    - mean horizon (steps green in a row from step 1, per unit);
    - tokens per green step by step index.
 
-The pairs on per-step first-pass with Wilson intervals are `azri-text vs python` and `azri-mcp vs python` (implemented). The same pairs against `cpp`, and on measures 1–5, are to add. The stop gate is unchanged.
+The pairs on per-step first-pass with Wilson intervals are `azri-text vs python` and `azri-mcp vs python` (implemented); `azri-text vs cpp` and `azri-mcp vs cpp` are to add. Measures 1–5 are compared arm by arm, one row per arm in each table. The stop gate is unchanged.
 
 The record-based rows marked "to add" (groups 1–4 and stage 4) are one card, LH-7. Stages 1–3 need the transcripts and are a second card, LH-8. Both run before chains-1.
 
