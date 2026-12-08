@@ -151,6 +151,18 @@ TEST_CASE("claude argv per arm") {
                     "--mcp-config",
                     R"({"mcpServers":{"azri":{"command":"C:\\tools\\azri.exe","args":["mcp","."]}}})"});
     CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_mcp, azri) == mcp_arm);
+
+    // azri-skel: azri-mcp's argv, and only its allowed tools add the skeleton tool.
+    const std::size_t allowed_index = common.size() + 2;
+    std::vector<std::string> skel_argv = mcp_arm;
+    skel_argv[allowed_index] += ",mcp__azri__skeleton";
+    CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_skel, azri) == skel_argv);
+    CHECK(skel_argv[allowed_index] ==
+          "Bash(bash test.sh),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
+          "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain,"
+          "mcp__azri__skeleton");
+    CHECK(mcp_arm[allowed_index].find("skeleton") == std::string::npos);
+    CHECK(mcp_arm[allowed_index - 1] == "--allowedTools");
 }
 
 TEST_CASE("arm names round-trip") {
@@ -159,9 +171,27 @@ TEST_CASE("arm names round-trip") {
     }
     CHECK(azri::ai::arm_name(Arm::azri_text) == "azri-text");
     CHECK(azri::ai::arm_name(Arm::azri_mcp) == "azri-mcp");
+    CHECK(azri::ai::arm_name(Arm::azri_skel) == "azri-skel");
     CHECK_FALSE(azri::ai::parse_arm("azri").has_value());
     CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
     CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);
+}
+
+TEST_CASE("azri-skel is a known arm but not a default arm") {
+    CHECK(azri::ai::parse_arm("azri-skel") == Arm::azri_skel);
+    CHECK(azri::ai::arm_lang(Arm::azri_skel) == azri::ai::Lang::azri);
+    CHECK(azri::ai::is_azri_arm(Arm::azri_skel));
+    CHECK(azri::ai::is_mcp_arm(Arm::azri_skel));
+    CHECK(azri::ai::is_mcp_arm(Arm::azri_mcp));
+    CHECK_FALSE(azri::ai::is_mcp_arm(Arm::azri_text));
+    CHECK((azri::ai::all_arms.size() == 4U));
+    for (const Arm arm : azri::ai::all_arms) {
+        CHECK(arm != Arm::azri_skel);
+    }
+    CHECK((azri::ai::known_arms.size() == 5U));
+    for (const Arm arm : azri::ai::known_arms) {
+        CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
+    }
 }
 
 TEST_CASE("first message of an AZRI arm, greenfield") {
@@ -205,6 +235,44 @@ TEST_CASE("first message of an AZRI arm, greenfield") {
                    "transaction, check, test, run, explain); you have no file tools.\n") !=
           std::string::npos);
     CHECK(mcp.find("Use the Read, Edit and Write tools") == std::string::npos);
+    CHECK(mcp.find("Templates:") == std::string::npos);
+    CHECK(mcp.find("skeleton") == std::string::npos);
+}
+
+// azri-skel's first message is azri-mcp's with the tool line replaced and the
+// templates paragraph inserted before the last line, byte for byte.
+TEST_CASE("first message of azri-skel") {
+    const std::string mcp_tool_line =
+        "Read and change the program only through the azri tools (read, edit, transaction, "
+        "check, test, run, explain); you have no file tools.\n";
+    const std::string skel_tool_line =
+        "Read and change the program only through the azri tools (read, edit, transaction, "
+        "check, test, run, explain, skeleton); you have no file tools.\n";
+    const std::string paragraph =
+        "Templates: for a function whose structure is routine, first write only its signature "
+        "with the body `hole` and call the check tool. If that function's AZ-H0001 task lists "
+        "`templates:`, call the skeleton tool with the file and the function name: it inserts "
+        "tested structure and new part functions whose bodies are `hole`. Then write only those "
+        "bodies. `run` and `test` refuse a program that still has a hole.\n";
+    const std::string last_line =
+        "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
+        "command allowed, and other shell commands are refused. Stop when you are done.\n";
+
+    std::string expected = azri::ai::first_message(Arm::azri_mcp, greenfield_task(), "", "R\n");
+    const std::size_t tool = expected.find(mcp_tool_line);
+    REQUIRE((tool != std::string::npos));
+    expected.replace(tool, mcp_tool_line.size(), skel_tool_line);
+    const std::size_t last = expected.find(last_line);
+    REQUIRE((last != std::string::npos));
+    expected.insert(last, paragraph + "\n");
+    CHECK(azri::ai::first_message(Arm::azri_skel, greenfield_task(), "", "R\n") == expected);
+    CHECK(expected.ends_with(skel_tool_line + "\n" + paragraph + "\n" + last_line));
+
+    // Brownfield too: the reference, the description and the task are azri-mcp's.
+    std::string brown = azri::ai::first_message(Arm::azri_mcp, brownfield_task(), "D\n", "R\n");
+    brown.replace(brown.find(mcp_tool_line), mcp_tool_line.size(), skel_tool_line);
+    brown.insert(brown.find(last_line), paragraph + "\n");
+    CHECK(azri::ai::first_message(Arm::azri_skel, brownfield_task(), "D\n", "R\n") == brown);
 }
 
 TEST_CASE("first message of a text arm, brownfield") {

@@ -425,3 +425,134 @@ TEST_CASE("the report lists unusable records and leaves them out of the tables")
     CHECK(has(report, "- record 2: duplicate key 'm/python/t0'"));
     CHECK(has(report, "| m | python | 1 |"));
 }
+
+// azri-skel is opt-in. A records file without it must print exactly what the report
+// printed before the arm existed: the same three pairs, the same two diagnostics
+// sections and the same gate, and no mention of azri-skel.
+TEST_CASE("a report without azri-skel records is the report of the four arms") {
+    const std::string empty =
+        "# AZRI AI benchmark report\n"
+        "\n"
+        "0 usable runs of 0 records. A rate over fewer than 20 runs is not reported; intervals "
+        "are Wilson 95%.\n"
+        "\n"
+        "## All tasks\n"
+        "\n"
+        "No runs.\n"
+        "\n"
+        "## Brownfield tasks\n"
+        "\n"
+        "No runs.\n"
+        "\n"
+        "## Greenfield tasks\n"
+        "\n"
+        "No runs.\n"
+        "\n"
+        "## Pairs\n"
+        "\n"
+        "First-pass counts on the tasks both arms ran. `azri-mcp vs azri-text` is the tool "
+        "effect and `azri-text vs python` the language effect.\n"
+        "\n"
+        "No runs.\n"
+        "\n"
+        "## Diagnostics\n"
+        "\n"
+        "### azri-text\n"
+        "\n"
+        "No diagnostics.\n"
+        "\n"
+        "### azri-mcp\n"
+        "\n"
+        "No diagnostics.\n"
+        "\n"
+        "## Stop gate\n"
+        "\n"
+        "ahead 0 of 0, parity 0 of 0, behind 0 of 0\n"
+        "\n"
+        "stop gate: not decided (n < 20)\n";
+    CHECK(azri::ai::render_report({}) == empty);
+
+    std::vector<Json> records;
+    for (const char* arm : {"python", "azri-text", "azri-mcp"}) {
+        records.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    const std::string report = azri::ai::render_report(records);
+    CHECK_FALSE(has(report, "azri-skel"));
+    CHECK_FALSE(has(report, "template effect"));
+    const std::size_t pairs_at = report.find("## Pairs");
+    REQUIRE((pairs_at != std::string::npos));
+    const std::string expected_tail =
+        "## Pairs\n"
+        "\n"
+        "First-pass counts on the tasks both arms ran. `azri-mcp vs azri-text` is the tool "
+        "effect and `azri-text vs python` the language effect.\n"
+        "\n"
+        "### m\n"
+        "\n"
+        "| pair | common tasks | both | only first | only second | neither |\n"
+        "|---|---|---|---|---|---|\n"
+        "| azri-mcp vs python | 1 | 1 | 0 | 0 | 0 |\n"
+        "| azri-mcp vs azri-text | 1 | 1 | 0 | 0 | 0 |\n"
+        "| azri-text vs python | 1 | 1 | 0 | 0 | 0 |\n"
+        "\n"
+        "## Diagnostics\n"
+        "\n"
+        "### azri-text\n"
+        "\n"
+        "No diagnostics.\n"
+        "\n"
+        "### azri-mcp\n"
+        "\n"
+        "No diagnostics.\n"
+        "\n"
+        "## Stop gate\n"
+        "\n"
+        "### m\n"
+        "\n"
+        "azri-mcp vs python: n=1 vs 1 (< 20, not reported)\n"
+        "\n"
+        "ahead 0 of 0, parity 0 of 0, behind 0 of 0\n"
+        "\n"
+        "stop gate: not decided (n < 20)\n";
+    CHECK(report.substr(pairs_at) == expected_tail);
+}
+
+TEST_CASE("the report shows azri-skel as the fifth arm and the pair azri-skel vs azri-mcp") {
+    std::vector<Json> records;
+    for (const char* arm : {"python", "cpp", "azri-text", "azri-mcp"}) {
+        records.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    const std::string before = azri::ai::render_report(records);
+    // The skeleton run failed first time (one repair round) and met AZ-H0001 twice.
+    records.push_back(parsed(record_text("m", "azri-skel", "t0", false, 1, 100, "brownfield",
+                                         R"({"AZ-H0001":2})")));
+    CHECK(azri::ai::record_errors(records).empty());
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "5 usable runs of 5 records."));
+
+    // Table rows: azri-skel comes after azri-mcp.
+    const std::size_t mcp_row = report.find("| m | azri-mcp | 1 |");
+    const std::size_t skel_row = report.find("| m | azri-skel | 1 |");
+    REQUIRE((mcp_row != std::string::npos));
+    REQUIRE((skel_row != std::string::npos));
+    CHECK((mcp_row < skel_row));
+
+    // Pairs: the three old rows, then the template effect (skel first, mcp second).
+    CHECK(has(report, " `azri-skel vs azri-mcp` is the template effect.\n\n### m\n"));
+    CHECK(has(report, "| azri-text vs python | 1 | 1 | 0 | 0 | 0 |\n"
+                      "| azri-skel vs azri-mcp | 1 | 0 | 0 | 1 | 0 |\n\n"));
+
+    // Diagnostics: azri-skel after azri-mcp, with its own counts.
+    const std::size_t diag = report.find("## Diagnostics");
+    REQUIRE((diag != std::string::npos));
+    const std::string diagnostics = report.substr(diag);
+    CHECK((diagnostics.find("### azri-mcp") < diagnostics.find("### azri-skel")));
+    CHECK(has(diagnostics, "### azri-skel\n\n| code | count | runs |\n|---|---|---|\n| AZ-H0001 | 2 | 1 |\n"));
+
+    // The stop gate is azri-mcp vs python and does not change.
+    const std::size_t gate = report.find("## Stop gate");
+    const std::size_t gate_before = before.find("## Stop gate");
+    REQUIRE((gate != std::string::npos));
+    REQUIRE((gate_before != std::string::npos));
+    CHECK(report.substr(gate) == before.substr(gate_before));
+}

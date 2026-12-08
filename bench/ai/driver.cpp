@@ -37,6 +37,9 @@ constexpr std::string_view mcp_tools = "Bash";
 constexpr std::string_view mcp_allowed =
     "Bash(bash test.sh),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
     "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain";
+constexpr std::string_view skel_allowed =
+    "Bash(bash test.sh),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
+    "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain,mcp__azri__skeleton";
 
 constexpr std::string_view reference_intro =
     "The program is written in AZRI, a new language. Its reference follows between the lines "
@@ -48,6 +51,17 @@ constexpr std::string_view text_tool_line = "Use the Read, Edit and Write tools 
 constexpr std::string_view mcp_tool_line =
     "Read and change the program only through the azri tools (read, edit, transaction, check, "
     "test, run, explain); you have no file tools.\n";
+// The azri-skel arm (Docs/measurements/2026-12-07-p3.md): azri-mcp plus the
+// skeleton tool, its name in the tool line, and the templates paragraph.
+constexpr std::string_view skel_tool_line =
+    "Read and change the program only through the azri tools (read, edit, transaction, check, "
+    "test, run, explain, skeleton); you have no file tools.\n";
+constexpr std::string_view templates_paragraph =
+    "Templates: for a function whose structure is routine, first write only its signature with "
+    "the body `hole` and call the check tool. If that function's AZ-H0001 task lists "
+    "`templates:`, call the skeleton tool with the file and the function name: it inserts "
+    "tested structure and new part functions whose bodies are `hole`. Then write only those "
+    "bodies. `run` and `test` refuse a program that still has a hole.\n";
 constexpr std::string_view last_line =
     "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
     "command allowed, and other shell commands are refused. Stop when you are done.\n";
@@ -494,43 +508,11 @@ Json round_json(const RoundRecord& round) {
 
 }  // namespace
 
-std::string_view arm_name(Arm arm) {
-    switch (arm) {
-    case Arm::python:
-        return "python";
-    case Arm::cpp:
-        return "cpp";
-    case Arm::azri_text:
-        return "azri-text";
-    case Arm::azri_mcp:
-        break;
-    }
-    return "azri-mcp";
-}
-
-std::optional<Arm> parse_arm(std::string_view name) {
-    for (const Arm arm : all_arms) {
-        if (arm_name(arm) == name) {
-            return arm;
-        }
-    }
-    return std::nullopt;
-}
-
-Lang arm_lang(Arm arm) {
-    if (arm == Arm::python) {
-        return Lang::python;
-    }
-    return arm == Arm::cpp ? Lang::cpp : Lang::azri;
-}
-
-bool is_azri_arm(Arm arm) {
-    return arm == Arm::azri_text || arm == Arm::azri_mcp;
-}
-
 std::vector<std::string> claude_argv(const fs::path& claude, std::string_view model, Arm arm,
                                      const fs::path& azri) {
-    const bool mcp = arm == Arm::azri_mcp;
+    const bool mcp = is_mcp_arm(arm);
+    const std::string_view allowed =
+        arm == Arm::azri_skel ? skel_allowed : (mcp ? mcp_allowed : text_allowed);
     std::vector<std::string> argv{path_utf8(claude),
                                   "-p",
                                   "--input-format",
@@ -550,7 +532,7 @@ std::vector<std::string> claude_argv(const fs::path& claude, std::string_view mo
                                   "--tools",
                                   std::string(mcp ? mcp_tools : text_tools),
                                   "--allowedTools",
-                                  std::string(mcp ? mcp_allowed : text_allowed)};
+                                  std::string(allowed)};
     if (mcp) {
         Json args = Json::make_array();
         args.push_back(Json::make_string("mcp"));
@@ -593,7 +575,12 @@ std::string first_message(Arm arm, const Task& task, std::string_view descriptio
     append_block(task_part, task.prompt);
     parts.push_back(std::move(task_part));
     parts.push_back(visible_part(task.visible));
-    parts.emplace_back(arm == Arm::azri_mcp ? mcp_tool_line : text_tool_line);
+    if (arm == Arm::azri_skel) {
+        parts.emplace_back(skel_tool_line);
+        parts.emplace_back(templates_paragraph);
+    } else {
+        parts.emplace_back(arm == Arm::azri_mcp ? mcp_tool_line : text_tool_line);
+    }
     parts.emplace_back(last_line);
     return join_parts(parts);
 }

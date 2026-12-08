@@ -22,10 +22,12 @@ constexpr double z_value = 1.959963984540054;
 // A rate over fewer runs than this is not reported.
 constexpr std::int64_t min_reported = 20;
 
-constexpr std::array<std::string_view, 4> arm_names{"python", "cpp", "azri-text", "azri-mcp"};
+constexpr std::array<std::string_view, 5> arm_names{"python", "cpp", "azri-text", "azri-mcp",
+                                                    "azri-skel"};
 constexpr std::size_t python_arm = 0;
 constexpr std::size_t text_arm = 2;
 constexpr std::size_t mcp_arm = 3;
+constexpr std::size_t skel_arm = 4;
 
 std::size_t arm_index(std::string_view arm) {
     for (std::size_t index = 0; index < arm_names.size(); ++index) {
@@ -445,16 +447,35 @@ std::string pair_row(const ArmRuns& arms, const Pair& pair) {
            " | " + count_text(neither) + " |\n";
 }
 
+// True when some model has a record of azri-skel. The arm is opt-in: without such a
+// record the Pairs and Diagnostics sections are exactly what they were before it.
+bool has_skel(const Models& models) {
+    for (const auto& [model, arms] : models) {
+        if (!arms[skel_arm].empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string render_pairs(const Models& models) {
+    const bool skel = has_skel(models);
     std::string out = "## Pairs\n\n"
                       "First-pass counts on the tasks both arms ran. `azri-mcp vs azri-text` is the "
-                      "tool effect and `azri-text vs python` the language effect.\n\n";
+                      "tool effect and `azri-text vs python` the language effect.";
+    if (skel) {
+        out += " `azri-skel vs azri-mcp` is the template effect.";
+    }
+    out += "\n\n";
     for (const auto& [model, arms] : models) {
         out += "### " + model + "\n\n";
         out += "| pair | common tasks | both | only first | only second | neither |\n";
         out += "|---|---|---|---|---|---|\n";
         for (const Pair& pair : pairs) {
             out += pair_row(arms, pair);
+        }
+        if (skel) {
+            out += pair_row(arms, Pair{skel_arm, mcp_arm});
         }
         out += "\n";
     }
@@ -496,7 +517,11 @@ std::vector<DiagnosticCount> count_diagnostics(const std::vector<const Run*>& ru
 
 std::string render_diagnostics(const Models& models) {
     std::string out = "## Diagnostics\n\n";
-    for (const std::size_t arm : {text_arm, mcp_arm}) {
+    std::vector<std::size_t> shown{text_arm, mcp_arm};
+    if (has_skel(models)) {
+        shown.push_back(skel_arm);
+    }
+    for (const std::size_t arm : shown) {
         RunList runs;
         for (const auto& [model, arms] : models) {
             runs.insert(runs.end(), arms[arm].begin(), arms[arm].end());

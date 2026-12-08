@@ -2,8 +2,9 @@
 
 // The `run` driver of the AI benchmark (Docs/plans/2026-12-07-azri-p3.md, card
 // P3-02; protocol: Docs/measurements/2026-12-07-p3.md, section Protocol): the
-// four arms, the Claude argv, the first and repair messages, the seeded
-// schedule with resume, one run of up to 4 rounds, and its run record.
+// arms (four by default, plus the opt-in azri-skel), the Claude argv, the first
+// and repair messages, the seeded schedule with resume, one run of up to 4
+// rounds, and its run record.
 
 #include <array>
 #include <chrono>
@@ -25,24 +26,32 @@
 
 namespace azri::ai {
 
-enum class Arm { python, cpp, azri_text, azri_mcp };
+enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel };
 
+// The default arm list of `run`: the four arms of the first measurement. azri-skel
+// is opt-in (`--arms azri-skel`), so it is not here.
 inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
+// Every arm that `--arms` accepts.
+inline constexpr std::array<Arm, 5> known_arms{Arm::python, Arm::cpp, Arm::azri_text,
+                                               Arm::azri_mcp, Arm::azri_skel};
 inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
                                                                 "claude-sonnet-5-5"};
 inline constexpr std::size_t max_rounds = 4;
 inline constexpr std::chrono::seconds round_limit{900};
 inline constexpr std::chrono::seconds exit_limit{30};
 
-std::string_view arm_name(Arm arm);                // python | cpp | azri-text | azri-mcp
-std::optional<Arm> parse_arm(std::string_view name);
+// python | cpp | azri-text | azri-mcp | azri-skel (bench/ai/arm.cpp)
+std::string_view arm_name(Arm arm);
+std::optional<Arm> parse_arm(std::string_view name);  // over known_arms
 Lang arm_lang(Arm arm);
-bool is_azri_arm(Arm arm);
+bool is_azri_arm(Arm arm);  // loads the AZRI reference: azri-text, azri-mcp, azri-skel
+bool is_mcp_arm(Arm arm);   // runs through `azri mcp`: azri-mcp, azri-skel
 
 // <claude> -p --input-format stream-json --output-format stream-json --verbose
 //   --model <m> --restricted --strict-mcp-config --permission-prompts none
 //   --no-session-persistence --max-turns 40 --tools <T> --allowedTools <A>
-//   [--mcp-config <J>]   (azri-mcp only; J names `azri` as the server command)
+//   [--mcp-config <J>]   (azri-mcp and azri-skel; J names `azri` as the server command;
+//                         azri-skel's A is azri-mcp's plus mcp__azri__skeleton)
 std::vector<std::string> claude_argv(const std::filesystem::path& claude, std::string_view model,
                                      Arm arm, const std::filesystem::path& azri);
 

@@ -56,6 +56,17 @@ add_test(NAME azri_ai_run_fake
     "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
+# The same run for the opt-in arm: `--arms azri-skel` runs that arm and only that
+# arm (one record, key .../azri-skel/...). Its own OUT: ctest may run tests in parallel.
+add_test(NAME azri_ai_run_fake_skel
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_skel"
+    -DARM=azri-skel
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
+
 # `run` refuses a --models element that is not a plain name: each one becomes
 # part of a directory under --work and --transcripts.
 add_test(NAME azri_ai_run_bad_model

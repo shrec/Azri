@@ -23,12 +23,17 @@ endfunction()
 # A record left by an earlier run would be resumed (skipped): start clean.
 file(REMOVE_RECURSE "${OUT}")
 set(ENV{AZRI_AI_FAKE_DIR} "${FIXTURES}/fake")
-set(key "claude-sonnet-5-5/azri-text/green-reverse")
-set(key_dir "claude-sonnet-5-5_azri-text_green-reverse")
+# -DARM=<arm> picks the arm under test: azri-text by default, azri-skel for the
+# opt-in arm (`--arms azri-skel` must run that arm and no other).
+if(NOT DEFINED ARM)
+  set(ARM azri-text)
+endif()
+set(key "claude-sonnet-5-5/${ARM}/green-reverse")
+set(key_dir "claude-sonnet-5-5_${ARM}_green-reverse")
 
 execute_process(
   COMMAND "${BENCH}" run --label fake --claude "${FAKE}" --root "${FIXTURES}"
-    --models claude-sonnet-5-5 --arms azri-text --tasks green-reverse
+    --models claude-sonnet-5-5 --arms ${ARM} --tasks green-reverse
     --results "${OUT}/runs.jsonl" --transcripts "${OUT}/transcripts" --work "${OUT}/work"
   OUTPUT_VARIABLE stdout
   ERROR_VARIABLE stderr
@@ -56,7 +61,13 @@ function(expect expected)
 endfunction()
 
 expect("${key}" key)
+expect("${ARM}" arm)
 expect(ok status)
+# Every AZRI arm (azri-text, azri-skel) loads the reference: reference_bytes is a number.
+string(JSON reference_type ERROR_VARIABLE reference_error TYPE "${record}" reference_bytes)
+if(reference_error OR NOT reference_type STREQUAL "NUMBER")
+  fail("reference_bytes is '${reference_type}', expected NUMBER (${reference_error}):\n${record}")
+endif()
 expect(OFF first_pass)
 expect(ON first_build_ok)
 expect(ON green)

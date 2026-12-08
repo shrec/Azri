@@ -188,8 +188,8 @@ bool valid_opencode_model(std::string_view id) {
 }
 
 std::string opencode_json(Arm arm, const fs::path& azri) {
-    const bool mcp = arm == Arm::azri_mcp;
-    const std::string files = mcp ? "deny" : "allow";  // azri-mcp has no file tools
+    const bool mcp = is_mcp_arm(arm);
+    const std::string files = mcp ? "deny" : "allow";  // azri-mcp and azri-skel have no file tools
     Json permission = Json::make_object();
     permission.set("edit", Json::make_string(files));
     permission.set("read", Json::make_string(files));
