@@ -49,9 +49,23 @@ TypedProgram check_types(const ast::File& file, const ResolvedProgram& program,
 }
 
 TypedProgram check_types(const SourceFile& source, const ast::File& file,
-                         const ResolvedProgram& program, DiagnosticSink& sink) {
-    typecheck_detail::Checker checker(file, program, &source, sink);
+                         const ResolvedProgram& program, DiagnosticSink& sink,
+                         const CheckOptions& options) {
+    typecheck_detail::Checker checker(file, program, &source, sink, options);
     return checker.run();
+}
+
+std::optional<CallRule> parse_call_rule(std::string_view text) {
+    if (text == "named-user") {
+        return CallRule::named_user;
+    }
+    if (text == "named-all") {
+        return CallRule::named_all;
+    }
+    if (text == "optional-names") {
+        return CallRule::optional_names;
+    }
+    return std::nullopt;
 }
 
 void report_missing_entry(const ast::File& file, const TypedProgram& typed, DiagnosticSink& sink) {
@@ -66,8 +80,13 @@ void report_missing_entry(const ast::File& file, const TypedProgram& typed, Diag
 namespace typecheck_detail {
 
 Checker::Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-                 DiagnosticSink& sink)
-    : file_(file), program_(program), source_(source), sink_(sink), error_(error_type()) {}
+                 DiagnosticSink& sink, const CheckOptions& options)
+    : file_(file),
+      program_(program),
+      source_(source),
+      sink_(sink),
+      options_(options),
+      error_(error_type()) {}
 
 TypedProgram Checker::run() {
     out_.local_types.assign(program_.locals.size(), error_);

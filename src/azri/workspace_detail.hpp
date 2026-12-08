@@ -34,8 +34,9 @@ struct FileState {
     bool has_errors() const { return checked.has_errors(); }
 };
 
-// Lexes, parses and (when it parses) checks `text` as the file `file`.
-FileState analyze(const std::string& file, std::string text);
+// Lexes, parses and (when it parses) checks `text` as the file `file`, under the
+// call rule of `options` (typecheck.hpp; experiment only).
+FileState analyze(const std::string& file, std::string text, const CheckOptions& options = {});
 
 // The rendered diagnostics of `state`.
 std::string diagnostics_text(const FileState& state);

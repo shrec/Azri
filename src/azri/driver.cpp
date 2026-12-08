@@ -38,7 +38,7 @@ void check_layout(const SourceFile& source, const ast::File& file, DiagnosticSin
 
 enum class Mode { check, run, test };
 
-CheckResult run_stages(const SourceFile& source, Mode mode) {
+CheckResult run_stages(const SourceFile& source, Mode mode, const CheckOptions& options) {
     CheckResult result;
     DiagnosticSink sink;
 
@@ -53,7 +53,8 @@ CheckResult run_stages(const SourceFile& source, Mode mode) {
         resolved = std::make_unique<ResolvedProgram>(resolve(source, *file, sink));
     }
     if (resolved && !sink.has_errors()) {
-        typed = std::make_unique<TypedProgram>(check_types(source, *file, *resolved, sink));
+        typed = std::make_unique<TypedProgram>(
+            check_types(source, *file, *resolved, sink, options));
         if (mode == Mode::run) {
             report_missing_entry(*file, *typed, sink);
         }
@@ -93,16 +94,16 @@ bool CheckResult::has_errors() const {
     });
 }
 
-CheckResult check_source(const SourceFile& source) {
-    return run_stages(source, Mode::check);
+CheckResult check_source(const SourceFile& source, const CheckOptions& options) {
+    return run_stages(source, Mode::check, options);
 }
 
-CheckResult check_source_for_run(const SourceFile& source) {
-    return run_stages(source, Mode::run);
+CheckResult check_source_for_run(const SourceFile& source, const CheckOptions& options) {
+    return run_stages(source, Mode::run, options);
 }
 
-CheckResult check_source_for_test(const SourceFile& source) {
-    return run_stages(source, Mode::test);
+CheckResult check_source_for_test(const SourceFile& source, const CheckOptions& options) {
+    return run_stages(source, Mode::test, options);
 }
 
 }  // namespace azri

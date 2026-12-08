@@ -349,7 +349,7 @@ std::string Workspace::sync(const std::string& file, std::optional<std::string>&
         return {};
     }
     const bool reloaded = cached != cache_.end();
-    cache_[file] = std::make_shared<Entry>(analyze(file, std::move(disk.bytes)));
+    cache_[file] = std::make_shared<Entry>(analyze(file, std::move(disk.bytes), check_options_));
     return reloaded ? "reloaded " + file + "\n" : std::string();
 }
 
@@ -448,7 +448,8 @@ Reply Workspace::edit(const EditRequest& request) {
     if (!formatted.text) {
         return refuse(loaded.prefix, "does not parse", formatted.diagnostics);
     }
-    const auto entry = std::make_shared<Entry>(analyze(request.file, std::move(*formatted.text)));
+    const auto entry = std::make_shared<Entry>(
+        analyze(request.file, std::move(*formatted.text), check_options_));
     if (!entry->parses) {
         return refuse(loaded.prefix, "does not parse", diagnostics_text(*entry));
     }
@@ -737,7 +738,8 @@ Reply Workspace::execute(Command command, std::string_view file,
     BoundedOutput out;  // kMaxRunOutputBytes each, so a print loop cannot flood a reply
     BoundedOutput err;
     const int code = run_command_with_receipt(command, *loaded.entry->source, native(root_, file),
-                                              args, false, out.stream(), err.stream(), hooks);
+                                              args, false, out.stream(), err.stream(), hooks,
+                                              check_options_);
     return Reply{true, loaded.prefix + "exit " + std::to_string(code) + "\n" + out.text() +
                            (err.empty() ? std::string() : "--- stderr\n" + err.text())};
 }

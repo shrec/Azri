@@ -47,6 +47,11 @@ public:
     void set_step_limit(std::uint64_t limit) { step_limit_ = limit; }
     std::uint64_t step_limit() const { return step_limit_; }
 
+    // The call rule every file is checked under (experiment only, typecheck.hpp):
+    // set once before serving; files already cached keep the rule they were checked under.
+    void set_check_options(const CheckOptions& options) { check_options_ = options; }
+    const CheckOptions& check_options() const { return check_options_; }
+
     explicit Workspace(std::filesystem::path root, std::string default_author = "unknown")
         : root_(std::move(root)), default_author_(std::move(default_author)) {}
 
@@ -130,6 +135,7 @@ private:
     std::map<std::string, std::shared_ptr<Entry>> cache_;  // the disk view, by workspace path
     std::optional<Transaction> transaction_;
     std::uint64_t step_limit_ = default_step_limit;
+    CheckOptions check_options_;
 };
 
 }  // namespace azri

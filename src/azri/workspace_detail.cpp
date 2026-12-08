@@ -13,7 +13,7 @@
 
 namespace azri::workspace_detail {
 
-FileState analyze(const std::string& file, std::string text) {
+FileState analyze(const std::string& file, std::string text, const CheckOptions& options) {
     FileState state;
     state.hash = hash16(text);
     state.source = std::make_unique<SourceFile>(file, std::move(text));
@@ -26,7 +26,7 @@ FileState analyze(const std::string& file, std::string text) {
     }
     state.parses = true;
     state.items = outline(*state.source, tree);
-    state.checked = check_source(*state.source);
+    state.checked = check_source(*state.source, options);
     return state;
 }
 

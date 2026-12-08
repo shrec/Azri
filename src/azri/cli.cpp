@@ -161,6 +161,7 @@ struct Job {
     bool json;
     std::ostream& out;
     std::ostream& err;
+    const CheckOptions& options;
 };
 
 // The static check, then lowering. After an error nothing is lowered: the
@@ -168,8 +169,8 @@ struct Job {
 std::optional<ir::Module> compile(const Job& job, bool for_run) {
     const SourceFile& source = job.source;
     // Both refuse a program with a hole (AZ-E0111); `check` alone lists it.
-    const CheckResult checked =
-        for_run ? check_source_for_run(source) : check_source_for_test(source);
+    const CheckResult checked = for_run ? check_source_for_run(source, job.options)
+                                        : check_source_for_test(source, job.options);
     emit_diagnostics(source, with_receipt_warning(job.receipt_file, checked.diagnostics), job.json,
                      job.err);
     if (checked.has_errors()) {
@@ -179,7 +180,7 @@ std::optional<ir::Module> compile(const Job& job, bool for_run) {
 }
 
 int command_check(const Job& job) {
-    const CheckResult checked = check_source(job.source);
+    const CheckResult checked = check_source(job.source, job.options);
     emit_diagnostics(job.source, with_receipt_warning(job.receipt_file, checked.diagnostics),
                      job.json, job.err);
     return checked.has_errors() ? exit_diagnostics : exit_ok;
@@ -418,19 +419,29 @@ int command_skeleton(std::span<const std::string_view> args, std::ostream& out,
 }
 
 int dispatch(const Invocation& invocation, const SourceFile& source, std::ostream& out,
-             std::ostream& err) {
+             std::ostream& err, const CheckOptions& options) {
     if (invocation.command == "fmt") {
         return command_fmt(invocation, source, err);
     }
     const Command command = invocation.command == "check" ? Command::check
                             : invocation.command == "run" ? Command::run
                                                           : Command::test;
-    return run_command(command, source, invocation.program_args, invocation.json, out, err);
+    return run_command(command, source, invocation.program_args, invocation.json, out, err, {},
+                       options);
 }
 
 }  // namespace
 
-int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err) {
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
+            std::optional<std::string_view> call_rule) {
+    CheckOptions options;
+    if (call_rule) {
+        const std::optional<CallRule> rule = parse_call_rule(*call_rule);
+        if (!rule) {
+            return usage_error(err, unknown_call_rule_reason(*call_rule));
+        }
+        options.call_rule = *rule;
+    }
     if (args.empty()) {
         err << usage;
         return exit_usage;
@@ -454,21 +465,27 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
         return usage_error(err, "cannot read '" + invocation.path + "': " + *reason);
     }
     const SourceFile source(invocation.path, std::move(text));
-    return dispatch(invocation, source, out, err);
+    return dispatch(invocation, source, out, err, options);
+}
+
+std::string unknown_call_rule_reason(std::string_view value) {
+    return "unknown AZRI_CALL_RULE value '" + std::string(value) +
+           "' (expected named-user, named-all or optional-names)";
 }
 
 int run_command(Command command, const SourceFile& source,
                 std::span<const std::string_view> program_args, bool json, std::ostream& out,
-                std::ostream& err, const RunHooks& hooks) {
+                std::ostream& err, const RunHooks& hooks, const CheckOptions& options) {
     return run_command_with_receipt(command, source, std::filesystem::path(source.path()),
-                                    program_args, json, out, err, hooks);
+                                    program_args, json, out, err, hooks, options);
 }
 
 int run_command_with_receipt(Command command, const SourceFile& source,
                              const std::filesystem::path& receipt_file,
                              std::span<const std::string_view> program_args, bool json,
-                             std::ostream& out, std::ostream& err, const RunHooks& hooks) {
-    const Job job{source, receipt_file, json, out, err};
+                             std::ostream& out, std::ostream& err, const RunHooks& hooks,
+                             const CheckOptions& options) {
+    const Job job{source, receipt_file, json, out, err, options};
     RunHooks run_hooks = hooks;
     run_hooks.json_panic = json;
     switch (command) {

@@ -282,12 +282,30 @@ struct TypedProgram {
     const Type* semantic_base(const Type& type) const;
 };
 
+// The call rule of the R1 experiment (`Docs/specs/2026-12-09-azri-regularity.md`
+// §2), chosen per run by the environment variable AZRI_CALL_RULE, which only the
+// `azri` program reads. `named_user` is the reference rule: user functions and
+// `create` take named arguments, every other built-in positional ones.
+// `named_all`: every call of a function, built-in or method takes named
+// arguments. `optional_names`: a call is all positional or all named.
+// Constructors and patterns (`Some(x)`, `Enum.Variant(x)`) are unaffected.
+enum class CallRule : std::uint8_t { named_user, named_all, optional_names };
+
+// What a check is told besides the program; the default is the reference rule.
+struct CheckOptions {
+    CallRule call_rule = CallRule::named_user;
+};
+
+// "named-user", "named-all" or "optional-names"; any other text is no rule.
+std::optional<CallRule> parse_call_rule(std::string_view text);
+
 // Checks `file` per reference §4, §5.2-§5.4 and §5.7; see the stage split
 // above. Without a SourceFile the source-byte checks listed above are skipped.
 TypedProgram check_types(const ast::File& file, const ResolvedProgram& program,
                          DiagnosticSink& sink);
 TypedProgram check_types(const SourceFile& source, const ast::File& file,
-                         const ResolvedProgram& program, DiagnosticSink& sink);
+                         const ResolvedProgram& program, DiagnosticSink& sink,
+                         const CheckOptions& options = {});
 
 // §5.7: `azri run` needs an `entry main`; reports AZ-E0701 when `typed` has
 // none. `check` and `test` never call it.
