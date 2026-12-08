@@ -68,3 +68,5 @@ The catalog grows by measurement: a template is added when its structure recurs 
 ## 5. Measuring again
 
 After E2-01..05: rebuild release, run the AZRI arms on the same tasks and seed, and report first-pass, AZ-E0602/E0603 counts, helper functions written, output tokens and cost per run against first-1. Templates get their own arm (with and without `azri skeleton`), as manifesto §11 asks.
+
+As measured (e2-1, 282 runs; the numbers are in `Docs/measurements/2026-12-07-p3.md`, section "Results: e2-1"): first-pass stayed at the ceiling (47/47 in every model and arm but one, Sonnet azri-skel 46/47). AZ-E0603 went from 51 times in 29 runs to none, and AZ-E0602 from 43 in 20 to 10 in 7. The helpers E2-01 and E2-05 replaced are mostly no longer written (`split_*` 18 → 6 runs, `is_digit` 17 → 2). Tokens per green run fell 7-18%, except Haiku azri-mcp (+1%). Output tokens fell 7% for Sonnet. The cost per run moved −4% to +1%, because the reference in context is unchanged. Templates (azri-skel vs azri-mcp) showed no correctness gain at the ceiling and cost 6-19% more tokens per green run. The cost lever is §3.7, the compact reference.
