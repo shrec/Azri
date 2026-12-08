@@ -8,7 +8,7 @@
 |---|---|---|---|
 | pilot-1 | Sonnet 5.5 | 32 | 32/32 |
 | pilot-2 | Haiku 5.5 | 32 | 31/32 (the one failure: azri-text green-1, round-1 build) |
-| calib-1 | Haiku 5.5 | 88 (the 22 tasks the pilots did not use) | results in `Docs/measurements/2026-12-07-p3.md` |
+| calib-1 | Haiku 5.5 | 88 (the 22 tasks the pilots did not use) | 87/88 (the one failure: azri-text, round 1; details in `Docs/measurements/2026-12-07-p3.md`, section Calibration runs) |
 
 When every arm passes, a first-pass comparison cannot differ, so the stop gate cannot be decided on correctness.
 
