@@ -70,6 +70,11 @@ std::string_view language_title(Lang lang) {
     return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
 }
 
+// The reference an AZRI arm reads: azri-compact the compact one, every other arm the full one.
+const std::string& reference_text(Arm arm, const RunSettings& settings) {
+    return arm == Arm::azri_compact ? settings.compact_reference : settings.reference;
+}
+
 double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
 }
@@ -464,7 +469,7 @@ RunRecord new_record(const Task& task, const Planned& planned, const RunSettings
     record.order = planned.order;
     record.started = utc_now();
     if (is_azri_arm(planned.arm)) {
-        record.reference_bytes = settings.reference.size();
+        record.reference_bytes = reference_text(planned.arm, settings).size();
     }
     return record;
 }
@@ -734,7 +739,7 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
         } else {
             converse(task, planned, settings, paths,
                      first_message(planned.arm, task, description_of(corpus, task),
-                                   settings.reference),
+                                   reference_text(planned.arm, settings)),
                      record);
         }
     } catch (const std::exception& exception) {

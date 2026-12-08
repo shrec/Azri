@@ -23,8 +23,8 @@ endfunction()
 # A record left by an earlier run would be resumed (skipped): start clean.
 file(REMOVE_RECURSE "${OUT}")
 set(ENV{AZRI_AI_FAKE_DIR} "${FIXTURES}/fake")
-# -DARM=<arm> picks the arm under test: azri-text by default, azri-skel for the
-# opt-in arm (`--arms azri-skel` must run that arm and no other).
+# -DARM=<arm> picks the arm under test: azri-text by default, azri-skel or azri-compact
+# for an opt-in arm (`--arms <arm>` must run that arm and no other).
 if(NOT DEFINED ARM)
   set(ARM azri-text)
 endif()
@@ -63,7 +63,8 @@ endfunction()
 expect("${key}" key)
 expect("${ARM}" arm)
 expect(ok status)
-# Every AZRI arm (azri-text, azri-skel) loads the reference: reference_bytes is a number.
+# Every AZRI arm (azri-text, azri-skel, azri-compact) loads a reference: reference_bytes
+# is a number.
 string(JSON reference_type ERROR_VARIABLE reference_error TYPE "${record}" reference_bytes)
 if(reference_error OR NOT reference_type STREQUAL "NUMBER")
   fail("reference_bytes is '${reference_type}', expected NUMBER (${reference_error}):\n${record}")

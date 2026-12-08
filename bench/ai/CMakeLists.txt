@@ -79,6 +79,17 @@ add_test(NAME azri_ai_run_fake_skel
     -DARM=azri-skel
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
+# And for azri-compact: `--arms azri-compact` runs that arm and only that arm, and its
+# record has reference_bytes (the compact reference is read from Docs/reference).
+add_test(NAME azri_ai_run_fake_compact
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_compact"
+    -DARM=azri-compact
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
+
 # `run --chains` end to end on the 3-step fixture chain sum-chain with the fake: one
 # workspace for the three steps, a step that never turns green (the next is
 # after_reset, judged on state_2), the saved programs, the records and the resume

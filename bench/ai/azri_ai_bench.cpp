@@ -279,6 +279,7 @@ struct RunRequest {
     std::filesystem::path root;
     std::filesystem::path results;
     std::filesystem::path reference;
+    std::filesystem::path compact_reference;  // only read when azri-compact is scheduled
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
@@ -410,6 +411,7 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
                                               .value_or(source + "/bench/ai/results/" + *label +
                                                         "/runs.jsonl"));
     request.reference = azri::ai::utf8_path(source + "/Docs/reference/azri-mvp.md");
+    request.compact_reference = azri::ai::utf8_path(source + "/Docs/reference/azri-compact.md");
     return std::nullopt;
 }
 
@@ -659,6 +661,15 @@ int run(std::span<const std::string_view> args) {
             return 1;
         }
         settings.reference = *reference;
+    }
+    if (std::find(arms.begin(), arms.end(), azri::ai::Arm::azri_compact) != arms.end()) {
+        const std::optional<std::string> compact =
+            azri::ai::read_corpus_text(request.compact_reference);
+        if (!compact) {
+            return usage_error("cannot read " + azri::ai::display_path(request.compact_reference) +
+                               ", the reference of the azri-compact arm");
+        }
+        settings.compact_reference = *compact;
     }
     for (std::filesystem::path* path :
          {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,

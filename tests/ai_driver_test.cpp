@@ -144,9 +144,12 @@ TEST_CASE("claude argv per arm") {
     std::vector<std::string> text_arm = common;
     text_arm.insert(text_arm.end(), {"Read,Edit,Write,Bash", "--allowedTools",
                                      "Read,Edit,Write,Bash(bash test.sh)"});
-    for (const Arm arm : {Arm::python, Arm::cpp, Arm::azri_text}) {
+    // azri-compact: azri-text's argv exactly (same tools, no MCP config).
+    for (const Arm arm : {Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_compact}) {
         CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", arm, azri) == text_arm);
     }
+    CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_compact, azri) ==
+          azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_text, azri));
     std::vector<std::string> mcp_arm = common;
     mcp_arm.insert(mcp_arm.end(),
                    {"Bash", "--allowedTools",
@@ -176,6 +179,7 @@ TEST_CASE("arm names round-trip") {
     CHECK(azri::ai::arm_name(Arm::azri_text) == "azri-text");
     CHECK(azri::ai::arm_name(Arm::azri_mcp) == "azri-mcp");
     CHECK(azri::ai::arm_name(Arm::azri_skel) == "azri-skel");
+    CHECK(azri::ai::arm_name(Arm::azri_compact) == "azri-compact");
     CHECK_FALSE(azri::ai::parse_arm("azri").has_value());
     CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
     CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);
@@ -192,10 +196,51 @@ TEST_CASE("azri-skel is a known arm but not a default arm") {
     for (const Arm arm : azri::ai::all_arms) {
         CHECK(arm != Arm::azri_skel);
     }
-    CHECK((azri::ai::known_arms.size() == 5U));
+    CHECK((azri::ai::known_arms.size() == 6U));
     for (const Arm arm : azri::ai::known_arms) {
         CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
     }
+}
+
+TEST_CASE("azri-compact is a known arm but not a default arm") {
+    CHECK(azri::ai::parse_arm("azri-compact") == Arm::azri_compact);
+    CHECK(azri::ai::arm_lang(Arm::azri_compact) == azri::ai::Lang::azri);
+    CHECK(azri::ai::is_azri_arm(Arm::azri_compact));
+    CHECK_FALSE(azri::ai::is_mcp_arm(Arm::azri_compact));
+    for (const Arm arm : azri::ai::all_arms) {
+        CHECK(arm != Arm::azri_compact);
+    }
+    bool known = false;
+    for (const Arm arm : azri::ai::known_arms) {
+        known = known || arm == Arm::azri_compact;
+    }
+    CHECK(known);
+    // The schedule of `--arms azri-compact` holds that arm and no other.
+    const std::vector<Planned> runs = azri::ai::schedule({"m"}, {Arm::azri_compact}, {"t1", "t2"}, 1);
+    REQUIRE((runs.size() == 2));
+    for (const Planned& run : runs) {
+        CHECK(run.arm == Arm::azri_compact);
+        CHECK(run.key == "m/azri-compact/" + run.task);
+    }
+}
+
+// The record of an azri-compact run (what the fake-claude test of `run --arms azri-compact`
+// reads back): the arm name, the byte count of the compact reference, and the report reads it.
+TEST_CASE("an azri-compact run record names the arm") {
+    RunRecord record = green_record();
+    record.key = "claude-sonnet-5-5/azri-compact/t1";
+    record.arm = Arm::azri_compact;
+    record.model = "claude-sonnet-5-5";
+    record.reference_bytes = 14000;
+    const std::string line = azri::ai::record_json(record);
+    CHECK(line.find(R"("key":"claude-sonnet-5-5/azri-compact/t1")") != std::string::npos);
+    CHECK(line.find(R"("arm":"azri-compact")") != std::string::npos);
+    CHECK(line.find(R"("reference_bytes":14000)") != std::string::npos);
+    const azri::ai::ParsedRecords parsed = azri::ai::parse_records(line + "\n");
+    CHECK(parsed.errors.empty());
+    CHECK(azri::ai::record_errors(parsed.records).empty());
+    CHECK(azri::ai::read_recorded(line + "\n").keys ==
+          std::set<std::string, std::less<>>{"claude-sonnet-5-5/azri-compact/t1"});
 }
 
 TEST_CASE("first message of an AZRI arm, greenfield") {
@@ -277,6 +322,36 @@ TEST_CASE("first message of azri-skel") {
     brown.replace(brown.find(mcp_tool_line), mcp_tool_line.size(), skel_tool_line);
     brown.insert(brown.find(last_line), paragraph + "\n");
     CHECK(azri::ai::first_message(Arm::azri_skel, brownfield_task(), "D\n", "R\n") == brown);
+}
+
+// azri-compact's first message is azri-text's with the reference part replaced, byte for
+// byte: it carries the compact text and not the full one.
+TEST_CASE("first message of azri-compact") {
+    const std::string full = "# AZRI full\nrules of the full reference\n";
+    const std::string compact = "# AZRI compact\nrules of the compact reference\n";
+    const std::string full_part = "BEGIN REFERENCE\n" + full + "END REFERENCE\n";
+    const std::string compact_part = "BEGIN REFERENCE\n" + compact + "END REFERENCE\n";
+
+    for (const azri::ai::Task& task : {greenfield_task(), brownfield_task()}) {
+        const std::string description = task.kind == "brownfield" ? "D\n" : "";
+        std::string expected = azri::ai::first_message(Arm::azri_text, task, description, full);
+        const std::size_t at = expected.find(full_part);
+        REQUIRE((at != std::string::npos));
+        expected.replace(at, full_part.size(), compact_part);
+        const std::string message =
+            azri::ai::first_message(Arm::azri_compact, task, description, compact);
+        CHECK(message == expected);
+        CHECK(message.find(compact) != std::string::npos);
+        CHECK(message.find(full) == std::string::npos);
+        // The same tool line as azri-text: file tools, no azri tools, no templates.
+        CHECK(message.find("Use the Read, Edit and Write tools for the source.\n") !=
+              std::string::npos);
+        CHECK(message.find("azri tools") == std::string::npos);
+        CHECK(message.find("Templates:") == std::string::npos);
+    }
+    // The reference part is the only difference when both arms get the same text.
+    CHECK(azri::ai::first_message(Arm::azri_compact, greenfield_task(), "", "# AZRI\nrules") ==
+          azri::ai::first_message(Arm::azri_text, greenfield_task(), "", "# AZRI\nrules"));
 }
 
 TEST_CASE("first message of a text arm, brownfield") {

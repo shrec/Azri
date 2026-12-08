@@ -27,26 +27,28 @@
 
 namespace azri::ai {
 
-enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel };
+enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel, azri_compact };
 
 // The default arm list of `run`: the four arms of the first measurement. azri-skel
-// is opt-in (`--arms azri-skel`), so it is not here.
+// and azri-compact are opt-in (`--arms azri-skel`, `--arms azri-compact`), so they are
+// not here.
 inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
 // Every arm that `--arms` accepts.
-inline constexpr std::array<Arm, 5> known_arms{Arm::python, Arm::cpp, Arm::azri_text,
-                                               Arm::azri_mcp, Arm::azri_skel};
+inline constexpr std::array<Arm, 6> known_arms{Arm::python, Arm::cpp,       Arm::azri_text,
+                                               Arm::azri_mcp, Arm::azri_skel, Arm::azri_compact};
 inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
                                                                 "claude-sonnet-5-5"};
 inline constexpr std::size_t max_rounds = 4;
 inline constexpr std::chrono::seconds round_limit{900};
 inline constexpr std::chrono::seconds exit_limit{30};
 
-// python | cpp | azri-text | azri-mcp | azri-skel (bench/ai/arm.cpp)
+// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact (bench/ai/arm.cpp)
 std::string_view arm_name(Arm arm);
 std::optional<Arm> parse_arm(std::string_view name);  // over known_arms
 Lang arm_lang(Arm arm);
-bool is_azri_arm(Arm arm);  // loads the AZRI reference: azri-text, azri-mcp, azri-skel
-bool is_mcp_arm(Arm arm);   // runs through `azri mcp`: azri-mcp, azri-skel
+// Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact.
+bool is_azri_arm(Arm arm);
+bool is_mcp_arm(Arm arm);  // runs through `azri mcp`: azri-mcp, azri-skel
 
 // <claude> -p --input-format stream-json --output-format stream-json --verbose
 //   --model <m> --restricted --strict-mcp-config --permission-prompts none
@@ -210,6 +212,8 @@ struct RunSettings {
     std::string label;
     std::uint64_t seed = 1;
     std::string reference;  // Docs/reference/azri-mvp.md for the AZRI arms
+    // Docs/reference/azri-compact.md: the reference of azri-compact, in place of `reference`.
+    std::string compact_reference;
     bool keep = false;      // keep the workspace after the run
     std::chrono::milliseconds round_timeout = round_limit;
 };

@@ -28,12 +28,13 @@ using report_text::min_reported;
 using report_text::number;
 using report_text::rate_cell;
 
-constexpr std::array<std::string_view, 5> arm_names{"python", "cpp", "azri-text", "azri-mcp",
-                                                    "azri-skel"};
+constexpr std::array<std::string_view, 6> arm_names{"python",    "cpp",       "azri-text",
+                                                    "azri-mcp", "azri-skel", "azri-compact"};
 constexpr std::size_t python_arm = 0;
 constexpr std::size_t text_arm = 2;
 constexpr std::size_t mcp_arm = 3;
 constexpr std::size_t skel_arm = 4;
+constexpr std::size_t compact_arm = 5;
 
 std::size_t arm_index(std::string_view arm) {
     for (std::size_t index = 0; index < arm_names.size(); ++index) {
@@ -464,11 +465,12 @@ std::string pair_row(const ArmRuns& arms, const Pair& pair) {
            " | " + count_text(neither) + " |\n";
 }
 
-// True when some model has a record of azri-skel. The arm is opt-in: without such a
-// record the Pairs and Diagnostics sections are exactly what they were before it.
-bool has_skel(const Models& models) {
+// True when some model has a record of the opt-in arm `arm` (azri-skel, azri-compact).
+// Without such a record the Pairs and Diagnostics sections are exactly what they were
+// before the arm.
+bool has_records(const Models& models, std::size_t arm) {
     for (const auto& [model, arms] : models) {
-        if (!arms[skel_arm].empty()) {
+        if (!arms[arm].empty()) {
             return true;
         }
     }
@@ -476,12 +478,16 @@ bool has_skel(const Models& models) {
 }
 
 std::string render_pairs(const Models& models) {
-    const bool skel = has_skel(models);
+    const bool skel = has_records(models, skel_arm);
+    const bool compact = has_records(models, compact_arm);
     std::string out = "## Pairs\n\n"
                       "First-pass counts on the tasks both arms ran. `azri-mcp vs azri-text` is the "
                       "tool effect and `azri-text vs python` the language effect.";
     if (skel) {
         out += " `azri-skel vs azri-mcp` is the template effect.";
+    }
+    if (compact) {
+        out += " `azri-compact vs azri-text` is the reference effect.";
     }
     out += "\n\n";
     for (const auto& [model, arms] : models) {
@@ -493,6 +499,9 @@ std::string render_pairs(const Models& models) {
         }
         if (skel) {
             out += pair_row(arms, Pair{skel_arm, mcp_arm});
+        }
+        if (compact) {
+            out += pair_row(arms, Pair{compact_arm, text_arm});
         }
         out += "\n";
     }
@@ -535,8 +544,10 @@ std::vector<DiagnosticCount> count_diagnostics(const std::vector<const Run*>& ru
 std::string render_diagnostics(const Models& models) {
     std::string out = "## Diagnostics\n\n";
     std::vector<std::size_t> shown{text_arm, mcp_arm};
-    if (has_skel(models)) {
-        shown.push_back(skel_arm);
+    for (const std::size_t optional_arm : {skel_arm, compact_arm}) {
+        if (has_records(models, optional_arm)) {
+            shown.push_back(optional_arm);
+        }
     }
     for (const std::size_t arm : shown) {
         RunList runs;

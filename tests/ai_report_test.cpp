@@ -557,6 +557,71 @@ TEST_CASE("the report shows azri-skel as the fifth arm and the pair azri-skel vs
     CHECK(report.substr(gate) == before.substr(gate_before));
 }
 
+// azri-compact is opt-in like azri-skel: records files without it print what they printed
+// before (the four-arm report and the azri-skel report), with no mention of the arm.
+TEST_CASE("a report without azri-compact records does not mention the arm") {
+    std::vector<Json> records;
+    for (const char* arm : {"python", "cpp", "azri-text", "azri-mcp", "azri-skel"}) {
+        records.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    const std::string report = azri::ai::render_report(records);
+    CHECK_FALSE(has(report, "azri-compact"));
+    CHECK_FALSE(has(report, "reference effect"));
+    CHECK(has(report, "| azri-skel vs azri-mcp | 1 | 1 | 0 | 0 | 0 |\n\n"));
+}
+
+TEST_CASE("the report lists azri-compact after azri-skel and adds the pair azri-compact vs azri-text") {
+    std::vector<Json> records;
+    for (const char* arm : {"python", "cpp", "azri-text", "azri-mcp", "azri-skel"}) {
+        records.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    // The compact run failed first time (one repair round) and met AZ-T0001 three times.
+    records.push_back(parsed(record_text("m", "azri-compact", "t0", false, 1, 100, "brownfield",
+                                         R"({"AZ-T0001":3})")));
+    CHECK(azri::ai::record_errors(records).empty());
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "6 usable runs of 6 records."));
+
+    // Table rows: azri-compact comes after azri-skel.
+    const std::size_t skel_row = report.find("| m | azri-skel | 1 |");
+    const std::size_t compact_row = report.find("| m | azri-compact | 1 |");
+    REQUIRE((skel_row != std::string::npos));
+    REQUIRE((compact_row != std::string::npos));
+    CHECK((skel_row < compact_row));
+
+    // Pairs: the template effect, then the reference effect (compact first, text second).
+    CHECK(has(report, " `azri-skel vs azri-mcp` is the template effect."
+                      " `azri-compact vs azri-text` is the reference effect.\n\n### m\n"));
+    CHECK(has(report, "| azri-skel vs azri-mcp | 1 | 1 | 0 | 0 | 0 |\n"
+                      "| azri-compact vs azri-text | 1 | 0 | 0 | 1 | 0 |\n\n"));
+
+    // Diagnostics: azri-compact after azri-skel, with its own counts.
+    const std::size_t diag = report.find("## Diagnostics");
+    REQUIRE((diag != std::string::npos));
+    const std::string diagnostics = report.substr(diag);
+    CHECK((diagnostics.find("### azri-skel") < diagnostics.find("### azri-compact")));
+    CHECK(has(diagnostics,
+              "### azri-compact\n\n| code | count | runs |\n|---|---|---|\n| AZ-T0001 | 3 | 1 |\n"));
+
+    // Alone (no azri-skel records): the reference effect and no template effect.
+    std::vector<Json> alone;
+    for (const char* arm : {"python", "azri-text", "azri-mcp"}) {
+        alone.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    alone.push_back(parsed(record_text("m", "azri-compact", "t0", true, 0, 100)));
+    const std::string alone_report = azri::ai::render_report(alone);
+    CHECK(has(alone_report, "the language effect. `azri-compact vs azri-text` is the reference "
+                            "effect.\n\n### m\n"));
+    CHECK_FALSE(has(alone_report, "template effect"));
+    CHECK(has(alone_report, "| azri-text vs python | 1 | 1 | 0 | 0 | 0 |\n"
+                            "| azri-compact vs azri-text | 1 | 1 | 0 | 0 | 0 |\n\n"));
+
+    // The stop gate is azri-mcp vs python and does not change.
+    const std::string without = azri::ai::render_report(
+        std::vector<Json>(records.begin(), records.end() - 1));
+    CHECK(report.substr(report.find("## Stop gate")) == without.substr(without.find("## Stop gate")));
+}
+
 namespace {
 
 // A chain step's record (`run --chains`): the run record of task `<chain>-<step>` plus

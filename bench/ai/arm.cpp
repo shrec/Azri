@@ -16,9 +16,11 @@ std::string_view arm_name(Arm arm) {
     case Arm::azri_mcp:
         return "azri-mcp";
     case Arm::azri_skel:
+        return "azri-skel";
+    case Arm::azri_compact:
         break;
     }
-    return "azri-skel";
+    return "azri-compact";
 }
 
 std::optional<Arm> parse_arm(std::string_view name) {
@@ -42,7 +44,7 @@ bool is_mcp_arm(Arm arm) {
 }
 
 bool is_azri_arm(Arm arm) {
-    return arm == Arm::azri_text || is_mcp_arm(arm);
+    return arm == Arm::azri_text || arm == Arm::azri_compact || is_mcp_arm(arm);
 }
 
 }  // namespace azri::ai
