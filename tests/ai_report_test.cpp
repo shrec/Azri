@@ -760,3 +760,138 @@ TEST_CASE("chain fields that are present must be well formed") {
     CHECK(good.errors.empty());
     CHECK((good.records.size() == 1));
 }
+
+namespace {
+
+std::string replace_once(std::string text, const std::string& from, const std::string& to) {
+    const std::size_t at = text.find(from);
+    REQUIRE((at != std::string::npos));
+    return text.replace(at, from.size(), to);
+}
+
+// One round: `P<s>` passes all 4 hidden cases, `H<s>` builds and passes 3, `B<s>` does not
+// build; <s> is the seconds.
+std::string round_text(const std::string& code) {
+    const int passed = code[0] == 'P' ? 4 : (code[0] == 'H' ? 3 : 0);
+    return R"({"round":1,"seconds":)" + code.substr(1) + R"(,"build_ok":)" +
+           (code[0] == 'B' ? "false" : "true") + R"(,"passed":)" + std::to_string(passed) +
+           R"(,"total":4})";
+}
+
+// A chain step of model m with the given rounds, category, green flag and after_reset.
+std::string step_record(const std::string& arm, const std::string& chain, int step,
+                        const std::vector<std::string>& rounds, const std::string& category,
+                        bool green, bool after_reset, const std::string& carried = "[]") {
+    std::string list = "[";
+    for (std::size_t index = 0; index < rounds.size(); ++index) {
+        list += (index == 0 ? "" : ",") + round_text(rounds[index]);
+    }
+    std::string text =
+        with_rounds(chain_record("m", arm, chain, step, false, green ? 0 : 4, 100, carried), list + "]");
+    text = replace_once(text, R"("category":"bugfix")", R"("category":")" + category + "\"");
+    return after_reset ? replace_once(text, R"("after_reset":false)", R"("after_reset":true)") : text;
+}
+
+// python and azri-text over chains c1 and c2 of 3 steps. python c1 is finished (a build
+// failure at step 2, a bugfix); python c2 never turns step 2 green (a carried failure) and
+// step 3 follows a reset. azri-text c1 is finished; azri-text c2 stops after step 2
+// (unfinished) and its step 1, a bugfix, failed to build in round 1.
+std::vector<Json> measure_records() {
+    const std::vector<std::string> lines{
+        step_record("python", "c1", 1, {"P10.0"}, "feature", true, false),
+        step_record("python", "c1", 2, {"B20.0", "H30.0", "P40.0"}, "bugfix", true, false),
+        step_record("python", "c1", 3, {"P5.0"}, "feature", true, false),
+        step_record("python", "c2", 1, {"P8.0"}, "feature", true, false),
+        step_record("python", "c2", 2, {"H12.0", "H14.0", "H16.0"}, "feature", false, false, R"(["x"])"),
+        step_record("python", "c2", 3, {"P6.0"}, "feature", true, true),
+        step_record("azri-text", "c1", 1, {"P9.0"}, "feature", true, false),
+        step_record("azri-text", "c1", 2, {"P11.0"}, "feature", true, false),
+        step_record("azri-text", "c1", 3, {"H13.0", "P15.0"}, "feature", true, false),
+        step_record("azri-text", "c2", 1, {"B10.0", "P20.0"}, "bugfix", true, false),
+        step_record("azri-text", "c2", 2, {"P12.0"}, "feature", true, false)};
+    std::vector<Json> records;
+    for (const std::string& line : lines) {
+        records.push_back(parsed(line));
+    }
+    return records;
+}
+
+}  // namespace
+
+TEST_CASE("the chain section reports the five deciding measures per arm, from the rounds") {
+    const std::vector<Json> records = measure_records();
+    CHECK(azri::ai::record_errors(records).empty());
+    const std::string report = azri::ai::render_report(records);
+    const std::size_t chains = report.find("## Chains\n\n");
+    REQUIRE((chains != std::string::npos));
+    const std::string section = report.substr(chains, report.find("## Stop gate") - chains);
+    // Repeated repairs: units, repair rounds (rounds after round 1) in total and per unit,
+    // then the sum over the steps at each index / the steps at that index.
+    CHECK(has(section, "Repeated repairs:\n\n| arm | units | repair rounds | repair rounds per unit |\n"
+                       "|---|---|---|---|\n| python | 2 | 4 | 2.00 |\n| azri-text | 2 | 2 | 1.00 |\n\n"));
+    CHECK(has(section, "Repair rounds by step index, summed repair rounds / steps:\n\n"
+                       "| arm | 1 | 2 | 3 |\n|---|---|---|---|\n"
+                       "| python | 0/2 | 4/2 | 0/2 |\n| azri-text | 1/2 | 0/2 | 1/1 |\n\n"));
+    // Time: python finishes both units (105 and 56 s); azri-text finishes c1 (48 s), and c2
+    // (42 s) stops after step 2 of 3.
+    CHECK(has(section, "Time:\n\n| arm | finished units | median finished-unit seconds | "
+                       "median all-unit seconds |\n|---|---|---|---|\n"
+                       "| python | 2/2 | 80.5 | 80.5 |\n| azri-text | 1/2 | 48.0 | 45.0 |\n\n"));
+    // Logic-bug surface: built-but-hidden-failed rounds over all rounds, carried_failed and
+    // after_reset steps over all steps.
+    CHECK(has(section, "Logic-bug surface:\n\n| arm | rounds built, hidden case failed | "
+                       "steps with carried_failed | steps after reset |\n|---|---|---|---|\n"
+                       "| python | 4/10 | 1/6 | 1/6 |\n| azri-text | 1/7 | 0/5 | 0/5 |\n\n"));
+    // Finding a bug: python step c1-2 (2 repairs, 70 s, green) and c2-2 (2, 30 s, never
+    // green); azri-text c1-3 (1, 15 s) and c2-1 (1, 20 s). Then the bugfix steps only.
+    CHECK(has(section, "Finding a bug, steps whose round 1 failed:\n\n| arm | steps | "
+                       "median repair rounds | median seconds | never green |\n|---|---|---|---|---|\n"
+                       "| python | 2 | 2.0 | 50.0 | 1/2 |\n| azri-text | 2 | 1.0 | 17.5 | 0/2 |\n\n"));
+    CHECK(has(section, "Finding a bug, bugfix steps only:\n\n| arm | steps | "
+                       "median repair rounds | median seconds | never green |\n|---|---|---|---|---|\n"
+                       "| python | 1 | 2.0 | 70.0 | 0/1 |\n| azri-text | 1 | 1.0 | 20.0 | 0/1 |\n\n"));
+    // Stage 4: rounds whose build failed, rounds built but failing a hidden case, steps with
+    // a failing carried case.
+    CHECK(has(section, "Stage 4 (escaped):\n\n| arm | rounds build failed | "
+                       "rounds built, hidden case failed | steps carried case failed |\n|---|---|---|---|\n"
+                       "| python | 1/10 | 4/10 | 1/6 |\n| azri-text | 1/7 | 1/7 | 0/5 |\n\n"));
+    // The pairs against cpp follow the pairs against python; there is no cpp run.
+    CHECK(has(section, "| azri-mcp vs python | 0 | 0 | 0 | 0 | 0 | n=0 (< 20, not reported) | "
+                       "n=6 (< 20, not reported) |\n"
+                       "| azri-text vs cpp | 0 | 0 | 0 | 0 | 0 | n=5 (< 20, not reported) | "
+                       "n=0 (< 20, not reported) |\n"
+                       "| azri-mcp vs cpp | 0 | 0 | 0 | 0 | 0 | n=0 (< 20, not reported) | "
+                       "n=0 (< 20, not reported) |\n"));
+}
+
+TEST_CASE("a chain record needs seconds, build_ok, passed and total per round, and a category") {
+    const std::string good = step_record("python", "c", 1, {"H1.5", "P2.5"}, "feature", true, false);
+    CHECK(azri::ai::record_errors({parsed(good)}).empty());
+    // A record that is no chain step is read as before, whatever its rounds hold.
+    CHECK(azri::ai::record_errors(
+              {parsed(with_rounds(record_text("m", "python", "t", true, 0, 1), R"([{"round":1}])"))})
+              .empty());
+    const std::vector<std::pair<std::string, std::string>> broken{
+        {R"("seconds":1.5)", "round 1: field 'seconds' must be a non-negative number"},
+        {R"("build_ok":true)", "round 1: field 'build_ok' must be a boolean"},
+        {R"("passed":3)", "round 1: field 'passed' must be a non-negative integer"},
+        {R"("total":4)", "round 1: field 'total' must be a non-negative integer"},
+        {R"("category":"feature")", "field 'category' must be a string"}};
+    for (const auto& [part, reason] : broken) {
+        // Rename the key, so that the record lacks the field.
+        const std::string text = replace_once(good, part, "\"x" + part.substr(1));
+        const std::vector<azri::ai::RecordError> errors = azri::ai::record_errors({parsed(text)});
+        REQUIRE_MESSAGE((errors.size() == 1), part);
+        CHECK_MESSAGE((errors[0].reason == reason), part);
+    }
+    // `rounds` itself must be an array of objects.
+    const std::string base = chain_record("m", "python", "c", 1, true, 0, 1);
+    const std::vector<azri::ai::RecordError> text_rounds =
+        azri::ai::record_errors({parsed(with_rounds(base, R"("x")"))});
+    REQUIRE((text_rounds.size() == 1));
+    CHECK((text_rounds[0].reason == "field 'rounds' must be an array"));
+    const std::vector<azri::ai::RecordError> text_round =
+        azri::ai::record_errors({parsed(with_rounds(base, R"(["x"])"))});
+    REQUIRE((text_round.size() == 1));
+    CHECK((text_round[0].reason == "round 1: field 'rounds' must be an array of objects"));
+}

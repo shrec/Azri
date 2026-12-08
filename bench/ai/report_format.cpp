@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <optional>
+#include <system_error>
 #include <vector>
 
 #include "report.hpp"
@@ -40,6 +43,56 @@ std::string rate_cell(std::int64_t k, std::int64_t n) {
 
 std::string fraction_cell(std::int64_t k, std::int64_t n) {
     return n == 0 ? std::string("-") : count_text(k) + "/" + count_text(n);
+}
+
+bool field_error(std::string& error, std::string_view key, std::string_view wanted) {
+    error = "field '" + std::string(key) + "' must be " + std::string(wanted);
+    return false;
+}
+
+bool get_string(const Json& record, std::string_view key, std::string& out, std::string& error) {
+    const Json* value = record.find(key);
+    if (value == nullptr || !value->is_string()) {
+        return field_error(error, key, "a string");
+    }
+    out = std::string(*value->as_string());
+    return true;
+}
+
+bool get_bool(const Json& record, std::string_view key, bool& out, std::string& error) {
+    const Json* value = record.find(key);
+    if (value == nullptr || !value->is_bool()) {
+        return field_error(error, key, "a boolean");
+    }
+    out = *value->as_bool();
+    return true;
+}
+
+bool get_count(const Json& record, std::string_view key, std::int64_t& out, std::string& error) {
+    const Json* value = record.find(key);
+    const std::optional<std::int64_t> count =
+        value == nullptr ? std::optional<std::int64_t>() : value->as_int64();
+    if (!count || *count < 0) {
+        return field_error(error, key, "a non-negative integer");
+    }
+    out = *count;
+    return true;
+}
+
+bool get_seconds(const Json& record, std::string_view key, double& out, std::string& error) {
+    const Json* value = record.find(key);
+    const std::optional<std::string_view> text =
+        value == nullptr ? std::optional<std::string_view>() : value->as_number_text();
+    double parsed = 0.0;
+    if (text) {
+        const char* const last = text->data() + text->size();
+        const auto [end, code] = std::from_chars(text->data(), last, parsed);
+        if (code == std::errc() && end == last && std::isfinite(parsed) && parsed >= 0.0) {
+            out = parsed;
+            return true;
+        }
+    }
+    return field_error(error, key, "a non-negative number");
 }
 
 }  // namespace azri::ai::report_text

@@ -64,58 +64,18 @@ struct Run {
     std::optional<std::string> chain;
     std::int64_t step = 0;
     bool regression = false;  // carried_failed is not empty
+    bool after_reset = false;
+    std::string category;
+    std::vector<ChainRound> rounds;
     std::string status = "ok";
 };
 
-bool field_error(std::string& error, std::string_view key, std::string_view wanted) {
-    error = "field '" + std::string(key) + "' must be " + std::string(wanted);
-    return false;
-}
-
-bool get_string(const Json& record, std::string_view key, std::string& out, std::string& error) {
-    const Json* value = record.find(key);
-    if (value == nullptr || !value->is_string()) {
-        return field_error(error, key, "a string");
-    }
-    out = std::string(*value->as_string());
-    return true;
-}
-
-bool get_bool(const Json& record, std::string_view key, bool& out, std::string& error) {
-    const Json* value = record.find(key);
-    if (value == nullptr || !value->is_bool()) {
-        return field_error(error, key, "a boolean");
-    }
-    out = *value->as_bool();
-    return true;
-}
-
-bool get_count(const Json& record, std::string_view key, std::int64_t& out, std::string& error) {
-    const Json* value = record.find(key);
-    const std::optional<std::int64_t> number =
-        value == nullptr ? std::optional<std::int64_t>() : value->as_int64();
-    if (!number || *number < 0) {
-        return field_error(error, key, "a non-negative integer");
-    }
-    out = *number;
-    return true;
-}
-
-bool get_seconds(const Json& record, std::string_view key, double& out, std::string& error) {
-    const Json* value = record.find(key);
-    const std::optional<std::string_view> text =
-        value == nullptr ? std::optional<std::string_view>() : value->as_number_text();
-    double number = 0.0;
-    if (text) {
-        const char* const last = text->data() + text->size();
-        const auto [end, code] = std::from_chars(text->data(), last, number);
-        if (code == std::errc() && end == last && std::isfinite(number) && number >= 0.0) {
-            out = number;
-            return true;
-        }
-    }
-    return field_error(error, key, "a non-negative number");
-}
+// The field readers shared with the chain section (report_format.hpp).
+using report_text::field_error;
+using report_text::get_bool;
+using report_text::get_count;
+using report_text::get_seconds;
+using report_text::get_string;
 
 bool get_diagnostics(const Json& record, Run& run, std::string& error) {
     const Json* value = record.find("diagnostics");
@@ -160,9 +120,10 @@ void read_round1(const Json& record, Run& run) {
     }
 }
 
-// The fields of a chain step's record: `chain`, `step`, `after_reset` and
-// `carried_failed`. A record without `chain` is no chain step and stays valid; one
-// with it must carry all four, well typed. `status` is read for chain steps only.
+// The fields of a chain step's record: `chain`, `step`, `after_reset`, `carried_failed`,
+// `category` and `rounds` (each round with seconds, build_ok, passed and total). A
+// record without `chain` is no chain step and stays valid; one with it must carry all
+// of them, well typed. `status` is read for chain steps only.
 bool read_chain(const Json& record, Run& run, std::string& error) {
     const Json* chain = record.find("chain");
     if (chain == nullptr) {
@@ -186,12 +147,17 @@ bool read_chain(const Json& record, Run& run, std::string& error) {
             return false;
         }
     }
+    if (!get_string(record, "category", run.category, error) ||
+        !read_chain_rounds(record, run.rounds, error)) {
+        return false;
+    }
     const Json* status = record.find("status");
     if (status != nullptr && status->is_string()) {
         run.status = std::string(*status->as_string());
     }
     run.chain = std::move(name);
     run.step = step;
+    run.after_reset = after_reset;
     run.regression = !carried->items().empty();
     return true;
 }
@@ -705,6 +671,9 @@ std::vector<ChainStepRun> chain_runs(const std::vector<Run>& runs) {
         row.green = run.green && run.status == "ok";
         row.regression = run.regression;
         row.tokens_total = run.tokens_total;
+        row.category = run.category;
+        row.after_reset = run.after_reset;
+        row.rounds = run.rounds;
         rows.push_back(std::move(row));
     }
     return rows;

@@ -100,31 +100,31 @@ Gate 9 runs on the validate worker pool, per state and not per chain: per chain 
 
 ## Report
 
-When chain records are present, `report` adds a chain section per (model, arm), in `bench/ai/report_chains.cpp`. Groups 1–5 are the deciding measures, in the owner's order. Rows not yet reported are marked "to add":
+When chain records are present, `report` adds a chain section per (model, arm), in `bench/ai/report_chains.cpp`. Groups 1–5 are the deciding measures, in the owner's order. Every row below is implemented (card LH-7 for the record-based rows, card LH-8 for stages 1–3); the definitions and column names are in `Docs/measurements/2026-12-07-p3.md`, section Report, "Chains":
 
 1. Repeated repairs:
-   - repair rounds in total, per unit and summed over units (to add);
-   - repair rounds by step index (to add);
+   - repair rounds in total, per unit and summed over units (implemented);
+   - repair rounds by step index (implemented);
    - steps green / total (implemented).
 2. Time:
-   - per unit, the summed `seconds` of its steps (to add);
-   - the time until its last step is green, and the median over units (to add).
+   - per unit, the summed `seconds` of its steps (implemented);
+   - the time until its last step is green, and the median over units (implemented: finished units k/n, median finished-unit seconds, median all-unit seconds).
 3. Logic-bug surface, per arm:
-   - rounds that built but failed a hidden case (to add);
+   - rounds that built but failed a hidden case (implemented);
    - steps with `carried_failed` not empty, the regressions (implemented);
-   - steps marked `after_reset` (to add).
-4. Finding a bug (to add): for the steps whose first round failed, the rounds and the summed round `seconds` from the first failed round until green. Reported as a median and a count per value, per arm, with `bugfix` steps also shown separately.
-5. How early (to add):
-   - stage 4, from the records: rounds whose build failed, rounds that built but failed a hidden case, and rounds with a failing carried case;
+   - steps marked `after_reset` (implemented).
+4. Finding a bug (implemented): for the steps whose first round failed, the rounds and the summed round `seconds` from the first failed round until green. Reported as n, median repair rounds, median seconds and never green k/n, per arm, with `bugfix` steps also shown separately.
+5. How early:
+   - stage 4, from the records: rounds whose build failed, rounds that built but failed a hidden case, and steps with a failing carried case (implemented, card LH-7);
    - stages 1–3, from the transcripts: failures per stage, and each stage's share of all failures, per arm (implemented, card LH-8: `report <runs.jsonl> --transcripts <dir>` adds the section `## Stages`; its patterns are the table under H-LH5, repeated with their sources in `Docs/measurements/2026-12-07-p3.md`, section Report).
 6. Reported, not decisive (implemented):
    - first-pass and green by step index;
    - mean horizon (steps green in a row from step 1, per unit);
    - tokens per green step by step index.
 
-The pairs on per-step first-pass with Wilson intervals are `azri-text vs python` and `azri-mcp vs python` (implemented); `azri-text vs cpp` and `azri-mcp vs cpp` are to add. Measures 1–5 are compared arm by arm, one row per arm in each table. The stop gate is unchanged.
+The pairs on per-step first-pass with Wilson intervals are `azri-text vs python`, `azri-mcp vs python`, `azri-text vs cpp` and `azri-mcp vs cpp` (implemented). Measures 1–5 are compared arm by arm, one row per arm in each table. The stop gate is unchanged.
 
-The record-based rows marked "to add" (groups 1–4 and stage 4) are one card, LH-7. Stages 1–3 need the transcripts and are a second card, LH-8. Both run before chains-1.
+The record-based rows (groups 1–4 and stage 4) were one card, LH-7. Stages 1–3 need the transcripts and were a second card, LH-8. Both run before chains-1.
 
 ## Chains (3)
 
