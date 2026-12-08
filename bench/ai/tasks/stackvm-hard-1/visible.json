@@ -1,0 +1,3 @@
+[
+  {"name": "const-push", "args": ["run", "prog.svm"], "files": {"prog.svm": "const LIMIT 3\npush LIMIT\nprint\n"}, "stdout": "3\n", "exit": 0}
+]

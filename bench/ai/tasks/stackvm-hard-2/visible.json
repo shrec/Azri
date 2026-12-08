@@ -1,0 +1,3 @@
+[
+  {"name": "abs-pow-basic", "args": ["run", "prog.svm"], "files": {"prog.svm": "push -5\nabs\nprint\npush 2\npush 10\npow\nprint\n"}, "stdout": "5\n1024\n", "exit": 0}
+]

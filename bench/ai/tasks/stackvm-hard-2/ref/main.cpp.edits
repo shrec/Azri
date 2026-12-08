@@ -1,0 +1,114 @@
+<<<<<<< FIND
+    const bool math = name == "add" || name == "sub" || name == "mul" || name == "div" || name == "mod" || name == "neg";
+=======
+    const bool math = name == "add" || name == "sub" || name == "mul" || name == "div" || name == "mod" || name == "neg" || name == "abs" || name == "pow";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+std::int64_t binary_result(const std::string& name, std::int64_t left, std::int64_t right) {
+=======
+std::optional<std::int64_t> power_result(std::int64_t base, std::int64_t exponent) {
+    if (exponent == 0) {
+        return 1;
+    }
+    if (base == 0 || base == 1) {
+        return base;
+    }
+    if (base == -1) {
+        if (exponent % 2 == 0) {
+            return 1;
+        }
+        return -1;
+    }
+    std::int64_t product = 1;
+    std::int64_t count = 0;
+    while (count < exponent) {
+        if (__builtin_mul_overflow(product, base, &product)) {
+            return std::nullopt;
+        }
+        count = count + 1;
+    }
+    return product;
+}
+
+std::int64_t binary_result(const std::string& name, std::int64_t left, std::int64_t right) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (name == "div" || name == "mod") {
+        if (right == 0) {
+            throw VmError{"division by zero"};
+        }
+        if (left == int64_min && right == -1) {
+            throw VmError{"overflow"};
+        }
+        if (name == "div") {
+            outcome = left / right;
+        } else {
+            outcome = left % right;
+        }
+=======
+    } else if (name == "pow") {
+        if (right < 0) {
+            throw VmError{"negative exponent"};
+        }
+        const std::optional<std::int64_t> power = power_result(left, right);
+        if (!power) {
+            throw VmError{"overflow in pow"};
+        }
+        outcome = *power;
+    } else if (name == "div" || name == "mod") {
+        if (right == 0) {
+            throw VmError{"division by zero"};
+        }
+        if (name == "div" && left == int64_min && right == -1) {
+            throw VmError{"overflow in div"};
+        }
+        if (name == "div") {
+            outcome = left / right;
+        } else if (right == -1) {
+            outcome = 0;
+        } else {
+            outcome = left % right;
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (overflow) {
+        throw VmError{"overflow"};
+    }
+=======
+    if (overflow) {
+        throw VmError{"overflow in " + name};
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                        instr.name == "mod" || instr.name == "eq" || instr.name == "lt" || instr.name == "gt";
+=======
+                        instr.name == "mod" || instr.name == "eq" || instr.name == "lt" || instr.name == "gt" || instr.name == "pow";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (operand == int64_min) {
+            throw VmError{"overflow"};
+        }
+        push_value(machine, -operand);
+        return true;
+    }
+=======
+        if (operand == int64_min) {
+            throw VmError{"overflow in neg"};
+        }
+        push_value(machine, -operand);
+        return true;
+    }
+    if (instr.name == "abs") {
+        const std::int64_t operand = pop_value(machine);
+        if (operand == int64_min) {
+            throw VmError{"overflow in abs"};
+        }
+        push_value(machine, operand < 0 ? -operand : operand);
+        return true;
+    }
+>>>>>>> REPLACE

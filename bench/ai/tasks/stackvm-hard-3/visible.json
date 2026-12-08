@@ -1,0 +1,3 @@
+[
+  {"name": "reach-basic", "args": ["reach", "prog.svm"], "files": {"prog.svm": "push 1\nprint\nhalt\npush 2\nprint\n"}, "stdout": "unreachable 3-4\nreachable 3 of 5\n", "exit": 1}
+]

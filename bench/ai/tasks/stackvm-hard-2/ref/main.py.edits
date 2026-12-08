@@ -1,0 +1,85 @@
+<<<<<<< FIND
+    math = name == "add" or name == "sub" or name == "mul" or name == "div" or name == "mod" or name == "neg"
+=======
+    math = name == "add" or name == "sub" or name == "mul" or name == "div" or name == "mod" or name == "neg" or name == "abs" or name == "pow"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def binary_result(name, left, right):
+=======
+def power_result(base, exponent):
+    if exponent == 0:
+        return 1
+    if base == 0 or base == 1:
+        return base
+    if base == -1:
+        if exponent % 2 == 0:
+            return 1
+        return -1
+    product = 1
+    count = 0
+    while count < exponent:
+        product = product * base
+        if product < -9223372036854775808 or product > 9223372036854775807:
+            return None
+        count = count + 1
+    return product
+
+
+def binary_result(name, left, right):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    elif name == "div" or name == "mod":
+        if right == 0:
+            raise VmError("division by zero")
+        if left == -9223372036854775808 and right == -1:
+            raise VmError("overflow")
+=======
+    elif name == "pow":
+        if right < 0:
+            raise VmError("negative exponent")
+        power = power_result(left, right)
+        if power is None:
+            raise VmError("overflow in pow")
+        outcome = power
+    elif name == "div" or name == "mod":
+        if right == 0:
+            raise VmError("division by zero")
+        if name == "div" and left == -9223372036854775808 and right == -1:
+            raise VmError("overflow in div")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if outcome < -9223372036854775808 or outcome > 9223372036854775807:
+        raise VmError("overflow")
+    return outcome
+=======
+    if outcome < -9223372036854775808 or outcome > 9223372036854775807:
+        raise VmError("overflow in " + name)
+    return outcome
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    binary = instr.name in ("add", "sub", "mul", "div", "mod", "eq", "lt", "gt")
+=======
+    binary = instr.name in ("add", "sub", "mul", "div", "mod", "eq", "lt", "gt", "pow")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if operand == -9223372036854775808:
+            raise VmError("overflow")
+        push_value(machine, -operand)
+        return True
+=======
+        if operand == -9223372036854775808:
+            raise VmError("overflow in neg")
+        push_value(machine, -operand)
+        return True
+    if instr.name == "abs":
+        operand = pop_value(machine)
+        if operand == -9223372036854775808:
+            raise VmError("overflow in abs")
+        push_value(machine, abs(operand))
+        return True
+>>>>>>> REPLACE

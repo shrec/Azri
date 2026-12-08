@@ -1,0 +1,125 @@
+<<<<<<< FIND
+int main(int argc, char** argv) {
+=======
+void reach_successors(const Program& program, std::int64_t address, std::vector<std::int64_t>& pending) {
+    const Instr& instr = program.instrs[static_cast<std::size_t>(address)];
+    const bool stops = instr.name == "ret" || instr.name == "halt";
+    const bool jumps = instr.name == "jmp" || instr.name == "jz" || instr.name == "jnz" || instr.name == "call";
+    const bool falls = instr.name != "jmp" && !stops;
+    if (jumps) {
+        pending.push_back(instr.arg);
+    }
+    if (falls) {
+        pending.push_back(address + 1);
+    }
+}
+
+std::vector<std::int64_t> reach_mark(const Program& program, std::int64_t start) {
+    const std::int64_t count = static_cast<std::int64_t>(program.instrs.size());
+    std::vector<std::int64_t> seen;
+    while (static_cast<std::int64_t>(seen.size()) < count) {
+        seen.push_back(0);
+    }
+    std::vector<std::int64_t> pending;
+    pending.push_back(start);
+    while (!pending.empty()) {
+        const std::int64_t address = pending.back();
+        pending.pop_back();
+        if (address >= 0 && address < count) {
+            if (seen[static_cast<std::size_t>(address)] == 0) {
+                seen[static_cast<std::size_t>(address)] = 1;
+                reach_successors(program, address, pending);
+            }
+        }
+    }
+    return seen;
+}
+
+std::int64_t reach_report(const std::vector<std::int64_t>& seen) {
+    const std::int64_t count = static_cast<std::int64_t>(seen.size());
+    std::int64_t reached = 0;
+    std::int64_t index = 0;
+    while (index < count) {
+        if (seen[static_cast<std::size_t>(index)] == 1) {
+            reached = reached + 1;
+            index = index + 1;
+        } else {
+            const std::int64_t first = index;
+            while (index < count && seen[static_cast<std::size_t>(index)] == 0) {
+                index = index + 1;
+            }
+            const std::int64_t last = index - 1;
+            if (first == last) {
+                std::cout << "unreachable " << first << "\n";
+            } else {
+                std::cout << "unreachable " << first << "-" << last << "\n";
+            }
+        }
+    }
+    std::cout << "reachable " << reached << " of " << count << "\n";
+    return reached;
+}
+
+bool command_reach(const std::string& path, const std::string& label, bool has_label) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+    std::int64_t start = 0;
+    if (has_label) {
+        const std::optional<std::int64_t> found = find_label(program.labels, label);
+        if (!found) {
+            std::cout << "error: unknown label " << label << "\n";
+            return false;
+        }
+        start = *found;
+    }
+    const std::vector<std::int64_t> seen = reach_mark(program, start);
+    const std::int64_t reached = reach_report(seen);
+    return reached == static_cast<std::int64_t>(seen.size());
+}
+
+int main(int argc, char** argv) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+=======
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt";
+=======
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt" || command == "reach";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.size() != 2) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+=======
+    const bool optional_label = command == "reach" && words.size() == 3;
+    if (words.size() != 2 && !optional_label) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else {
+        ok = command_fmt(path);
+    }
+=======
+    } else if (command == "fmt") {
+        ok = command_fmt(path);
+    } else {
+        std::string label;
+        if (optional_label) {
+            label = words[2];
+        }
+        ok = command_reach(path, label, optional_label);
+    }
+>>>>>>> REPLACE

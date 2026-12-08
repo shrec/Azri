@@ -1,0 +1,108 @@
+<<<<<<< FIND
+def main():
+=======
+def reach_successors(program, address, pending):
+    name = program.instrs[address].name
+    target = program.instrs[address].arg
+    stops = name == "ret" or name == "halt"
+    jumps = name == "jmp" or name == "jz" or name == "jnz" or name == "call"
+    falls = name != "jmp" and not stops
+    if jumps:
+        pending.append(target)
+    if falls:
+        pending.append(address + 1)
+
+
+def reach_mark(program, start):
+    count = len(program.instrs)
+    seen = []
+    while len(seen) < count:
+        seen.append(0)
+    pending = []
+    pending.append(start)
+    while len(pending) > 0:
+        address = pending.pop()
+        if address >= 0 and address < count:
+            if seen[address] == 0:
+                seen[address] = 1
+                reach_successors(program, address, pending)
+    return seen
+
+
+def reach_report(seen):
+    count = len(seen)
+    reached = 0
+    index = 0
+    while index < count:
+        if seen[index] == 1:
+            reached = reached + 1
+            index = index + 1
+        else:
+            first = index
+            while index < count and seen[index] == 0:
+                index = index + 1
+            last = index - 1
+            if first == last:
+                print("unreachable " + str(first))
+            else:
+                print("unreachable " + str(first) + "-" + str(last))
+    print("reachable " + str(reached) + " of " + str(count))
+    return reached
+
+
+def command_reach(path, label, has_label):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+    start = 0
+    if has_label:
+        found = find_label(program.labels, label)
+        if found is None:
+            print("error: unknown label " + label)
+            return False
+        start = found
+    seen = reach_mark(program, start)
+    reached = reach_report(seen)
+    return reached == len(seen)
+
+
+def main():
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt"
+=======
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt" or command == "reach"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) != 2:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    optional_label = command == "reach" and len(words) == 3
+    if len(words) != 2 and not optional_label:
+        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    else:
+        ok = command_fmt(path)
+=======
+    elif command == "fmt":
+        ok = command_fmt(path)
+    else:
+        label = ""
+        if optional_label:
+            label = words[2]
+        ok = command_reach(path, label, optional_label)
+>>>>>>> REPLACE

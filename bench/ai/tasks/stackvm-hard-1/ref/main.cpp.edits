@@ -1,0 +1,177 @@
+<<<<<<< FIND
+struct Program {
+    std::vector<Instr> instrs;
+    std::vector<Label> labels;
+};
+=======
+struct Constant {
+    std::string name;
+    std::int64_t value = 0;
+};
+
+struct Program {
+    std::vector<Instr> instrs;
+    std::vector<Label> labels;
+    std::vector<Constant> consts;
+};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line) {
+=======
+std::optional<std::int64_t> find_const(const std::vector<Constant>& consts, const std::string& name) {
+    std::size_t index = 0;
+    while (index < consts.size()) {
+        if (consts[index].name == name) {
+            return consts[index].value;
+        }
+        index = index + 1;
+    }
+    return std::nullopt;
+}
+
+void parse_const(const std::vector<std::string>& words, std::int64_t line, std::vector<Constant>& consts) {
+    if (words.size() != 3) {
+        throw VmError{"line " + std::to_string(line) + ": wrong operand count for const"};
+    }
+    const std::string name = words[1];
+    if (!is_name(name)) {
+        throw VmError{"line " + std::to_string(line) + ": invalid constant " + name};
+    }
+    const std::optional<std::int64_t> parsed = parse_number(words[2]);
+    if (!parsed) {
+        throw VmError{"line " + std::to_string(line) + ": bad number " + words[2]};
+    }
+    if (find_const(consts, name).has_value()) {
+        throw VmError{"line " + std::to_string(line) + ": duplicate constant " + name};
+    }
+    consts.push_back(Constant{name, *parsed});
+}
+
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> parsed = parse_number(words[1]);
+=======
+    if (is_letter(static_cast<unsigned char>(words[1][0]))) {
+        return Instr{name, 0, words[1], line};
+    }
+    const std::optional<std::int64_t> parsed = parse_number(words[1]);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void resolve_targets(std::vector<Instr>& instrs, const std::vector<Label>& labels) {
+=======
+void resolve_targets(std::vector<Instr>& instrs, const std::vector<Label>& labels, const std::vector<Constant>& consts) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            instrs[index].arg = *found;
+        }
+        index = index + 1;
+=======
+            instrs[index].arg = *found;
+        }
+        if (operand_kind(instrs[index].name) == 1 && !instrs[index].target.empty()) {
+            const std::optional<std::int64_t> amount = find_const(consts, instrs[index].target);
+            if (!amount) {
+                throw VmError{"line " + std::to_string(instrs[index].line) + ": unknown constant " + instrs[index].target};
+            }
+            instrs[index].arg = *amount;
+        }
+        index = index + 1;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::vector<Label> labels;
+    std::int64_t number = 0;
+=======
+    std::vector<Label> labels;
+    std::vector<Constant> consts;
+    std::int64_t number = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            } else {
+                const Instr instr = parse_instruction(words, number);
+=======
+            } else if (first == "const") {
+                parse_const(words, number, consts);
+            } else {
+                const Instr instr = parse_instruction(words, number);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    resolve_targets(instrs, labels);
+    return Program{instrs, labels};
+=======
+    resolve_targets(instrs, labels, consts);
+    return Program{instrs, labels, consts};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (kind == 2) {
+        return instr.name + " " + instr.target;
+    }
+=======
+    if (kind == 2 || !instr.target.empty()) {
+        return instr.name + " " + instr.target;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::string labels = std::to_string(program.labels.size());
+    std::cout << "ok: instructions " << instructions << ", labels " << labels << "\n";
+=======
+    const std::string labels = std::to_string(program.labels.size());
+    const std::string constants = std::to_string(program.consts.size());
+    std::cout << "ok: instructions " << instructions << ", labels " << labels << ", constants " << constants << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_dump(const std::string& path) {
+=======
+void print_consts(const std::vector<Constant>& consts) {
+    for (const Constant& item : consts) {
+        std::cout << "const " << item.name << " " << item.value << "\n";
+    }
+}
+
+bool command_dump(const std::string& path) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::size_t index = 0;
+    while (index < program.instrs.size()) {
+        std::cout << index << ": " << format_instr(program.instrs[index]) << "\n";
+=======
+    print_consts(program.consts);
+    std::size_t index = 0;
+    while (index < program.instrs.size()) {
+        std::cout << index << ": " << format_instr(program.instrs[index]) << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    for (const Label& label : program.labels) {
+        std::cout << label.name << " " << label.address << "\n";
+    }
+=======
+    for (const Label& label : program.labels) {
+        std::cout << label.name << " " << label.address << "\n";
+    }
+    for (const Constant& item : program.consts) {
+        std::cout << item.name << " = " << item.value << "\n";
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::size_t index = 0;
+    while (index < program.instrs.size()) {
+        print_labels_at(program.labels, static_cast<std::int64_t>(index));
+=======
+    print_consts(program.consts);
+    std::size_t index = 0;
+    while (index < program.instrs.size()) {
+        print_labels_at(program.labels, static_cast<std::int64_t>(index));
+>>>>>>> REPLACE

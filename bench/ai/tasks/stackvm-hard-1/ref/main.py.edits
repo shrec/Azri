@@ -1,0 +1,161 @@
+<<<<<<< FIND
+class Program:
+    def __init__(self, instrs, labels):
+        self.instrs = instrs
+        self.labels = labels
+=======
+class Constant:
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value
+
+
+class Program:
+    def __init__(self, instrs, labels, consts):
+        self.instrs = instrs
+        self.labels = labels
+        self.consts = consts
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_instruction(words, line):
+=======
+def find_const(consts, name):
+    index = 0
+    while index < len(consts):
+        if consts[index].name == name:
+            return consts[index].value
+        index = index + 1
+    return None
+
+
+def parse_const(words, line, consts):
+    if len(words) != 3:
+        raise VmError("line " + str(line) + ": wrong operand count for const")
+    name = words[1]
+    if not is_name(name):
+        raise VmError("line " + str(line) + ": invalid constant " + name)
+    parsed = parse_number(words[2])
+    if parsed is None:
+        raise VmError("line " + str(line) + ": bad number " + words[2])
+    if find_const(consts, name) is not None:
+        raise VmError("line " + str(line) + ": duplicate constant " + name)
+    consts.append(Constant(name, parsed))
+
+
+def parse_instruction(words, line):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    parsed = parse_number(words[1])
+=======
+    if is_letter(ord(words[1][0])):
+        return Instr(name, 0, words[1], line)
+    parsed = parse_number(words[1])
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def resolve_targets(instrs, labels):
+=======
+def resolve_targets(instrs, labels, consts):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            instrs[index].arg = found
+        index = index + 1
+=======
+            instrs[index].arg = found
+        if operand_kind(instrs[index].name) == 1 and instrs[index].target != "":
+            amount = find_const(consts, instrs[index].target)
+            if amount is None:
+                raise VmError("line " + str(instrs[index].line) + ": unknown constant " + instrs[index].target)
+            instrs[index].arg = amount
+        index = index + 1
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    labels = []
+    number = 0
+=======
+    labels = []
+    consts = []
+    number = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            else:
+                instr = parse_instruction(words, number)
+=======
+            elif first == "const":
+                parse_const(words, number, consts)
+            else:
+                instr = parse_instruction(words, number)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    resolve_targets(instrs, labels)
+    return Program(instrs, labels)
+=======
+    resolve_targets(instrs, labels, consts)
+    return Program(instrs, labels, consts)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if kind == 2:
+        return instr.name + " " + instr.target
+=======
+    if kind == 2 or instr.target != "":
+        return instr.name + " " + instr.target
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    labels = str(len(program.labels))
+    print("ok: instructions " + instructions + ", labels " + labels)
+=======
+    labels = str(len(program.labels))
+    constants = str(len(program.consts))
+    print("ok: instructions " + instructions + ", labels " + labels + ", constants " + constants)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_dump(path):
+=======
+def print_consts(consts):
+    for item in consts:
+        print("const " + item.name + " " + str(item.value))
+
+
+def command_dump(path):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    index = 0
+    while index < len(program.instrs):
+        print(str(index) + ": " + format_instr(program.instrs[index]))
+=======
+    print_consts(program.consts)
+    index = 0
+    while index < len(program.instrs):
+        print(str(index) + ": " + format_instr(program.instrs[index]))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    for label in program.labels:
+        print(label.name + " " + str(label.address))
+=======
+    for label in program.labels:
+        print(label.name + " " + str(label.address))
+    for item in program.consts:
+        print(item.name + " = " + str(item.value))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    index = 0
+    while index < len(program.instrs):
+        print_labels_at(program.labels, index)
+=======
+    print_consts(program.consts)
+    index = 0
+    while index < len(program.instrs):
+        print_labels_at(program.labels, index)
+>>>>>>> REPLACE

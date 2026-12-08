@@ -1,0 +1,178 @@
+<<<<<<< FIND
+struct Program { instrs: Vector<Instr>, labels: Vector<Label> }
+=======
+struct Constant { name: String, amount: Int64 }
+
+struct Program { instrs: Vector<Instr>, labels: Vector<Label>, consts: Vector<Constant> }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+=======
+fn find_const(consts: Ref<Vector<Constant>>, name: String) -> Option<Int64>
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < consts.length() {
+        if consts[index].name == name {
+            return Some(consts[index].amount)
+        }
+        index = index + 1
+    }
+    return None
+}
+
+fn parse_const(words: Ref<Vector<String>>, line: Int64, consts: Mut<Vector<Constant>>) -> Result<Unit, String>
+effects: none
+{
+    if words.length() != 3 {
+        return Error("line ".concat(line.to_string()).concat(": wrong operand count for const"))
+    }
+    let name: String = words[1].clone()
+    if !is_name(text: ref name) {
+        return Error("line ".concat(line.to_string()).concat(": invalid constant ").concat(name.clone()))
+    }
+    let parsed: Option<Int64> = parse_number(text: words[2].clone())
+    match parsed {
+        Some(value) => {
+            if find_const(consts: ref consts, name: name.clone()).is_some() {
+                return Error("line ".concat(line.to_string()).concat(": duplicate constant ").concat(name.clone()))
+            }
+            consts.push(Constant { name: move name, amount: value })
+            return Ok(())
+        }
+        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[2].clone()))
+    }
+}
+
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let parsed: Option<Int64> = parse_number(text: words[1].clone())
+=======
+    if is_letter(byte: words[1].byte_at(0)) {
+        return Ok(Instr { name: name.clone(), arg: 0, target: words[1].clone(), line: line })
+    }
+    let parsed: Option<Int64> = parse_number(text: words[1].clone())
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn resolve_targets(instrs: Mut<Vector<Instr>>, labels: Ref<Vector<Label>>) -> Result<Unit, String>
+=======
+fn resolve_targets(instrs: Mut<Vector<Instr>>, labels: Ref<Vector<Label>>, consts: Ref<Vector<Constant>>) -> Result<Unit, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown label ").concat(instrs[index].target.clone()))
+            }
+        }
+        index = index + 1
+=======
+                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown label ").concat(instrs[index].target.clone()))
+            }
+        }
+        if (operand_kind(name: instrs[index].name.clone()) == 1) && (instrs[index].target.length() > 0) {
+            let found_value: Option<Int64> = find_const(consts: consts, name: instrs[index].target.clone())
+            match found_value {
+                Some(amount) => instrs[index].arg = amount
+                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown constant ").concat(instrs[index].target.clone()))
+            }
+        }
+        index = index + 1
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut number: Int64 = 0
+=======
+    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut consts: Vector<Constant> = Vector<Constant>.empty()
+    let mut number: Int64 = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            } else {
+                let instr: Instr = try parse_instruction(words: ref words, line: number)
+=======
+            } else if first == "const" {
+                try parse_const(words: ref words, line: number, consts: mut consts)
+            } else {
+                let instr: Instr = try parse_instruction(words: ref words, line: number)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    try resolve_targets(instrs: mut instrs, labels: ref labels)
+    return Ok(Program { instrs: move instrs, labels: move labels })
+=======
+    try resolve_targets(instrs: mut instrs, labels: ref labels, consts: ref consts)
+    return Ok(Program { instrs: move instrs, labels: move labels, consts: move consts })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if kind == 2 {
+        return instr.name.concat(" ").concat(instr.target.clone())
+    }
+=======
+    if (kind == 2) || (instr.target.length() > 0) {
+        return instr.name.concat(" ").concat(instr.target.clone())
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let labels: String = program.labels.length().to_string()
+            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+=======
+            let labels: String = program.labels.length().to_string()
+            let constants: String = program.consts.length().to_string()
+            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()).concat(", constants ").concat(constants.clone()))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_dump(path: String) -> Bool
+=======
+fn print_consts(consts: Ref<Vector<Constant>>) -> Unit
+effects: io.stdout
+{
+    for item: Ref<Constant> in consts {
+        print("const ".concat(item.name.clone()).concat(" ").concat(item.amount.to_string()))
+    }
+}
+
+fn command_dump(path: String) -> Bool
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print(index.to_string().concat(": ").concat(format_instr(instr: ref program.instrs[index])))
+=======
+            print_consts(consts: ref program.consts)
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print(index.to_string().concat(": ").concat(format_instr(instr: ref program.instrs[index])))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            for label: Ref<Label> in program.labels {
+                print(label.name.concat(" ").concat(label.address.to_string()))
+            }
+=======
+            for label: Ref<Label> in program.labels {
+                print(label.name.concat(" ").concat(label.address.to_string()))
+            }
+            for item: Ref<Constant> in program.consts {
+                print(item.name.concat(" = ").concat(item.amount.to_string()))
+            }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print_labels_at(labels: ref program.labels, address: index)
+=======
+            print_consts(consts: ref program.consts)
+            let mut index: Int64 = 0
+            while index < program.instrs.length() {
+                print_labels_at(labels: ref program.labels, address: index)
+>>>>>>> REPLACE

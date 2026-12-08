@@ -1,0 +1,111 @@
+<<<<<<< FIND
+    let math: Bool = (name == "add") || (name == "sub") || (name == "mul") || (name == "div") || (name == "mod") || (name == "neg")
+=======
+    let math: Bool = (name == "add") || (name == "sub") || (name == "mul") || (name == "div") || (name == "mod") || (name == "neg") || (name == "abs") || (name == "pow")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn binary_result(name: String, left: Int64, right: Int64) -> Result<Int64, String>
+=======
+fn power_result(base: Int64, exponent: Int64) -> Option<Int64>
+effects: none
+{
+    if exponent == 0 {
+        return Some(1)
+    }
+    if (base == 0) || (base == 1) {
+        return Some(base)
+    }
+    if base == -1 {
+        if (exponent % 2) == 0 {
+            return Some(1)
+        }
+        return Some(-1)
+    }
+    let mut product: Int64 = 1
+    let mut count: Int64 = 0
+    while count < exponent {
+        let next: Option<Int64> = checked_mul(product, base)
+        match next {
+            Some(value) => product = value
+            None => return None
+        }
+        count = count + 1
+    }
+    return Some(product)
+}
+
+fn binary_result(name: String, left: Int64, right: Int64) -> Result<Int64, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (name == "div") || (name == "mod") {
+        if right == 0 {
+            return Error("division by zero")
+        }
+        if (left == -9223372036854775808) && (right == -1) {
+            return Error("overflow")
+        }
+        if name == "div" {
+            outcome = checked_div(left, right)
+        } else {
+            outcome = checked_rem(left, right)
+        }
+=======
+    } else if name == "pow" {
+        if right < 0 {
+            return Error("negative exponent")
+        }
+        outcome = power_result(base: left, exponent: right)
+    } else if (name == "div") || (name == "mod") {
+        if right == 0 {
+            return Error("division by zero")
+        }
+        if name == "div" {
+            outcome = checked_div(left, right)
+        } else if right == -1 {
+            outcome = Some(0)
+        } else {
+            outcome = checked_rem(left, right)
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    match outcome {
+        Some(value) => return Ok(value)
+        None => return Error("overflow")
+    }
+=======
+    match outcome {
+        Some(value) => return Ok(value)
+        None => return Error("overflow in ".concat(name.clone()))
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let binary: Bool = (instr.name == "add") || (instr.name == "sub") || (instr.name == "mul") || (instr.name == "div") || (instr.name == "mod") || (instr.name == "eq") || (instr.name == "lt") || (instr.name == "gt")
+=======
+    let binary: Bool = (instr.name == "add") || (instr.name == "sub") || (instr.name == "mul") || (instr.name == "div") || (instr.name == "mod") || (instr.name == "eq") || (instr.name == "lt") || (instr.name == "gt") || (instr.name == "pow")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        let negated: Int64 = try checked_neg(operand).ok_or("overflow")
+        push_value(machine: mut machine, value: negated)
+        return Ok(true)
+    }
+=======
+        let negated: Int64 = try checked_neg(operand).ok_or("overflow in neg")
+        push_value(machine: mut machine, value: negated)
+        return Ok(true)
+    }
+    if instr.name == "abs" {
+        let operand: Int64 = try pop_value(machine: mut machine)
+        if operand >= 0 {
+            push_value(machine: mut machine, value: operand)
+            return Ok(true)
+        }
+        let flipped: Int64 = try checked_neg(operand).ok_or("overflow in abs")
+        push_value(machine: mut machine, value: flipped)
+        return Ok(true)
+    }
+>>>>>>> REPLACE

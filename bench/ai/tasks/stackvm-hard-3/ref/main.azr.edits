@@ -1,0 +1,139 @@
+<<<<<<< FIND
+entry main() -> ExitCode
+=======
+fn reach_successors(program: Ref<Program>, address: Int64, pending: Mut<Vector<Int64>>) -> Unit
+effects: none
+{
+    let name: String = program.instrs[address].name.clone()
+    let target: Int64 = program.instrs[address].arg
+    let stops: Bool = (name == "ret") || (name == "halt")
+    let jumps: Bool = (name == "jmp") || (name == "jz") || (name == "jnz") || (name == "call")
+    let falls: Bool = (name != "jmp") && (!stops)
+    if jumps {
+        pending.push(target)
+    }
+    if falls {
+        pending.push(address + 1)
+    }
+}
+
+fn reach_mark(program: Ref<Program>, start: Int64) -> Vector<Int64>
+effects: none
+{
+    let count: Int64 = program.instrs.length()
+    let mut seen: Vector<Int64> = Vector<Int64>.empty()
+    while seen.length() < count {
+        seen.push(0)
+    }
+    let mut pending: Vector<Int64> = Vector<Int64>.empty()
+    pending.push(start)
+    while pending.length() > 0 {
+        let top: Int64 = pending.length() - 1
+        let address: Int64 = pending[top]
+        let _: Option<Int64> = pending.pop()
+        if (address >= 0) && (address < count) {
+            if seen[address] == 0 {
+                seen[address] = 1
+                reach_successors(program: program, address: address, pending: mut pending)
+            }
+        }
+    }
+    return seen
+}
+
+fn reach_report(seen: Ref<Vector<Int64>>) -> Int64
+effects: io.stdout
+{
+    let count: Int64 = seen.length()
+    let mut reached: Int64 = 0
+    let mut index: Int64 = 0
+    while index < count {
+        if seen[index] == 1 {
+            reached = reached + 1
+            index = index + 1
+        } else {
+            let first: Int64 = index
+            while (index < count) && (seen[index] == 0) {
+                index = index + 1
+            }
+            let last: Int64 = index - 1
+            if first == last {
+                print("unreachable ".concat(first.to_string()))
+            } else {
+                print("unreachable ".concat(first.to_string()).concat("-").concat(last.to_string()))
+            }
+        }
+    }
+    print("reachable ".concat(reached.to_string()).concat(" of ").concat(count.to_string()))
+    return reached
+}
+
+fn command_reach(path: String, label: String, has_label: Bool) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let mut start: Int64 = 0
+            if has_label {
+                let found: Option<Int64> = find_label(labels: ref program.labels, name: label.clone())
+                match found {
+                    Some(address) => start = address
+                    None => {
+                        print("error: unknown label ".concat(label.clone()))
+                        return false
+                    }
+                }
+            }
+            let seen: Vector<Int64> = reach_mark(program: ref program, start: start)
+            let reached: Int64 = reach_report(seen: ref seen)
+            return reached == seen.length()
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+    }
+}
+
+entry main() -> ExitCode
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
+=======
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt") || (command == "reach")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+=======
+    let optional_label: Bool = (command == "reach") && (words.length() == 3)
+    if (words.length() != 2) && (!optional_label) {
+        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else {
+        ok = command_fmt(path: move path)
+    }
+=======
+    } else if command == "fmt" {
+        ok = command_fmt(path: move path)
+    } else {
+        let mut label: String = ""
+        if optional_label {
+            label = words[2].clone()
+        }
+        ok = command_reach(path: move path, label: move label, has_label: optional_label)
+    }
+>>>>>>> REPLACE
