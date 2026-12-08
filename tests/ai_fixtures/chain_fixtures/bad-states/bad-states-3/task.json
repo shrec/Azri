@@ -1,0 +1,1 @@
+{"id": "bad-states-3", "kind": "brownfield", "project": "sum", "category": "feature", "prompt": "Add a command `div` that prints the quotient of its two arguments and exits 0."}

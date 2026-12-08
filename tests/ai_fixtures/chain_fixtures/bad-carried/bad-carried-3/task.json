@@ -1,0 +1,1 @@
+{"id": "bad-carried-3", "kind": "brownfield", "project": "sum", "category": "feature", "prompt": "The `count` command without arguments prints 0; make it print `none` instead and exit 0. With arguments it behaves as before."}

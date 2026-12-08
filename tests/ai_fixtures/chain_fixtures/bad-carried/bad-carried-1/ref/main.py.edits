@@ -1,0 +1,8 @@
+<<<<<<< FIND
+    if command == "file":
+=======
+    if command == "count":
+        print(len(words) - 1)
+        return 0
+    if command == "file":
+>>>>>>> REPLACE

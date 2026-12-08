@@ -1,0 +1,10 @@
+<<<<<<< FIND
+    if command == "file" {
+=======
+    if command == "count" {
+        let count: Int64 = words.length() - 1
+        print(count.to_string())
+        return ExitCode.Success
+    }
+    if command == "file" {
+>>>>>>> REPLACE

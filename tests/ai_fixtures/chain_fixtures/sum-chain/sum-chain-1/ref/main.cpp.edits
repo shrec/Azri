@@ -1,0 +1,9 @@
+<<<<<<< FIND
+    if (command == "file") {
+=======
+    if (command == "count") {
+        std::cout << words.size() - 1 << "\n";
+        return 0;
+    }
+    if (command == "file") {
+>>>>>>> REPLACE

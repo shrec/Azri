@@ -177,7 +177,10 @@ std::optional<std::string> check_visible(const Task& task) {
     return std::nullopt;
 }
 
+// `chain_project` is null for a task of bench/ai/tasks; for a chain step it names
+// the chain's project, which the task must belong to (gate 7).
 std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& projects,
+                              const std::string* chain_project,
                               std::vector<std::string>& errors) {
     const auto report = [&errors](const fs::path& path, const std::string& reason) {
         errors.push_back(display_path(path) + ": " + reason);
@@ -198,6 +201,11 @@ std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& p
     if (std::optional<std::string> reason =
             read_task_json(*value, task, projects, path_utf8(dir.filename()))) {
         return report(task_json, *reason);
+    }
+    if (chain_project != nullptr &&
+        (task.kind != "brownfield" || task.project != *chain_project)) {
+        return report(task_json, "a chain step is a brownfield task of the project '" +
+                                     *chain_project + "'");
     }
     std::optional<std::vector<Case>> visible = load_cases(dir / "visible.json", &error);
     if (!visible) {
@@ -236,6 +244,24 @@ const Project* find_project(const Corpus& corpus, const Task& task) {
 
 }  // namespace
 
+std::optional<std::vector<fs::path>> list_subdirectories(const fs::path& dir) {
+    return subdirectories(dir);
+}
+
+std::optional<std::vector<Case>> load_case_file(const fs::path& path, std::string* error) {
+    return load_cases(path, error);
+}
+
+bool same_case_content(const Case& left, const Case& right) {
+    return same_case(left, right);
+}
+
+std::optional<Task> load_chain_step_task(const fs::path& dir, const std::vector<Project>& projects,
+                                         const std::string& chain_project,
+                                         std::vector<std::string>& errors) {
+    return load_task(dir, projects, &chain_project, errors);
+}
+
 std::optional<std::string> read_corpus_text(const fs::path& path) {
     const std::optional<std::string> bytes = read_file(path);
     if (!bytes) {
@@ -266,7 +292,7 @@ std::optional<Corpus> load_corpus(const fs::path& root, std::vector<std::string>
         }
     }
     for (const fs::path& dir : *task_dirs) {
-        if (std::optional<Task> task = load_task(dir, corpus.projects, sink)) {
+        if (std::optional<Task> task = load_task(dir, corpus.projects, nullptr, sink)) {
             corpus.tasks.push_back(std::move(*task));
         }
     }

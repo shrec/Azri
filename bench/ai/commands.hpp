@@ -25,11 +25,15 @@ struct ValidateOptions {
     std::size_t jobs = 0;
 };
 
-// Gates 1-6. Every failure prints `invalid <path>: <reason>`; after all of them
-// the result is 1. Success prints `<n> projects, <m> tasks valid` and returns 0.
-// Without a Python interpreter it prints `python3 not found` and returns 1.
-// The units (one per project and language, then one per task and language) run
-// on `jobs` threads, and the lines print in the sequential order.
+// Gates 1-9. Every failure prints `invalid <path>: <reason>`; after all of them
+// the result is 1. Success prints `<n> projects, <m> tasks, <c> chains valid` and
+// returns 0. Without a Python interpreter it prints `python3 not found` and
+// returns 1.
+// Gates 7 and 8 (chains.hpp) are static and load the chains of <root>/chains (an
+// absent directory means zero chains); gate 9 builds each chain's states.
+// The units (one per project and language, then one per task and language, then
+// one per chain and language, whose steps run in order inside the unit) run on
+// `jobs` threads, and the lines print in the sequential order.
 int validate_command(const ValidateOptions& options, std::ostream& out);
 
 struct TestOptions {

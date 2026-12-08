@@ -1,0 +1,13 @@
+<<<<<<< FIND
+    if (command == "count") {
+=======
+    if (command == "first") {
+        if (words.size() < 2) {
+            std::cout << "no arguments\n";
+            return 1;
+        }
+        std::cout << words[1] << "\n";
+        return 0;
+    }
+    if (command == "count") {
+>>>>>>> REPLACE

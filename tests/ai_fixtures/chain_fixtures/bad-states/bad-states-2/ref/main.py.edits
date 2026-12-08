@@ -1,0 +1,5 @@
+<<<<<<< FIND
+    if command == "count":
+=======
+    if command == "count":
+>>>>>>> REPLACE

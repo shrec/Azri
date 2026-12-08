@@ -1,0 +1,8 @@
+<<<<<<< FIND
+        print(len(words) - 1)
+=======
+        if len(words) == 1:
+            print("none")
+            return 0
+        print(len(words) - 1)
+>>>>>>> REPLACE

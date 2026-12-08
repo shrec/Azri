@@ -3,8 +3,12 @@
 // Python and C++, one valid brownfield task (sum-count), one valid greenfield
 // task (green-reverse), and two deliberately invalid tasks: sum-base-passes
 // (the base already passes its hidden cases) and green-ref-fails (the reference
-// fails one). Builds and workspaces live under `.scratch/ai_validate_test/` of
-// the source tree and are removed when the test ends.
+// fails one). The chain gates 7-9 (bench/ai/chains.hpp) are tested on the fixture
+// chains of tests/ai_fixtures/chain_fixtures/ over the same project: sum-chain
+// (valid, 3 steps), bad-chain-json, bad-step-order, bad-carried (gate 8) and
+// bad-states (gate 9: a no-op step and a step whose edits do not pass). Builds
+// and workspaces live under `.scratch/ai_validate_test/` of the source tree and
+// are removed when the test ends.
 
 #include <chrono>
 #include <cstddef>
@@ -15,10 +19,12 @@
 #include <sstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <doctest.h>
 
+#include "ai/chains.hpp"
 #include "ai/commands.hpp"
 #include "ai/files.hpp"
 #include "ai/lang.hpp"
@@ -89,6 +95,27 @@ std::vector<std::string> lines_of(const std::string& text) {
         lines.push_back(line);
     }
     return lines;
+}
+
+// A corpus under `folder` of the scratch directory: the fixture project `sum`, no
+// tasks, and the named chains of tests/ai_fixtures/chain_fixtures copied to
+// <corpus>/chains (kept apart from the fixture root so the task tests above never
+// see them).
+fs::path chain_corpus(const Scratch& scratch, const std::string& folder,
+                      const std::vector<std::string>& chains) {
+    const fs::path corpus = scratch.directory() / folder;
+    fs::create_directories(corpus / "tasks");
+    fs::create_directories(corpus / "chains");
+    fs::copy(fixtures() / "projects", corpus / "projects", fs::copy_options::recursive);
+    for (const std::string& chain : chains) {
+        fs::copy(fixtures() / "chain_fixtures" / chain, corpus / "chains" / chain,
+                 fs::copy_options::recursive);
+    }
+    return corpus;
+}
+
+std::string invalid_line(const fs::path& path, const std::string& reason) {
+    return "invalid " + azri::ai::display_path(path) + ": " + reason + "\n";
 }
 
 }  // namespace
@@ -187,7 +214,7 @@ TEST_CASE("validate accepts the valid brownfield and greenfield fixture tasks") 
         fs::copy(fixtures() / "tasks" / task, corpus / "tasks" / task, fs::copy_options::recursive);
     }
     const Outcome outcome = validate(scratch, corpus);
-    CHECK(outcome.out == "1 projects, 2 tasks valid\n");
+    CHECK(outcome.out == "1 projects, 2 tasks, 0 chains valid\n");
     CHECK(outcome.code == 0);
 }
 
@@ -197,7 +224,7 @@ TEST_CASE("validate passes an empty corpus and fails it below --min-tasks") {
     fs::create_directories(corpus / "projects");
     fs::create_directories(corpus / "tasks");
     const Outcome empty = validate(scratch, corpus);
-    CHECK(empty.out == "0 projects, 0 tasks valid\n");
+    CHECK(empty.out == "0 projects, 0 tasks, 0 chains valid\n");
     CHECK(empty.code == 0);
     const Outcome too_few = validate(scratch, corpus, 1);
     CHECK(too_few.out ==
@@ -207,6 +234,145 @@ TEST_CASE("validate passes an empty corpus and fails it below --min-tasks") {
     const Outcome missing = validate(scratch, scratch.directory() / "absent");
     CHECK(missing.out.starts_with("invalid "));
     CHECK(missing.code == 1);
+}
+
+TEST_CASE("load_chains reads the valid fixture chain and a missing chains directory is zero chains") {
+    const Scratch scratch;
+    const fs::path root = chain_corpus(scratch, "loaded", {"sum-chain"});
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    REQUIRE(errors.empty());
+    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(root, *corpus, &errors);
+    CHECK(errors.empty());
+    REQUIRE(chains.size() == 1);
+    const azri::ai::Chain& chain = chains.front();
+    CHECK(chain.id == "sum-chain");
+    CHECK(chain.project == "sum");
+    REQUIRE(chain.steps.size() == 3);
+    CHECK(chain.steps[0].task.id == "sum-chain-1");
+    CHECK(chain.steps[1].task.id == "sum-chain-2");
+    CHECK(chain.steps[2].task.id == "sum-chain-3");
+    CHECK(chain.steps[0].task.visible.size() == 1);
+    CHECK(chain.steps[0].task.hidden.size() == 9);
+    CHECK(chain.steps[1].task.hidden.size() == 12);
+    CHECK(chain.steps[2].task.hidden.size() == 14);
+    // carried_1 is the project's cases.json, carried_k the hidden cases of step k-1.
+    CHECK(chain.steps[0].carried.size() == 6);
+    CHECK(chain.steps[1].carried.size() == 9);
+    CHECK(chain.steps[2].carried.size() == 12);
+    CHECK(chain.steps[0].retire.empty());
+    CHECK(chain.steps[1].retire.empty());
+    CHECK(chain.steps[2].retire == std::vector<std::string>{"count-none"});
+    for (const azri::ai::ChainStep& step : chain.steps) {
+        for (const Lang lang : {Lang::azri, Lang::python, Lang::cpp}) {
+            CHECK_FALSE(step.edits_for(lang).empty());
+        }
+    }
+    // A step's edits apply to the state before it, never to the project program:
+    // step 2 anchors on the `count` block that step 1 added.
+    const std::optional<std::string> base =
+        azri::ai::base_source(*corpus, chain.steps[0].task, Lang::python);
+    REQUIRE(base.has_value());
+    std::string error;
+    CHECK_FALSE(azri::ai::apply_step(*base, chain.steps[1], Lang::python, &error).has_value());
+    CHECK_FALSE(error.empty());
+    const std::optional<std::string> state1 =
+        azri::ai::apply_step(*base, chain.steps[0], Lang::python, &error);
+    REQUIRE_MESSAGE(state1.has_value(), error);
+    const std::optional<std::string> state2 =
+        azri::ai::apply_step(*state1, chain.steps[1], Lang::python, &error);
+    REQUIRE_MESSAGE(state2.has_value(), error);
+    CHECK(state2->find("    if command == \"first\":\n") != std::string::npos);
+    const std::optional<std::string> state3 =
+        azri::ai::apply_step(*state2, chain.steps[2], Lang::python, &error);
+    REQUIRE_MESSAGE(state3.has_value(), error);
+    CHECK(state3->find("            print(\"none\")\n") != std::string::npos);
+
+    // The fixture root has no chains directory: zero chains, no error.
+    errors.clear();
+    const std::optional<azri::ai::Corpus> plain = azri::ai::load_corpus(fixtures(), &errors);
+    REQUIRE(plain.has_value());
+    CHECK(azri::ai::load_chains(fixtures(), *plain, &errors).empty());
+    CHECK(errors.empty());
+}
+
+TEST_CASE("load_chains reports each chain.json rule") {
+    const Scratch scratch;
+    const fs::path root = chain_corpus(scratch, "json", {});
+    const struct {
+        const char* name;
+        const char* json;
+    } chains[] = {
+        {"not-object", "[]"},
+        {"too-few", R"({"id": "too-few", "project": "sum", "steps": ["too-few-1", "too-few-2"]})"},
+        {"unknown-key", R"({"id": "unknown-key", "project": "sum", "extra": 1, "steps": []})"},
+        {"wrong-id", R"({"id": "other", "project": "sum", "steps": []})"},
+    };
+    for (const auto& chain : chains) {
+        fs::create_directories(root / "chains" / chain.name);
+        REQUIRE(azri::ai::write_file(root / "chains" / chain.name / "chain.json", chain.json));
+    }
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    CHECK(azri::ai::load_chains(root, *corpus, &errors).empty());
+    const fs::path dir = root / "chains";
+    const std::vector<std::string> expected{
+        azri::ai::display_path(dir / "not-object/chain.json") + ": chain.json must be an object",
+        azri::ai::display_path(dir / "too-few/chain.json") + ": steps has 2 ids, not 3 to 10",
+        azri::ai::display_path(dir / "unknown-key/chain.json") + ": unknown key 'extra'",
+        azri::ai::display_path(dir / "wrong-id/chain.json") +
+            ": id must be the directory name 'wrong-id'",
+    };
+    CHECK(errors == expected);
+}
+
+TEST_CASE("validate accepts the valid fixture chain and counts it") {
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(scratch, "valid", {"sum-chain"});
+    const Outcome outcome = validate(scratch, corpus);
+    CHECK(outcome.out == "1 projects, 0 tasks, 1 chains valid\n");
+    CHECK(outcome.code == 0);
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
+}
+
+TEST_CASE("validate reports each chain gate failure, the same on one worker and on four") {
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(
+        scratch, "gates",
+        {"bad-carried", "bad-chain-json", "bad-states", "bad-step-order", "sum-chain"});
+    const fs::path chains = corpus / "chains";
+    // Gates 7 and 8 first, in chain order and step order; then gate 9 per chain and
+    // language (azri, python, cpp), each unit's steps in order. sum-chain is valid.
+    std::string expected;
+    expected += invalid_line(chains / "bad-carried/bad-carried-1/hidden.json",
+                             "carried case 'no-arguments' is missing");
+    expected += invalid_line(chains / "bad-carried/bad-carried-2/retire.json",
+                             "'no-such-case' is not a case of the carried set");
+    expected += invalid_line(chains / "bad-carried/bad-carried-3/hidden.json",
+                             "carried case 'count-none' differs from the carried case and is "
+                             "not listed in retire.json");
+    expected += invalid_line(chains / "bad-chain-json/chain.json",
+                             "project must name an existing valid project");
+    expected += invalid_line(chains / "bad-step-order/chain.json",
+                             "step 2 must be 'bad-step-order-2'");
+    const std::vector<std::pair<std::string, std::string>> languages{
+        {"azri", "main.azr"}, {"python", "main.py"}, {"cpp", "main.cpp"}};
+    for (const auto& [lang, source] : languages) {
+        expected += invalid_line(chains / "bad-states/bad-states-2",
+                                 "the step is a no-op: the " + lang +
+                                     " state before it already passes every hidden case");
+        expected += invalid_line(chains / "bad-states/bad-states-3/ref" / (source + ".edits"),
+                                 "the reference fails hidden cases: div-ok (exit 1, want 0)");
+    }
+    const Outcome one = validate(scratch, corpus, 0, 1);
+    const Outcome four = validate(scratch, corpus, 0, 4);
+    CHECK(one.out == expected);
+    CHECK(one.code == 1);
+    CHECK(four.out == one.out);
+    CHECK(four.code == one.code);
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
 TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {

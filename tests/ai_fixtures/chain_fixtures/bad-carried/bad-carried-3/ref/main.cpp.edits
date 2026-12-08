@@ -1,0 +1,9 @@
+<<<<<<< FIND
+        std::cout << words.size() - 1 << "\n";
+=======
+        if (words.size() == 1) {
+            std::cout << "none\n";
+            return 0;
+        }
+        std::cout << words.size() - 1 << "\n";
+>>>>>>> REPLACE

@@ -1,0 +1,1 @@
+{"id": "sum-chain-2", "kind": "brownfield", "project": "sum", "category": "feature", "prompt": "Add a command `first` that prints the first argument after the command name and exits 0; without an argument it prints `no arguments` and exits 1."}

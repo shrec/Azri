@@ -1,0 +1,11 @@
+<<<<<<< FIND
+    if command == "count":
+=======
+    if command == "first":
+        if len(words) < 2:
+            print("no arguments")
+            return 1
+        print(words[1])
+        return 0
+    if command == "count":
+>>>>>>> REPLACE

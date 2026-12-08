@@ -1,0 +1,1 @@
+{"id": "bad-states-2", "kind": "brownfield", "project": "sum", "category": "refactor", "prompt": "Keep the behaviour of every command as it is; the program already does what all the cases ask."}

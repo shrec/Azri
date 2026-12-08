@@ -69,4 +69,21 @@ std::optional<std::string> read_corpus_text(const std::filesystem::path& path);
 // The path as printed in reports: UTF-8 with `/` separators.
 std::string display_path(const std::filesystem::path& path);
 
+// The parts of the loader that the chain loader (chains.hpp) reuses.
+// The subdirectories of `dir` sorted by name; nullopt when `dir` is not a directory.
+std::optional<std::vector<std::filesystem::path>> list_subdirectories(
+    const std::filesystem::path& dir);
+// A case file read as a corpus text and parsed; nullopt with `error` set otherwise.
+std::optional<std::vector<Case>> load_case_file(const std::filesystem::path& path,
+                                                std::string* error);
+// Name, args, files (in any order), stdout and exit code are all equal.
+bool same_case_content(const Case& left, const Case& right);
+// One step directory of a chain as a task: the checks of a task of bench/ai/tasks
+// (gates 2 and 3, reference files present), and it must be a brownfield task of
+// `chain_project`. A failure is appended to `errors` as "<path>: <reason>".
+std::optional<Task> load_chain_step_task(const std::filesystem::path& dir,
+                                         const std::vector<Project>& projects,
+                                         const std::string& chain_project,
+                                         std::vector<std::string>& errors);
+
 }  // namespace azri::ai

@@ -1,0 +1,1 @@
+{"id": "sum-chain-1", "kind": "brownfield", "project": "sum", "category": "feature", "prompt": "Add a command `count` that prints how many arguments follow the command name and exits 0."}
