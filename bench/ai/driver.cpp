@@ -47,7 +47,8 @@ constexpr std::string_view mcp_tool_line =
     "Read and change the program only through the azri tools (read, edit, transaction, check, "
     "test, run, explain); you have no file tools.\n";
 constexpr std::string_view last_line =
-    "Run `bash test.sh` to build the program and run the visible tests. Stop when you are done.\n";
+    "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
+    "command allowed, and other shell commands are refused. Stop when you are done.\n";
 
 std::string_view language_title(Lang lang) {
     switch (lang) {
@@ -217,11 +218,14 @@ Evaluation evaluate(Lang lang, const fs::path& workspace, const fs::path& eval_d
     return result;
 }
 
-RoundRecord round_record(std::size_t round, const Usage& usage, double seconds,
-                         const Evaluation& evaluation, const std::vector<Case>& hidden) {
+RoundRecord round_record(std::size_t round, const Usage& usage, const RoundCounts& counts,
+                         double seconds, const Evaluation& evaluation,
+                         const std::vector<Case>& hidden) {
     RoundRecord record;
     record.round = round;
     record.usage = usage;
+    record.self_tests = counts.self_tests;
+    record.denials = counts.denials;
     record.seconds = seconds;
     record.build_ok = evaluation.build_ok;
     record.passed = evaluation.passed;
@@ -250,6 +254,7 @@ enum class RoundEnd { result, exited, timed_out };
 struct RoundRead {
     RoundEnd end = RoundEnd::exited;
     ResultEvent event;
+    RoundCounts counts;  // self-tests and denials seen in this round
 };
 
 // Writes one stdout line of claude to the transcript and counts its AZ-codes.
@@ -286,6 +291,8 @@ RoundRead read_round(Child& child, std::ostream& transcript, DiagnosticCounts& d
             continue;
         }
         const StreamLine parsed = take_line(std::move(*line), transcript, diagnostics);
+        read.counts.self_tests += parsed.self_tests;
+        read.counts.denials += parsed.denials;
         if (parsed.result) {
             read.end = RoundEnd::result;
             read.event = *parsed.result;
@@ -353,7 +360,8 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             break;
         }
         const Usage usage = read.end == RoundEnd::result ? read.event.usage : Usage{};
-        record.rounds.push_back(round_record(round, usage, seconds, evaluation, task.hidden));
+        record.rounds.push_back(
+            round_record(round, usage, read.counts, seconds, evaluation, task.hidden));
         if (read.end == RoundEnd::timed_out) {
             record.status = "timeout";
             break;
@@ -449,6 +457,8 @@ Json round_json(const RoundRecord& round) {
     out.set("passed", count_json(round.passed));
     out.set("total", count_json(round.total));
     out.set("failed", std::move(failed));
+    out.set("self_tests", Json::make_int(round.self_tests));
+    out.set("denials", Json::make_int(round.denials));
     return out;
 }
 

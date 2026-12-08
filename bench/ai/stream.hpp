@@ -6,8 +6,11 @@
 //     (input_tokens, cache_creation_input_tokens, cache_read_input_tokens,
 //     output_tokens), `num_turns` and `is_error`;
 //   - a `user` event carries the `tool_result` blocks whose text is scanned for
-//     AZ-codes; a block's `content` is a string or an array of `{type, text}`.
-// Every other line, and a line that is not JSON, is neither.
+//     AZ-codes; a block's `content` is a string or an array of `{type, text}`;
+//   - an `assistant` event carries `tool_use` blocks; those that run the visible
+//     tests are self-tests;
+//   - a `system` event with subtype `permission_denied` is a denial.
+// Every other line, and a line that is not JSON, is none of these.
 
 #include <cstdint>
 #include <map>
@@ -36,6 +39,8 @@ struct ResultEvent {
 struct StreamLine {
     std::optional<ResultEvent> result;    // set for a `result` event
     std::vector<std::string> tool_texts;  // the text of every tool_result block
+    std::int64_t self_tests = 0;          // tool_use blocks that ran the visible tests
+    std::int64_t denials = 0;             // 1 for a system `permission_denied` event
 };
 StreamLine read_stream_line(std::string_view line);
 
@@ -45,10 +50,21 @@ using DiagnosticCounts = std::map<std::string, std::int64_t>;
 // Adds one count per match of AZ-[EWP][0-9]{4} in `text`; matches do not overlap.
 void count_diagnostics(std::string_view text, DiagnosticCounts& counts);
 
-// Every result event of a transcript (LF-separated lines) in order, and the
-// AZ-codes counted over all of its tool_result texts.
+// What the model did in one round: the stream between the previous `result`
+// event (or the start) and its own `result` event.
+struct RoundCounts {
+    std::int64_t self_tests = 0;  // a Bash tool_use whose trimmed input.command is
+                                  // `bash test.sh`, or a tool_use named mcp__azri__test
+    std::int64_t denials = 0;     // system events with subtype permission_denied
+};
+
+// Every result event of a transcript (LF-separated lines) in order, the counts
+// of each of those rounds (`rounds[i]` belongs to `results[i]`; lines after the
+// last result belong to no round), and the AZ-codes counted over all of its
+// tool_result texts.
 struct StreamSummary {
     std::vector<ResultEvent> results;
+    std::vector<RoundCounts> rounds;
     DiagnosticCounts diagnostics;
 };
 StreamSummary summarize_stream(std::string_view text);

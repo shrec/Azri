@@ -74,6 +74,57 @@ bool code_at(std::string_view text, std::size_t at) {
     return true;
 }
 
+bool has_subtype(const Json& value, std::string_view subtype) {
+    const Json* field = value.find("subtype");
+    return field != nullptr && field->is_string() && *field->as_string() == subtype;
+}
+
+std::string_view trimmed(std::string_view text) {
+    constexpr std::string_view blanks = " \t\r\n";
+    const std::size_t first = text.find_first_not_of(blanks);
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    return text.substr(first, text.find_last_not_of(blanks) - first + 1);
+}
+
+// True for a tool_use block that runs the visible tests: Bash with the command
+// `bash test.sh` (trimmed), or the azri test tool.
+bool is_self_test(const Json& block) {
+    if (!has_type(block, "tool_use")) {
+        return false;
+    }
+    const Json* name = block.find("name");
+    if (name == nullptr || !name->is_string()) {
+        return false;
+    }
+    if (*name->as_string() == "mcp__azri__test") {
+        return true;
+    }
+    if (*name->as_string() != "Bash") {
+        return false;
+    }
+    const Json* input = block.find("input");
+    const Json* command = input == nullptr ? nullptr : input->find("command");
+    return command != nullptr && command->is_string() &&
+           trimmed(*command->as_string()) == "bash test.sh";
+}
+
+// The self-test tool_use blocks of an `assistant` event.
+std::int64_t count_self_tests(const Json& event) {
+    const Json* message = event.find("message");
+    const Json* content = message == nullptr ? nullptr : message->find("content");
+    std::int64_t count = 0;
+    if (content != nullptr) {
+        for (const Json& block : content->items()) {
+            if (is_self_test(block)) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
 }  // namespace
 
 StreamLine read_stream_line(std::string_view line) {
@@ -98,6 +149,10 @@ StreamLine read_stream_line(std::string_view line) {
         out.result = result;
     } else if (has_type(*event, "user")) {
         collect_tool_texts(*event, out.tool_texts);
+    } else if (has_type(*event, "assistant")) {
+        out.self_tests = count_self_tests(*event);
+    } else if (has_type(*event, "system") && has_subtype(*event, "permission_denied")) {
+        out.denials = 1;
     }
     return out;
 }
@@ -116,6 +171,7 @@ void count_diagnostics(std::string_view text, DiagnosticCounts& counts) {
 
 StreamSummary summarize_stream(std::string_view text) {
     StreamSummary summary;
+    RoundCounts open;  // the round whose result event has not come yet
     std::size_t begin = 0;
     while (begin < text.size()) {
         std::size_t end = text.find('\n', begin);
@@ -123,8 +179,12 @@ StreamSummary summarize_stream(std::string_view text) {
             end = text.size();
         }
         const StreamLine line = read_stream_line(text.substr(begin, end - begin));
+        open.self_tests += line.self_tests;
+        open.denials += line.denials;
         if (line.result) {
             summary.results.push_back(*line.result);
+            summary.rounds.push_back(open);
+            open = RoundCounts{};
         }
         for (const std::string& tool_text : line.tool_texts) {
             count_diagnostics(tool_text, summary.diagnostics);

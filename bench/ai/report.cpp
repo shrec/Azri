@@ -36,7 +36,8 @@ std::size_t arm_index(std::string_view arm) {
     return arm_names.size();
 }
 
-// The fields of one record that the report reads.
+// The fields of one record that the report reads. `rounds` is optional: round 1's
+// passed, total and self_tests are read when present.
 struct Run {
     std::string key, model, arm, task, kind;
     bool first_pass = false;
@@ -46,6 +47,10 @@ struct Run {
     std::int64_t tokens_total = 0;
     double seconds = 0.0;
     std::vector<std::pair<std::string, std::int64_t>> diagnostics;
+    bool has_round1 = false;  // rounds[0] carries passed and total
+    std::int64_t round1_passed = 0;
+    std::int64_t round1_total = 0;
+    std::optional<std::int64_t> round1_self_tests;  // absent in pilot-1, pilot-2 and calib-1
 };
 
 bool field_error(std::string& error, std::string_view key, std::string_view wanted) {
@@ -113,6 +118,34 @@ bool get_diagnostics(const Json& record, Run& run, std::string& error) {
     return true;
 }
 
+std::optional<std::int64_t> optional_count(const Json& object, std::string_view key) {
+    const Json* value = object.find(key);
+    const std::optional<std::int64_t> number =
+        value == nullptr ? std::optional<std::int64_t>() : value->as_int64();
+    return number && *number >= 0 ? number : std::optional<std::int64_t>();
+}
+
+// Reads round 1 (passed, total, self_tests) when `rounds` has one. These fields
+// are optional: an older record, or one without rounds, stays usable and is
+// left out of the columns that need them.
+void read_round1(const Json& record, Run& run) {
+    const Json* rounds = record.find("rounds");
+    if (rounds == nullptr) {
+        return;
+    }
+    for (const Json& round : rounds->items()) {
+        const std::optional<std::int64_t> passed = optional_count(round, "passed");
+        const std::optional<std::int64_t> total = optional_count(round, "total");
+        if (passed && total) {
+            run.has_round1 = true;
+            run.round1_passed = *passed;
+            run.round1_total = *total;
+        }
+        run.round1_self_tests = optional_count(round, "self_tests");
+        return;  // only the first element is round 1
+    }
+}
+
 // Reads the fields of `record` into `run`; false with the reason in `error`.
 bool read_run(const Json& record, Run& run, std::string& error) {
     if (!record.is_object()) {
@@ -142,6 +175,7 @@ bool read_run(const Json& record, Run& run, std::string& error) {
         error = "unknown kind '" + run.kind + "'";
         return false;
     }
+    read_round1(record, run);
     return true;
 }
 
@@ -288,6 +322,50 @@ RunList in_scope(const RunList& runs, Scope scope) {
     return kept;
 }
 
+// Sum of tokens_total over ALL runs (failed and repaired included) / the green
+// count, an integer rounded half up; `n/a` without a green run.
+std::string tokens_per_green(const RunList& runs) {
+    const std::int64_t green = count_flag(runs, &Run::green);
+    if (green == 0) {
+        return "n/a";
+    }
+    std::int64_t total = 0;
+    for (const Run* run : runs) {
+        total += run->tokens_total;
+    }
+    return count_text((2 * total + green) / (2 * green));
+}
+
+// `k/n`, or `-` when n is 0.
+std::string fraction_cell(std::int64_t k, std::int64_t n) {
+    return n == 0 ? std::string("-") : count_text(k) + "/" + count_text(n);
+}
+
+// Hidden cases passed over cases run, in round 1 of the runs that have a round 1.
+std::string round1_cases_cell(const RunList& runs) {
+    std::int64_t passed = 0, total = 0;
+    for (const Run* run : runs) {
+        if (run->has_round1) {
+            passed += run->round1_passed;
+            total += run->round1_total;
+        }
+    }
+    return fraction_cell(passed, total);
+}
+
+// Runs whose round 1 ran the visible tests at least once, over the runs whose
+// round 1 carries `self_tests`; older records are left out of n.
+std::string round1_self_test_cell(const RunList& runs) {
+    std::int64_t checked = 0, known = 0;
+    for (const Run* run : runs) {
+        if (run->round1_self_tests) {
+            ++known;
+            checked += *run->round1_self_tests >= 1 ? 1 : 0;
+        }
+    }
+    return fraction_cell(checked, known);
+}
+
 std::string table_row(const std::string& model, std::size_t arm, const RunList& runs) {
     const std::int64_t n = size_of(runs);
     const std::string build = arm == python_arm
@@ -296,9 +374,10 @@ std::string table_row(const std::string& model, std::size_t arm, const RunList& 
     return "| " + model + " | " + std::string(arm_names[arm]) + " | " + count_text(n) + " | " +
            rate_cell(count_flag(runs, &Run::first_pass), n) + " | " + build + " | " +
            rate_cell(count_flag(runs, &Run::green), n) + " | " +
-           quartile_cell(tokens_of(runs)) + " | " + number(mean(repairs_of(runs)), 2) + " | " +
-           quartile_cell(repairs_of(runs)) + " | " + compact(quartiles(seconds_of(runs)).median) +
-           " |\n";
+           quartile_cell(tokens_of(runs)) + " | " + tokens_per_green(runs) + " | " +
+           number(mean(repairs_of(runs)), 2) + " | " + quartile_cell(repairs_of(runs)) + " | " +
+           compact(quartiles(seconds_of(runs)).median) + " | " + round1_cases_cell(runs) + " | " +
+           round1_self_test_cell(runs) + " |\n";
 }
 
 std::string render_table(const std::string& title, Scope scope, const Models& models) {
@@ -316,9 +395,10 @@ std::string render_table(const std::string& title, Scope scope, const Models& mo
         return out + "No runs.\n\n";
     }
     out += "| model | arm | n | first-pass k/n [Wilson 95%] | first-build k/n [Wilson 95%] | "
-           "green k/n [Wilson 95%] | tokens_total median [q1, q3] | repair rounds mean | "
-           "repair rounds median [q1, q3] | seconds median |\n";
-    out += "|---|---|---|---|---|---|---|---|---|---|\n";
+           "green k/n [Wilson 95%] | tokens_total median [q1, q3] | tokens per green run | "
+           "repair rounds mean | repair rounds median [q1, q3] | seconds median | "
+           "round-1 cases k/n | round-1 self-test k/n |\n";
+    out += "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
     return out + rows + "\n";
 }
 
@@ -442,11 +522,58 @@ std::string render_diagnostics(const Models& models) {
 struct Gate {
     std::string text;
     std::int64_t decided = 0;  // models with n >= 20 in both arms
-    std::int64_t beats = 0;    // of those, the models where azri-mcp BEATS python
+    std::int64_t ahead = 0;    // of those, the models where azri-mcp is AHEAD of python
+    std::int64_t parity = 0;   // ... at PARITY with python
+    std::int64_t behind = 0;   // ... BEHIND python
 };
+
+enum class Standing { ahead, parity, behind };
 
 bool intervals_overlap(const Interval& a, const Interval& b) {
     return a.low <= b.high && b.low <= a.high;
+}
+
+std::int64_t sum_repairs(const RunList& runs) {
+    std::int64_t sum = 0;
+    for (const Run* run : runs) {
+        sum += run->repair_rounds;
+    }
+    return sum;
+}
+
+// azri-mcp against python, by cross-multiplication so that no rate is divided:
+//   AHEAD:  first-pass strictly higher, green not lower, mean repair not higher;
+//   PARITY: first-pass equal, green not lower, mean repair not higher;
+//   BEHIND: anything else.
+// Tokens do not take part; they are reported as tokens per green run.
+Standing standing_of(const RunList& mcp, const RunList& python) {
+    const std::int64_t n1 = size_of(mcp);
+    const std::int64_t n2 = size_of(python);
+    const std::int64_t first1 = count_flag(mcp, &Run::first_pass);
+    const std::int64_t first2 = count_flag(python, &Run::first_pass);
+    const bool green_kept = count_flag(mcp, &Run::green) * n2 >= count_flag(python, &Run::green) * n1;
+    const bool repair_kept = sum_repairs(mcp) * n2 <= sum_repairs(python) * n1;
+    if (!green_kept || !repair_kept || first1 * n2 < first2 * n1) {
+        return Standing::behind;
+    }
+    return first1 * n2 > first2 * n1 ? Standing::ahead : Standing::parity;
+}
+
+std::string_view standing_name(Standing standing) {
+    switch (standing) {
+    case Standing::ahead:
+        return "AHEAD";
+    case Standing::parity:
+        return "PARITY";
+    case Standing::behind:
+        break;
+    }
+    return "BEHIND";
+}
+
+std::string rate_text(const RunList& runs, bool Run::*flag) {
+    return number(static_cast<double>(count_flag(runs, flag)) / static_cast<double>(size_of(runs)),
+                  4);
 }
 
 void gate_model(const std::string& model, const ArmRuns& arms, Gate& gate) {
@@ -461,25 +588,23 @@ void gate_model(const std::string& model, const ArmRuns& arms, Gate& gate) {
         return;
     }
     ++gate.decided;
-    const std::int64_t k_mcp = count_flag(mcp, &Run::first_pass);
-    const std::int64_t k_python = count_flag(python, &Run::first_pass);
-    const double tokens_mcp = quartiles(tokens_of(mcp)).median;
-    const double tokens_python = quartiles(tokens_of(python)).median;
-    const double repair_mcp = mean(repairs_of(mcp));
-    const double repair_python = mean(repairs_of(python));
-    // k1/n1 > k2/n2 without a division, so a tie is never a win.
-    const bool beats = k_mcp * n_python > k_python * n_mcp && tokens_mcp < tokens_python &&
-                       repair_mcp < repair_python;
-    if (beats) {
-        ++gate.beats;
+    const Standing standing = standing_of(mcp, python);
+    if (standing == Standing::ahead) {
+        ++gate.ahead;
+    } else if (standing == Standing::parity) {
+        ++gate.parity;
+    } else {
+        ++gate.behind;
     }
-    gate.text += "azri-mcp vs python: first-pass " +
-                 number(static_cast<double>(k_mcp) / static_cast<double>(n_mcp), 4) + " vs " +
-                 number(static_cast<double>(k_python) / static_cast<double>(n_python), 4) +
-                 ", median tokens " + compact(tokens_mcp) + " vs " + compact(tokens_python) +
-                 ", mean repair " + number(repair_mcp, 2) + " vs " + number(repair_python, 2) +
-                 ": " + (beats ? "BEATS" : "DOES NOT BEAT") + "\n\n";
-    const bool overlap = intervals_overlap(wilson(k_mcp, n_mcp), wilson(k_python, n_python));
+    gate.text += "azri-mcp vs python: first-pass " + rate_text(mcp, &Run::first_pass) + " vs " +
+                 rate_text(python, &Run::first_pass) + ", green " + rate_text(mcp, &Run::green) +
+                 " vs " + rate_text(python, &Run::green) + ", mean repair " +
+                 number(mean(repairs_of(mcp)), 2) + " vs " + number(mean(repairs_of(python)), 2) +
+                 ": " + std::string(standing_name(standing)) + "\n\n";
+    gate.text += "tokens per green run " + tokens_per_green(mcp) + " vs " +
+                 tokens_per_green(python) + "\n\n";
+    const bool overlap = intervals_overlap(wilson(count_flag(mcp, &Run::first_pass), n_mcp),
+                                           wilson(count_flag(python, &Run::first_pass), n_python));
     gate.text += std::string("Wilson intervals overlap: ") + (overlap ? "yes" : "no") + "\n\n";
 }
 
@@ -491,9 +616,12 @@ std::string render_gate(const Models& models) {
     }
     std::string verdict = "stop gate: not decided (n < 20)";
     if (gate.decided > 0) {
-        verdict = gate.beats == gate.decided ? "stop gate: PASS" : "stop gate: FAIL";
+        verdict = gate.behind == 0 ? "stop gate: PASS" : "stop gate: FAIL";
     }
-    return "## Stop gate\n\n" + gate.text + verdict + "\n";
+    const std::string of = " of " + count_text(gate.decided);
+    return "## Stop gate\n\n" + gate.text + "ahead " + count_text(gate.ahead) + of + ", parity " +
+           count_text(gate.parity) + of + ", behind " + count_text(gate.behind) + of + "\n\n" +
+           verdict + "\n";
 }
 
 std::string render_invalid(const std::vector<RecordError>& errors) {

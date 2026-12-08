@@ -1,0 +1,17 @@
+{"type":"system","subtype":"init","session_id":"s1"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Look around."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"pwd; ls -la; cat test.sh"}}]}}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Permission denied"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"  bash test.sh\n"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t3","name":"mcp__azri__test","input":{}},{"type":"tool_use","id":"t4","name":"mcp__azri__check","input":{}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t5","name":"Bash","input":{"command":"bash test.sh 2>&1"}},{"type":"tool_use","id":"t6","name":"Read","input":{"file_path":"bash test.sh"}}]}}
+{"type":"user","subtype":"permission_denied","message":{"role":"user","content":[{"type":"text","text":"not a system event"}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":4,"usage":{"input_tokens":10,"output_tokens":5}}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash"}
+{"type":"system","subtype":"permission_denied","tool_name":"Bash"}
+{"type":"system","subtype":"status"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t7","name":"Edit","input":{"command":"bash test.sh"}}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":2,"usage":{"input_tokens":20,"output_tokens":6}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t8","name":"Bash","input":{"command":"bash test.sh"}},{"type":"tool_use","id":"t9","name":"mcp__azri__test","input":{}}]}}
+{"type":"result","subtype":"error_max_turns","is_error":true,"num_turns":40,"usage":{"input_tokens":30,"output_tokens":7}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t10","name":"Bash","input":{"command":"bash test.sh"}}]}}

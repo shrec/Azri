@@ -105,6 +105,8 @@ struct RoundRecord {
     std::size_t passed = 0;
     std::size_t total = 0;
     std::vector<std::string> failed;  // every hidden case name when the build failed
+    std::int64_t self_tests = 0;      // tool_use blocks that ran the visible tests
+    std::int64_t denials = 0;         // permission_denied system events
 };
 
 struct RunRecord {

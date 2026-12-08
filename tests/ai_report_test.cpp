@@ -1,10 +1,14 @@
 // Tests of the AI benchmark report (bench/ai/report.hpp): Wilson intervals,
-// quartiles, the n < 20 rule, paired counts, the stop gate and the record reader.
+// quartiles, the n < 20 rule, paired counts, the correctness-first stop gate
+// (AHEAD, PARITY, BEHIND), tokens per green run, the round-1 columns and the
+// record reader.
 
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <doctest.h>
@@ -59,10 +63,36 @@ void add_runs(std::vector<Json>& records, const std::string& model, const std::s
     }
 }
 
-// One model whose azri-mcp arm beats python on all three metrics (19/20 vs 10/20).
+// One model whose azri-mcp arm is AHEAD of python (19/20 vs 10/20 first-pass, all green).
 void add_winning_model(std::vector<Json>& records, const std::string& model) {
     add_runs(records, model, "azri-mcp", 20, 19, 0, 100);
     add_runs(records, model, "python", 20, 10, 1, 200);
+}
+
+// Repair rounds of consecutive runs: {{repair, count}, ...} is `count` runs with `repair`
+// repair rounds each. A run with 0 passes first time; one with 4 never turns green.
+std::vector<int> runs_of(std::initializer_list<std::pair<int, int>> groups) {
+    std::vector<int> repairs;
+    for (const auto& [repair, count] : groups) {
+        repairs.insert(repairs.end(), static_cast<std::size_t>(count), repair);
+    }
+    return repairs;
+}
+
+// One run per entry of `repairs`, each with `tokens` tokens, on tasks t0...
+void add_repairs(std::vector<Json>& records, const std::string& model, const std::string& arm,
+                 int tokens, const std::vector<int>& repairs) {
+    for (std::size_t index = 0; index < repairs.size(); ++index) {
+        records.push_back(parsed(record_text(model, arm, "t" + std::to_string(index),
+                                             repairs[index] == 0, repairs[index], tokens)));
+    }
+}
+
+// `record` with its (empty) rounds array replaced by `rounds`.
+std::string with_rounds(std::string record, const std::string& rounds) {
+    const std::string empty = R"("rounds":[])";
+    record.replace(record.find(empty), empty.size(), R"("rounds":)" + rounds);
+    return record;
 }
 
 }  // namespace
@@ -113,7 +143,8 @@ TEST_CASE("the report prints median and quartiles of tokens and repair rounds") 
     }
     const std::string report = azri::ai::render_report(records);
     // tokens 100..800: median 450, q1 200, q3 600; repair 0,1,2,3,0,1,2,3: mean 1.5, median 1.5.
-    CHECK(has(report, "| 8 | n=8 (< 20, not reported) | - | n=8 (< 20, not reported) | 450 [200, 600] | 1.50 |"));
+    // Every run is green, so tokens per green run is 3600 / 8 = 450; no record has rounds.
+    CHECK(has(report, "| 8 | n=8 (< 20, not reported) | - | n=8 (< 20, not reported) | 450 [200, 600] | 450 | 1.50 |"));
 }
 
 TEST_CASE("a rate over n < 20 is not reported, a rate over n = 20 is") {
@@ -158,41 +189,97 @@ TEST_CASE("pairs count first-pass outcomes on the common tasks") {
     CHECK(has(report, "| azri-text vs python | 0 | 0 | 0 | 0 | 0 |"));
 }
 
-TEST_CASE("the stop gate passes when azri-mcp beats python for every model with n >= 20") {
+TEST_CASE("a higher-token azri-mcp with a higher first-pass rate is AHEAD and passes") {
     std::vector<Json> records;
-    add_winning_model(records, "m1");
-    add_winning_model(records, "m2");
+    add_repairs(records, "m", "azri-mcp", 1000, runs_of({{0, 19}, {1, 1}}));
+    add_repairs(records, "m", "python", 200, runs_of({{0, 10}, {1, 10}}));
     const std::string report = azri::ai::render_report(records);
     CHECK(has(report,
-              "azri-mcp vs python: first-pass 0.9500 vs 0.5000, median tokens 100 vs 200, "
-              "mean repair 0.00 vs 1.00: BEATS"));
+              "azri-mcp vs python: first-pass 0.9500 vs 0.5000, green 1.0000 vs 1.0000, "
+              "mean repair 0.05 vs 0.50: AHEAD"));
+    CHECK(has(report, "tokens per green run 1000 vs 200"));
     CHECK(has(report, "Wilson intervals overlap: no"));
-    CHECK_FALSE(has(report, "DOES NOT BEAT"));
-    CHECK(has(report, "\nstop gate: PASS\n"));
+    CHECK(has(report, "ahead 1 of 1, parity 0 of 1, behind 0 of 1\n\nstop gate: PASS\n"));
+    CHECK(report.ends_with("stop gate: PASS\n"));
+    CHECK_FALSE(has(report, "median tokens"));
+}
+
+TEST_CASE("equal first-pass 20/20 vs 20/20 with equal repair is PARITY and passes") {
+    std::vector<Json> records;
+    add_repairs(records, "m", "azri-mcp", 500, runs_of({{0, 20}}));
+    add_repairs(records, "m", "python", 100, runs_of({{0, 20}}));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report,
+              "azri-mcp vs python: first-pass 1.0000 vs 1.0000, green 1.0000 vs 1.0000, "
+              "mean repair 0.00 vs 0.00: PARITY"));
+    CHECK(has(report, "tokens per green run 500 vs 100"));
+    CHECK(has(report, "ahead 0 of 1, parity 1 of 1, behind 0 of 1\n\nstop gate: PASS\n"));
     CHECK(report.ends_with("stop gate: PASS\n"));
 }
 
-TEST_CASE("the stop gate fails when one model does not beat python on every metric") {
+TEST_CASE("equal first-pass with a lower mean repair is PARITY") {
     std::vector<Json> records;
-    add_winning_model(records, "m1");
-    // m2 ties on median tokens, which is not strictly better.
-    add_runs(records, "m2", "azri-mcp", 20, 19, 0, 200);
-    add_runs(records, "m2", "python", 20, 10, 1, 200);
+    add_repairs(records, "m", "azri-mcp", 100, runs_of({{0, 10}, {1, 10}}));
+    add_repairs(records, "m", "python", 100, runs_of({{0, 10}, {2, 10}}));
     const std::string report = azri::ai::render_report(records);
-    CHECK(has(report, "median tokens 200 vs 200, mean repair 0.00 vs 1.00: DOES NOT BEAT"));
-    CHECK(has(report, "mean repair 0.00 vs 1.00: BEATS"));
+    CHECK(has(report, "mean repair 0.50 vs 1.00: PARITY"));
+    CHECK(report.ends_with("stop gate: PASS\n"));
+}
+
+TEST_CASE("a lower first-pass rate is BEHIND and fails") {
+    std::vector<Json> records;
+    add_repairs(records, "m", "azri-mcp", 100, runs_of({{0, 10}, {1, 10}}));
+    add_repairs(records, "m", "python", 200, runs_of({{0, 12}, {1, 8}}));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "first-pass 0.5000 vs 0.6000, green 1.0000 vs 1.0000"));
+    CHECK(has(report, ": BEHIND"));
+    CHECK(has(report, "Wilson intervals overlap: yes"));
+    CHECK(has(report, "ahead 0 of 1, parity 0 of 1, behind 1 of 1\n\nstop gate: FAIL\n"));
     CHECK(report.ends_with("stop gate: FAIL\n"));
 }
 
-TEST_CASE("the stop gate fails when python wins the first-pass rate") {
+TEST_CASE("equal first-pass with a lower green rate is BEHIND") {
     std::vector<Json> records;
-    add_runs(records, "m", "azri-mcp", 20, 10, 0, 100);
-    add_runs(records, "m", "python", 20, 12, 1, 200);
+    // mcp: 19/20 green, mean repair 0.65 (not higher); python: 20/20 green, mean repair 1.00.
+    add_repairs(records, "m", "azri-mcp", 100, runs_of({{0, 10}, {1, 9}, {4, 1}}));
+    add_repairs(records, "m", "python", 100, runs_of({{0, 10}, {2, 10}}));
     const std::string report = azri::ai::render_report(records);
-    CHECK(has(report, "first-pass 0.5000 vs 0.6000"));
-    CHECK(has(report, ": DOES NOT BEAT"));
-    CHECK(has(report, "Wilson intervals overlap: yes"));
+    CHECK(has(report,
+              "first-pass 0.5000 vs 0.5000, green 0.9500 vs 1.0000, mean repair 0.65 vs 1.00: BEHIND"));
     CHECK(report.ends_with("stop gate: FAIL\n"));
+}
+
+TEST_CASE("a higher first-pass rate with a lower green rate is BEHIND") {
+    std::vector<Json> records;
+    add_repairs(records, "m", "azri-mcp", 100, runs_of({{0, 19}, {4, 1}}));
+    add_repairs(records, "m", "python", 100, runs_of({{0, 10}, {1, 10}}));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "first-pass 0.9500 vs 0.5000, green 0.9500 vs 1.0000"));
+    CHECK(has(report, ": BEHIND"));
+}
+
+TEST_CASE("equal first-pass with a higher mean repair is BEHIND") {
+    std::vector<Json> records;
+    add_repairs(records, "m", "azri-mcp", 100, runs_of({{0, 10}, {2, 10}}));
+    add_repairs(records, "m", "python", 100, runs_of({{0, 10}, {1, 10}}));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report,
+              "first-pass 0.5000 vs 0.5000, green 1.0000 vs 1.0000, mean repair 1.00 vs 0.50: BEHIND"));
+    CHECK(report.ends_with("stop gate: FAIL\n"));
+}
+
+TEST_CASE("the gate counts ahead, parity and behind models and fails on one BEHIND") {
+    std::vector<Json> records;
+    add_winning_model(records, "m1");                                         // AHEAD
+    add_repairs(records, "m2", "azri-mcp", 100, runs_of({{0, 20}}));          // PARITY
+    add_repairs(records, "m2", "python", 100, runs_of({{0, 20}}));
+    const std::string passing = azri::ai::render_report(records);
+    CHECK(has(passing, "ahead 1 of 2, parity 1 of 2, behind 0 of 2\n\nstop gate: PASS\n"));
+    add_repairs(records, "m3", "azri-mcp", 100, runs_of({{0, 5}, {1, 15}}));  // BEHIND
+    add_repairs(records, "m3", "python", 100, runs_of({{0, 20}}));
+    const std::string failing = azri::ai::render_report(records);
+    CHECK(has(failing, "ahead 1 of 3, parity 1 of 3, behind 1 of 3\n\nstop gate: FAIL\n"));
+    CHECK(failing.ends_with("stop gate: FAIL\n"));
 }
 
 TEST_CASE("the stop gate is not decided without a model that has n >= 20 in both arms") {
@@ -201,7 +288,8 @@ TEST_CASE("the stop gate is not decided without a model that has n >= 20 in both
     add_runs(records, "m", "python", 20, 1, 1, 200);
     const std::string report = azri::ai::render_report(records);
     CHECK(has(report, "azri-mcp vs python: n=19 vs 20 (< 20, not reported)"));
-    CHECK_FALSE(has(report, "BEATS"));
+    CHECK_FALSE(has(report, "AHEAD"));
+    CHECK_FALSE(has(report, "PARITY"));
     CHECK(report.ends_with("stop gate: not decided (n < 20)\n"));
     CHECK(azri::ai::render_report({}).ends_with("stop gate: not decided (n < 20)\n"));
 }
@@ -211,7 +299,49 @@ TEST_CASE("a model with n < 20 does not decide the gate when another model does"
     add_winning_model(records, "m1");
     add_runs(records, "m2", "azri-mcp", 5, 0, 3, 900);
     add_runs(records, "m2", "python", 5, 5, 0, 10);
-    CHECK(azri::ai::render_report(records).ends_with("stop gate: PASS\n"));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "ahead 1 of 1, parity 0 of 1, behind 0 of 1\n\nstop gate: PASS\n"));
+    CHECK(report.ends_with("stop gate: PASS\n"));
+}
+
+TEST_CASE("tokens per green run sums every run and divides by the green count") {
+    std::vector<Json> records;
+    // 100 + 300 tokens with one green run (repair 4 is never green): 400.
+    records.push_back(parsed(record_text("m", "python", "a", false, 4, 100)));
+    records.push_back(parsed(record_text("m", "python", "b", true, 0, 300)));
+    // No green run: n/a.
+    records.push_back(parsed(record_text("m", "cpp", "a", false, 4, 100)));
+    records.push_back(parsed(record_text("m", "cpp", "b", false, 4, 300)));
+    // 1 + 2 tokens over 2 green runs is 1.5, rounded half up to 2.
+    records.push_back(parsed(record_text("m", "azri-text", "a", true, 0, 1)));
+    records.push_back(parsed(record_text("m", "azri-text", "b", true, 0, 2)));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "| tokens per green run |"));
+    CHECK(has(report, "| m | python | 2 |"));
+    CHECK(has(report, "| 200 [100, 300] | 400 | 2.00 |"));
+    CHECK(has(report, "| 200 [100, 300] | n/a | 4.00 |"));
+    CHECK(has(report, "| 1.5 [1, 2] | 2 | 0.00 |"));
+}
+
+TEST_CASE("the round-1 columns sum cases and count self-tests, leaving old records out of n") {
+    std::vector<Json> records;
+    const std::string checked = R"([{"round":1,"passed":3,"total":4,"self_tests":2,"denials":0}])";
+    const std::string unchecked = R"([{"round":1,"passed":4,"total":4,"self_tests":0,"denials":1}])";
+    const std::string old_record = R"([{"round":1,"passed":2,"total":4}])";
+    records.push_back(parsed(with_rounds(record_text("m", "python", "a", false, 1, 10), checked)));
+    records.push_back(parsed(with_rounds(record_text("m", "python", "b", true, 0, 10), unchecked)));
+    // No self_tests in round 1: counted in the cases, left out of the self-test n.
+    records.push_back(parsed(with_rounds(record_text("m", "python", "c", false, 1, 10), old_record)));
+    // No rounds at all (pilot-1, pilot-2, calib-1): left out of both columns.
+    records.push_back(parsed(record_text("m", "python", "d", true, 0, 10)));
+    // A second arm whose only record has no rounds: both columns have n of 0 and print `-`.
+    records.push_back(parsed(record_text("m", "cpp", "a", true, 0, 10)));
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "| round-1 cases k/n | round-1 self-test k/n |"));
+    CHECK(has(report, "| 9/12 | 1/2 |\n"));  // python: (3 + 4 + 2) / 12; 1 of 2 self-tested
+    CHECK(has(report, "| m | cpp | 1 |"));
+    CHECK(has(report, "| - | - |\n"));        // cpp: n of 0 in both
+    CHECK(azri::ai::record_errors(records).empty());
 }
 
 TEST_CASE("diagnostics count codes per AZRI arm by count and then by code") {

@@ -97,6 +97,8 @@ RunRecord green_record() {
     record.reference_bytes = 1234;
     record.rounds = {round_of(1, Usage{100, 2000, 3000, 400, 3}, true, 2, {"three"}),
                      round_of(2, Usage{50, 0, 6000, 300, 40}, true, 3, {})};
+    record.rounds[0].denials = 1;
+    record.rounds[1].self_tests = 2;
     record.diagnostics = {{"AZ-E0301", 2}};
     record.seconds = 30.25;
     return record;
@@ -192,8 +194,8 @@ TEST_CASE("first message of an AZRI arm, greenfield") {
         "\n"
         "Use the Read, Edit and Write tools for the source.\n"
         "\n"
-        "Run `bash test.sh` to build the program and run the visible tests. Stop when you are "
-        "done.\n";
+        "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
+        "command allowed, and other shell commands are refused. Stop when you are done.\n";
     CHECK(azri::ai::first_message(Arm::azri_text, greenfield_task(), "", "# AZRI\nrules") ==
           expected);
 
@@ -223,8 +225,8 @@ TEST_CASE("first message of a text arm, brownfield") {
         "\n"
         "Use the Read, Edit and Write tools for the source.\n"
         "\n"
-        "Run `bash test.sh` to build the program and run the visible tests. Stop when you are "
-        "done.\n";
+        "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
+        "command allowed, and other shell commands are refused. Stop when you are done.\n";
     CHECK(azri::ai::first_message(Arm::python, brownfield_task(), "Sums numbers.\nTwo commands.\n",
                                   "unused reference") == expected);
     const std::string cpp = azri::ai::first_message(Arm::cpp, brownfield_task(), "D\n", "R\n");
@@ -336,9 +338,10 @@ TEST_CASE("run records: derived fields and the exact line") {
           R"("seed":1,"order":3,"started":"2026-12-08T10:00:00Z","status":"ok","error":"",)"
           R"("reference_bytes":1234,"rounds":[{"round":1,"input":100,"cache_creation":2000,)"
           R"("cache_read":3000,"output":400,"turns":3,"seconds":12.500,"build_ok":true,"passed":2,)"
-          R"("total":3,"failed":["three"]},{"round":2,"input":50,"cache_creation":0,)"
-          R"("cache_read":6000,"output":300,"turns":40,"seconds":12.500,"build_ok":true,)"
-          R"("passed":3,"total":3,"failed":[]}],"first_pass":false,"first_build_ok":true,)"
+          R"("total":3,"failed":["three"],"self_tests":0,"denials":1},{"round":2,"input":50,)"
+          R"("cache_creation":0,"cache_read":6000,"output":300,"turns":40,"seconds":12.500,)"
+          R"("build_ok":true,"passed":3,"total":3,"failed":[],"self_tests":2,"denials":0}],)"
+          R"("first_pass":false,"first_build_ok":true,)"
           R"("green":true,"repair_rounds":1,"tokens_input":11150,"tokens_output":700,)"
           R"("tokens_total":11850,"seconds":30.250,"diagnostics":{"AZ-E0301":2}})");
 
@@ -455,4 +458,59 @@ TEST_CASE("AZ-code matching and single stream lines") {
     CHECK_FALSE(azri::ai::read_stream_line("not json").result.has_value());
     CHECK(azri::ai::read_stream_line(R"({"type":"assistant","message":{"content":[]}})")
               .tool_texts.empty());
+}
+
+TEST_CASE("stream rounds count self-tests and denials between result events") {
+    const std::optional<std::string> text = azri::ai::read_file(
+        azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures/stream/self_tests.jsonl"));
+    REQUIRE(text.has_value());
+    const azri::ai::StreamSummary summary = azri::ai::summarize_stream(*text);
+    REQUIRE((summary.results.size() == 3));
+    REQUIRE((summary.rounds.size() == summary.results.size()));
+    // Round 1: `  bash test.sh\n` (trimmed) and mcp__azri__test count; `bash test.sh 2>&1`,
+    // mcp__azri__check, Read and a non-system permission_denied do not. One denial.
+    CHECK((summary.rounds[0].self_tests == 2));
+    CHECK((summary.rounds[0].denials == 1));
+    // Round 2: a command in an Edit tool_use is no self-test; two denials, `status` is none.
+    CHECK((summary.rounds[1].self_tests == 0));
+    CHECK((summary.rounds[1].denials == 2));
+    // Round 3: both forms in one assistant message. The last line follows the last result
+    // and belongs to no round.
+    CHECK((summary.rounds[2].self_tests == 2));
+    CHECK((summary.rounds[2].denials == 0));
+    CHECK(summary.results[2].is_error);
+
+    const azri::ai::StreamLine denied = azri::ai::read_stream_line(
+        R"({"type":"system","subtype":"permission_denied"})");
+    CHECK((denied.denials == 1));
+    CHECK((denied.self_tests == 0));
+    const azri::ai::StreamLine test_tool = azri::ai::read_stream_line(
+        R"({"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__azri__test"}]}})");
+    CHECK((test_tool.self_tests == 1));
+    CHECK((azri::ai::read_stream_line("not json").self_tests == 0));
+    CHECK((azri::ai::read_stream_line(R"({"type":"system","subtype":"init"})").denials == 0));
+}
+
+TEST_CASE("the run record carries self_tests and denials per round") {
+    const std::string line = azri::ai::record_json(green_record());
+    CHECK(line.find(R"("failed":["three"],"self_tests":0,"denials":1})") != std::string::npos);
+    CHECK(line.find(R"("failed":[],"self_tests":2,"denials":0})") != std::string::npos);
+    // An old record without the new fields stays usable.
+    const std::string old_round = R"("failed":[],"self_tests":2,"denials":0})";
+    std::string old_line = line;
+    old_line.replace(old_line.find(old_round), old_round.size(), R"("failed":[]})");
+    const azri::ai::ParsedRecords parsed = azri::ai::parse_records(old_line + "\n");
+    CHECK(parsed.errors.empty());
+    CHECK((parsed.records.size() == 1));
+}
+
+TEST_CASE("line 7 of the first message is the same for every arm") {
+    const std::string line7 =
+        "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
+        "command allowed, and other shell commands are refused. Stop when you are done.\n";
+    for (const Arm arm : azri::ai::all_arms) {
+        const std::string message =
+            azri::ai::first_message(arm, greenfield_task(), "", "R\n");
+        CHECK(message.ends_with("\n\n" + line7));
+    }
 }
