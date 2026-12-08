@@ -29,6 +29,7 @@
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 #include "azri/workspace.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -49,22 +50,13 @@ constexpr std::string_view kOneReturnsTwo =
 // `fn one` with a type error: it returns a Bool.
 constexpr std::string_view kOneIsBad = "fn one() -> Int64\neffects: none\n{\n    return true\n}";
 
-// A directory of the source tree's `.scratch/`, removed with its files.
+// A directory of the source tree's `.scratch/`, unique per instance (scratch_dir.hpp),
+// removed with its files.
 class Scratch {
 public:
-    Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-        fs::create_directories(directory());
-    }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
+    Scratch() : dir_("receipts_test") {}
 
-    static fs::path directory() { return fs::path(AZRI_SOURCE_DIR "/.scratch/receipts_test"); }
+    const fs::path& directory() const { return dir_.path(); }
 
     fs::path path(const std::string& name) const { return directory() / name; }
 
@@ -82,12 +74,15 @@ public:
         std::ifstream in(path(name), std::ios::binary);
         return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 // A workspace on the scratch directory, committing as the author `tester`.
 struct Fixture {
     Scratch scratch;
-    azri::Workspace workspace{Scratch::directory(), "tester"};
+    azri::Workspace workspace{scratch.directory(), "tester"};
 
     std::string receipts() const { return scratch.read(".azri/receipts.jsonl"); }
 };
@@ -297,15 +292,15 @@ TEST_CASE("append_receipt assigns the id first and keeps the receipt's own membe
     members.emplace_back("time", azri::Json::make_string("2026-12-07T10:20:30Z"));
     members.emplace_back("id", azri::Json::make_string("ignored"));
     const azri::Json receipt = azri::Json::make_object(members);
-    azri::append_receipt(Scratch::directory(), receipt);
-    azri::append_receipt(Scratch::directory(), receipt);
+    azri::append_receipt(scratch.directory(), receipt);
+    azri::append_receipt(scratch.directory(), receipt);
     const std::vector<std::string> lines = lines_of(scratch.read(".azri/receipts.jsonl"));
     REQUIRE(lines.size() == 2);
     CHECK(lines[0] == "{\"id\":\"r1\",\"author\":\"tester\",\"time\":\"2026-12-07T10:20:30Z\"}");
     CHECK(lines[1] == "{\"id\":\"r2\",\"author\":\"tester\",\"time\":\"2026-12-07T10:20:30Z\"}");
     CHECK(scratch.read(".azri/receipts.jsonl").find('\r') == std::string::npos);
     // A receipt without a time gets the current UTC time.
-    azri::append_receipt(Scratch::directory(),
+    azri::append_receipt(scratch.directory(),
                          azri::Json::make_object({{"author", azri::Json::make_string("tester")}}));
     const std::vector<std::string> now = lines_of(scratch.read(".azri/receipts.jsonl"));
     REQUIRE(now.size() == 3);
@@ -313,7 +308,7 @@ TEST_CASE("append_receipt assigns the id first and keeps the receipt's own membe
     REQUIRE(third.has_value());
     CHECK(string_member(*third, "id") == "r3");
     CHECK(is_utc_seconds(string_member(*third, "time")));
-    CHECK_THROWS_AS(azri::append_receipt(Scratch::directory(), azri::Json::make_array()),
+    CHECK_THROWS_AS(azri::append_receipt(scratch.directory(), azri::Json::make_array()),
                     std::invalid_argument);
 }
 
@@ -321,8 +316,8 @@ TEST_CASE("append_receipt returns the id it wrote") {
     const Scratch scratch;
     const azri::Json receipt =
         azri::Json::make_object({{"author", azri::Json::make_string("tester")}});
-    CHECK(azri::append_receipt(Scratch::directory(), receipt) == "r1");
-    CHECK(azri::append_receipt(Scratch::directory(), receipt) == "r2");
+    CHECK(azri::append_receipt(scratch.directory(), receipt) == "r1");
+    CHECK(azri::append_receipt(scratch.directory(), receipt) == "r2");
 }
 
 TEST_CASE("append_receipt after a last line without LF numbers and separates the new line") {
@@ -330,7 +325,7 @@ TEST_CASE("append_receipt after a last line without LF numbers and separates the
     scratch.write(".azri/receipts.jsonl", "{\"id\":\"r1\"}");
     const azri::Json receipt =
         azri::Json::make_object({{"author", azri::Json::make_string("tester")}});
-    CHECK(azri::append_receipt(Scratch::directory(), receipt) == "r2");
+    CHECK(azri::append_receipt(scratch.directory(), receipt) == "r2");
     const std::vector<std::string> lines = lines_of(scratch.read(".azri/receipts.jsonl"));
     REQUIRE(lines.size() == 2);
     for (const std::string& line : lines) {
@@ -521,7 +516,7 @@ TEST_CASE("AZ-W0002 Workspace check reports the warning for one file and for all
     const std::string rendered = azri::render_text(azri::SourceFile("calc.azr", changed), {*warning});
 
     // A fresh workspace has no cached view, so no `reloaded` line comes first.
-    azri::Workspace fresh(Scratch::directory(), "tester");
+    azri::Workspace fresh(f.scratch.directory(), "tester");
     const azri::Reply one = fresh.check("calc.azr");
     CHECK(one.ok);
     CHECK(one.text == rendered);

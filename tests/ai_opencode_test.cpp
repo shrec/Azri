@@ -21,6 +21,7 @@
 #include "ai/opencode.hpp"
 #include "ai/process.hpp"
 #include "ai/stream.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -46,21 +47,15 @@ std::string execute_line(std::string_view code_json) {
                                     std::string(code_json) + "}}");
 }
 
-// An empty directory under .scratch that is removed again.
+// An empty unique directory under .scratch that is removed again (scratch_dir.hpp).
 class Scratch {
 public:
-    Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-        fs::create_directories(directory(), ignored);
-    }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
-    static fs::path directory() { return azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai_opencode_test"); }
+    Scratch() : dir_("ai_opencode_test", azri::ai::utf8_path(AZRI_SOURCE_DIR)) {}
+
+    const fs::path& directory() const { return dir_.path(); }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 }  // namespace
@@ -240,7 +235,7 @@ TEST_CASE("opencode model ids are provider/model") {
 
 TEST_CASE("the opencode workspace is a git project holding opencode.json") {
     const Scratch scratch;
-    const fs::path workspace = Scratch::directory() / "ws";
+    const fs::path workspace = scratch.directory() / "ws";
     std::error_code error;
     fs::create_directories(workspace, error);
     const fs::path azri = "C:\\tools\\azri.exe";
@@ -255,7 +250,7 @@ TEST_CASE("the opencode workspace is a git project holding opencode.json") {
 
 TEST_CASE("XDG_CONFIG_HOME is an empty opencode-config directory under --work") {
     const Scratch scratch;
-    const fs::path work = Scratch::directory() / "work";
+    const fs::path work = scratch.directory() / "work";
     const fs::path config = work / "opencode-config";
     std::error_code error;
     fs::create_directories(config, error);

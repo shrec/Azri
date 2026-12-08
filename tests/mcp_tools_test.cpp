@@ -22,6 +22,7 @@
 #include "azri/mcp_tools.hpp"
 #include "azri/version.hpp"
 #include "azri/workspace.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -100,24 +101,19 @@ std::vector<std::string> lines_of(const std::string& text) {
     return lines;
 }
 
-// `.scratch/mcp_tools_test/` holding a copy of the calculator, removed with its files.
+// A unique `.scratch/mcp_tools_test-*` directory per instance (scratch_dir.hpp) holding a
+// copy of the calculator, removed with its files.
 class Scratch {
 public:
-    Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-        fs::create_directories(directory());
+    Scratch() : dir_("mcp_tools_test") {
         fs::copy_file(fs::path(AZRI_SOURCE_DIR "/examples/calculator.azr"),
                       directory() / "calculator.azr");
     }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
 
-    static fs::path directory() { return fs::path(AZRI_SOURCE_DIR "/.scratch/mcp_tools_test"); }
+    const fs::path& directory() const { return dir_.path(); }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 std::string quote(std::string_view text) {
@@ -242,7 +238,7 @@ std::string printer(std::string_view name, int count, std::string_view line, std
 
 TEST_CASE("mcp tools: seven tools with the exact input schemas of the reference") {
     const Scratch scratch;
-    azri::Workspace workspace(Scratch::directory());
+    azri::Workspace workspace(scratch.directory());
     const std::vector<azri::ToolSpec> tools = azri::mcp_tools(workspace);
     const std::vector<ExpectedSchema> expected = {
         {"read", {"file", "symbol", "lines"}, {"file"}, {}},
@@ -289,7 +285,7 @@ TEST_CASE("mcp tools: seven tools with the exact input schemas of the reference"
 
 TEST_CASE("mcp tools end to end: initialize, list, read, stale and current edit, test, run, step limit") {
     const Scratch scratch;
-    Session session(Scratch::directory());
+    Session session(scratch.directory());
 
     const Json initialized = session.call(
         R"({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"e2e-host","version":"1"}}})");
@@ -318,7 +314,7 @@ TEST_CASE("mcp tools end to end: initialize, list, read, stale and current edit,
 
     const std::string edit = std::string(R"({"file":"calculator.azr","op":"replace","symbol":"fn is_digit",)") +
                              R"("text":)" + quote(kIsDigit) + R"(,"hash":)";
-    const fs::path calculator = Scratch::directory() / "calculator.azr";
+    const fs::path calculator = scratch.directory() / "calculator.azr";
     const std::string before = read_bytes(calculator);
     const ToolReply stale = session.tool("edit", edit + R"("0000000000000000"})");
     CAPTURE(stale.text);
@@ -331,7 +327,7 @@ TEST_CASE("mcp tools end to end: initialize, list, read, stale and current edit,
     CHECK_FALSE(committed.is_error);
     CHECK(committed.text.rfind("committed r1\nfn is_digit ", 0) == 0);
     const std::vector<std::string> receipts =
-        lines_of(read_bytes(Scratch::directory() / ".azri" / "receipts.jsonl"));
+        lines_of(read_bytes(scratch.directory() / ".azri" / "receipts.jsonl"));
     REQUIRE(receipts.size() == 1);
     CHECK(receipts[0].rfind(R"({"id":"r1",)", 0) == 0);
     CHECK(receipts[0].find(R"("author":"e2e-host")") != std::string::npos);
@@ -362,7 +358,8 @@ TEST_CASE("mcp tools end to end: initialize, list, read, stale and current edit,
 TEST_CASE("workspace step limit: the production default is pinned at 100,000,000") {
     static_assert(azri::Workspace::default_step_limit == 100'000'000);
     CHECK(azri::Workspace::default_step_limit == 100'000'000);
-    azri::Workspace workspace(Scratch::directory());
+    const Scratch scratch;
+    azri::Workspace workspace(scratch.directory());
     CHECK(workspace.step_limit() == azri::Workspace::default_step_limit);
     workspace.set_step_limit(5);
     CHECK(workspace.step_limit() == 5);
@@ -370,17 +367,17 @@ TEST_CASE("workspace step limit: the production default is pinned at 100,000,000
 
 TEST_CASE("mcp tools: AZ-W0002 under run names the workspace path") {
     const Scratch scratch;
-    Session session(Scratch::directory());
+    Session session(scratch.directory());
     const ToolReply created =
         session.tool("edit", R"({"file":"spin.azr","op":"create","text":)" + quote(kSpinDone) + "}");
     CAPTURE(created.text);
     REQUIRE(created.text.rfind("committed r1\n", 0) == 0);
     CHECK(session.tool("run", R"({"file":"spin.azr"})").text == "exit 0\n");
     // Changed outside the edit API, keeping the committed (canonical) layout: main now fails.
-    std::string changed = read_bytes(Scratch::directory() / "spin.azr");
+    std::string changed = read_bytes(scratch.directory() / "spin.azr");
     REQUIRE(changed.find("Success") != std::string::npos);
     changed.replace(changed.find("Success"), 7, "Failure");
-    write_bytes(Scratch::directory() / "spin.azr", changed);
+    write_bytes(scratch.directory() / "spin.azr", changed);
     const ToolReply ran = session.tool("run", R"({"file":"spin.azr"})");
     CAPTURE(ran.text);
     CHECK_FALSE(ran.is_error);
@@ -393,7 +390,7 @@ TEST_CASE("mcp tools: AZ-W0002 under run names the workspace path") {
 
 TEST_CASE("mcp tools: run and test are refused during a transaction") {
     const Scratch scratch;
-    Session session(Scratch::directory());
+    Session session(scratch.directory());
     CHECK(session.tool("transaction", R"({"op":"begin","task":"T-1"})").text == "begun\n");
     for (const char* tool : {"run", "test"}) {
         CAPTURE(tool);
@@ -410,7 +407,7 @@ TEST_CASE("mcp tools: run and test are refused during a transaction") {
 
 TEST_CASE("mcp tools: bad arguments and refusals are error results") {
     const Scratch scratch;
-    Session session(Scratch::directory());
+    Session session(scratch.directory());
     const ToolReply bad_op = session.tool("edit", R"({"file":"calculator.azr","op":"move"})");
     CHECK(bad_op.is_error);
     CHECK(bad_op.text ==
@@ -431,7 +428,7 @@ TEST_CASE("mcp tools: bad arguments and refusals are error results") {
 
 TEST_CASE("mcp tools: run keeps at most 16384 bytes of stdout and counts the rest") {
     const Scratch scratch;
-    Session session(Scratch::directory());
+    Session session(scratch.directory());
     const std::vector<std::pair<std::string, std::string>> files = {
         {"flood", printer("Flood", 2000, "0123456789abcdefghi", "")},
         {"exact", printer("Exact", 1024, "0123456789abcde", "")},

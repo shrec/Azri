@@ -28,6 +28,7 @@
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 #include "azri/version.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -98,18 +99,13 @@ std::string read_bytes(const std::string& path) {
     return buffer.str();
 }
 
-// A directory of the source tree's `.scratch/`, removed with its files.
+// A unique directory of the source tree's `.scratch/` per instance (scratch_dir.hpp),
+// removed with its files.
 class Scratch {
 public:
-    Scratch() { fs::create_directories(directory()); }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
+    Scratch() : dir_("cli_test") {}
 
-    static std::string directory() { return AZRI_SOURCE_DIR "/.scratch/cli_test"; }
+    std::string directory() const { return dir_.path().generic_string(); }
 
     std::string path(const std::string& name) const { return directory() + "/" + name; }
 
@@ -119,6 +115,9 @@ public:
         file.write(content.data(), static_cast<std::streamsize>(content.size()));
         return target;
     }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 std::vector<std::string> lines_of(const std::string& text) {
@@ -543,7 +542,8 @@ TEST_CASE("run --json lists the call stack innermost first as notes") {
 
 // A receipt r1 in `.azri/receipts.jsonl` of the scratch directory listing `file`
 // with the hash of `text` as its `after`.
-static void write_receipt(const std::string& file, const std::string& text) {
+static void write_receipt(const Scratch& scratch, const std::string& file,
+                          const std::string& text) {
     azri::Json::Object entry;
     entry.emplace_back("path", azri::Json::make_string(file));
     entry.emplace_back("before", azri::Json::make_null());
@@ -556,7 +556,7 @@ static void write_receipt(const std::string& file, const std::string& text) {
     receipt.emplace_back("task", azri::Json::make_null());
     receipt.emplace_back("files", azri::Json::make_array({azri::Json::make_object(entry)}));
     receipt.emplace_back("diff", azri::Json::make_string(""));
-    azri::append_receipt(fs::path(Scratch::directory()), azri::Json::make_object(receipt));
+    azri::append_receipt(fs::path(scratch.directory()), azri::Json::make_object(receipt));
 }
 
 TEST_CASE("AZ-W0002 a file changed outside the edit API warns and never changes the exit code") {
@@ -565,7 +565,7 @@ TEST_CASE("AZ-W0002 a file changed outside the edit API warns and never changes 
     const std::string other = scratch.write("failure.azr", kFailure);
     // No receipt yet: nothing to report.
     CHECK(cli({"check", path}).err.empty());
-    write_receipt("hello.azr", kHello);
+    write_receipt(scratch, "hello.azr", kHello);
     const Outcome unchanged = cli({"check", path});
     CHECK(unchanged.code == 0);
     CHECK(unchanged.err.empty());

@@ -24,6 +24,7 @@
 #include "ai/lang.hpp"
 #include "ai/process.hpp"
 #include "ai/tasks.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -34,23 +35,15 @@ fs::path fixtures() {
     return azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures");
 }
 
+// A unique directory of the source tree's `.scratch/` per instance (scratch_dir.hpp).
 class Scratch {
 public:
-    Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-        fs::create_directories(directory());
-    }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
+    Scratch() : dir_("ai_validate_test", azri::ai::utf8_path(AZRI_SOURCE_DIR)) {}
 
-    static fs::path directory() {
-        return azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai_validate_test");
-    }
+    const fs::path& directory() const { return dir_.path(); }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 struct Outcome {
@@ -59,13 +52,14 @@ struct Outcome {
 };
 
 // `jobs` 0 is the core-derived default the other tests and the ctest use.
-Outcome validate(const fs::path& root, std::size_t min_tasks = 0, std::size_t jobs = 0) {
+Outcome validate(const Scratch& scratch, const fs::path& root, std::size_t min_tasks = 0,
+                 std::size_t jobs = 0) {
     azri::ai::ValidateOptions options;
     options.root = root;
     options.min_lines = 1;
     options.min_tasks = min_tasks;
     options.tools = azri::ai::default_toolchain();
-    options.scratch = Scratch::directory() / "build";
+    options.scratch = scratch.directory() / "build";
     options.jobs = jobs;
     std::ostringstream out;
     Outcome outcome;
@@ -122,12 +116,13 @@ TEST_CASE("load_corpus reads the fixture corpus in name order") {
     CHECK(reference->find("    if command == \"count\" {\n") != std::string::npos);
     CHECK(azri::ai::base_source(*corpus, count, Lang::python).has_value());
     CHECK_FALSE(azri::ai::base_source(*corpus, corpus->tasks[1], Lang::python).has_value());
-    CHECK_FALSE(azri::ai::load_corpus(Scratch::directory() / "absent", &errors).has_value());
+    const Scratch scratch;
+    CHECK_FALSE(azri::ai::load_corpus(scratch.directory() / "absent", &errors).has_value());
 }
 
 TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks") {
     const Scratch scratch;
-    const Outcome outcome = validate(fixtures());
+    const Outcome outcome = validate(scratch, fixtures());
     CHECK(outcome.code == 1);
     const std::vector<std::string> lines = lines_of(outcome.out);
     std::set<std::string> reported;
@@ -150,13 +145,13 @@ TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks")
           std::string::npos);
     CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: "
                            "zero (stdout differs)\n") != std::string::npos);
-    CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
 TEST_CASE("validate prints the same output and exit code on one worker and on four") {
     const Scratch scratch;
-    const Outcome one = validate(fixtures(), 0, 1);
-    const Outcome four = validate(fixtures(), 0, 4);
+    const Outcome one = validate(scratch, fixtures(), 0, 1);
+    const Outcome four = validate(scratch, fixtures(), 0, 4);
     CHECK(four.out == one.out);
     CHECK(four.code == one.code);
     // The one-worker output is the sequential one the test above expects: the two
@@ -180,43 +175,43 @@ TEST_CASE("validate prints the same output and exit code on one worker and on fo
         CHECK(base.find(": the base " + langs[index] +
                         " program already passes every hidden case") != std::string::npos);
     }
-    CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
 TEST_CASE("validate accepts the valid brownfield and greenfield fixture tasks") {
     const Scratch scratch;
-    const fs::path corpus = Scratch::directory() / "corpus";
+    const fs::path corpus = scratch.directory() / "corpus";
     fs::create_directories(corpus / "tasks");
     fs::copy(fixtures() / "projects", corpus / "projects", fs::copy_options::recursive);
     for (const char* task : {"sum-count", "green-reverse"}) {
         fs::copy(fixtures() / "tasks" / task, corpus / "tasks" / task, fs::copy_options::recursive);
     }
-    const Outcome outcome = validate(corpus);
+    const Outcome outcome = validate(scratch, corpus);
     CHECK(outcome.out == "1 projects, 2 tasks valid\n");
     CHECK(outcome.code == 0);
 }
 
 TEST_CASE("validate passes an empty corpus and fails it below --min-tasks") {
     const Scratch scratch;
-    const fs::path corpus = Scratch::directory() / "empty";
+    const fs::path corpus = scratch.directory() / "empty";
     fs::create_directories(corpus / "projects");
     fs::create_directories(corpus / "tasks");
-    const Outcome empty = validate(corpus);
+    const Outcome empty = validate(scratch, corpus);
     CHECK(empty.out == "0 projects, 0 tasks valid\n");
     CHECK(empty.code == 0);
-    const Outcome too_few = validate(corpus, 1);
+    const Outcome too_few = validate(scratch, corpus, 1);
     CHECK(too_few.out ==
           "invalid " + azri::ai::display_path(corpus / "tasks") +
               ": 0 valid tasks, fewer than --min-tasks 1\n");
     CHECK(too_few.code == 1);
-    const Outcome missing = validate(Scratch::directory() / "absent");
+    const Outcome missing = validate(scratch, scratch.directory() / "absent");
     CHECK(missing.out.starts_with("invalid "));
     CHECK(missing.code == 1);
 }
 
 TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {
     const Scratch scratch;
-    const fs::path dir = Scratch::directory() / "workspace";
+    const fs::path dir = scratch.directory() / "workspace";
     fs::create_directories(dir);
     fs::copy_file(fixtures() / "projects/sum/main.py", dir / "main.py");
     const Outcome passing = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
@@ -241,7 +236,7 @@ TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every ca
 
 TEST_CASE("test prints build failed with the build output when the program does not build") {
     const Scratch scratch;
-    const fs::path dir = Scratch::directory() / "broken";
+    const fs::path dir = scratch.directory() / "broken";
     fs::create_directories(dir);
     REQUIRE(azri::ai::write_file(dir / "main.py", "def broken(:\n"));
     const Outcome outcome = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
@@ -259,10 +254,10 @@ namespace {
 // Runs one case on a python program whose source is `source`. The case gets
 // `args` and expects `want_stdout` and `want_exit`; `timeout` bounds each run.
 // Returns the single result.
-azri::ai::CaseResult run_one(const std::string& source, std::vector<std::string> args,
-                             std::string want_stdout, int want_exit,
+azri::ai::CaseResult run_one(const Scratch& scratch, const std::string& source,
+                             std::vector<std::string> args, std::string want_stdout, int want_exit,
                              std::chrono::milliseconds timeout) {
-    const fs::path dir = Scratch::directory() / "program";
+    const fs::path dir = scratch.directory() / "program";
     fs::create_directories(dir);
     REQUIRE(azri::ai::write_file(dir / "main.py", source));
     azri::ai::Case item;
@@ -272,7 +267,7 @@ azri::ai::CaseResult run_one(const std::string& source, std::vector<std::string>
     item.exit_code = want_exit;
     const std::vector<azri::ai::CaseResult> results =
         azri::ai::run_cases(Lang::python, dir, {item}, azri::ai::default_toolchain(),
-                            Scratch::directory() / "cases", timeout);
+                            scratch.directory() / "cases", timeout);
     REQUIRE(results.size() == 1);
     return results.front();
 }
@@ -299,10 +294,10 @@ const char* const logging_prefix =
 // and the log line is written only after the interpreter has started.
 TEST_CASE("run_cases runs a program that never ends exactly twice and reports timeout") {
     const Scratch scratch;
-    const fs::path log = Scratch::directory() / "runs.log";
+    const fs::path log = scratch.directory() / "runs.log";
     const azri::ai::CaseResult result =
-        run_one(std::string(logging_prefix) + "time.sleep(60)\n", {azri::ai::path_utf8(log)}, "",
-                0, std::chrono::milliseconds(5000));
+        run_one(scratch, std::string(logging_prefix) + "time.sleep(60)\n",
+                {azri::ai::path_utf8(log)}, "", 0, std::chrono::milliseconds(5000));
     CHECK_FALSE(result.passed);
     CHECK(result.timed_out);
     CHECK(result.reason == "timeout");
@@ -311,39 +306,39 @@ TEST_CASE("run_cases runs a program that never ends exactly twice and reports ti
 
 TEST_CASE("run_cases runs a program that exited by itself exactly once") {
     const Scratch scratch;
-    const fs::path log = Scratch::directory() / "runs.log";
+    const fs::path log = scratch.directory() / "runs.log";
     const std::string source = std::string(logging_prefix) + "print('hello')\nsys.exit(3)\n";
-    const azri::ai::CaseResult wrong_exit =
-        run_one(source, {azri::ai::path_utf8(log)}, "hello\n", 0, std::chrono::milliseconds(5000));
+    const azri::ai::CaseResult wrong_exit = run_one(
+        scratch, source, {azri::ai::path_utf8(log)}, "hello\n", 0, std::chrono::milliseconds(5000));
     CHECK_FALSE(wrong_exit.passed);
     CHECK(wrong_exit.reason == "exit 3, want 0");
     CHECK(line_count(log) == 1);
 
     fs::remove(log);
-    const azri::ai::CaseResult wrong_text =
-        run_one(source, {azri::ai::path_utf8(log)}, "bye\n", 3, std::chrono::milliseconds(5000));
+    const azri::ai::CaseResult wrong_text = run_one(
+        scratch, source, {azri::ai::path_utf8(log)}, "bye\n", 3, std::chrono::milliseconds(5000));
     CHECK_FALSE(wrong_text.passed);
     CHECK(wrong_text.reason == "stdout differs");
     CHECK(line_count(log) == 1);
 
     fs::remove(log);
-    const azri::ai::CaseResult exit_first =
-        run_one(source, {azri::ai::path_utf8(log)}, "bye\n", 0, std::chrono::milliseconds(5000));
+    const azri::ai::CaseResult exit_first = run_one(
+        scratch, source, {azri::ai::path_utf8(log)}, "bye\n", 0, std::chrono::milliseconds(5000));
     CHECK(exit_first.reason == "exit 3, want 0");
     CHECK(line_count(log) == 1);
 }
 
 TEST_CASE("run_cases passes a program that times out only on its first run") {
     const Scratch scratch;
-    const fs::path log = Scratch::directory() / "runs.log";
-    const fs::path marker = Scratch::directory() / "marker";
+    const fs::path log = scratch.directory() / "runs.log";
+    const fs::path marker = scratch.directory() / "marker";
     const std::string source = std::string(logging_prefix) +
                                "if not os.path.exists(sys.argv[2]):\n"
                                "    open(sys.argv[2], 'w').close()\n"
                                "    time.sleep(60)\n"
                                "print('ok')\n";
     const azri::ai::CaseResult result =
-        run_one(source, {azri::ai::path_utf8(log), azri::ai::path_utf8(marker)}, "ok\n", 0,
+        run_one(scratch, source, {azri::ai::path_utf8(log), azri::ai::path_utf8(marker)}, "ok\n", 0,
                 std::chrono::milliseconds(5000));
     CHECK(result.passed);
     CHECK(result.reason.empty());

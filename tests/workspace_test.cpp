@@ -30,6 +30,7 @@
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 #include "azri/workspace.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -82,22 +83,13 @@ constexpr std::string_view kSwappedAdd =
 constexpr std::string_view kBadAdd =
     "fn add(a: Int64, b: Int64) -> Int64\neffects: none\n{\n    return true\n}";
 
-// A directory of the source tree's `.scratch/`, removed with its files.
+// A unique directory of the source tree's `.scratch/` per instance (scratch_dir.hpp),
+// removed with its files.
 class Scratch {
 public:
-    Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-        fs::create_directories(directory());
-    }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
+    Scratch() : dir_("workspace_test") {}
 
-    static fs::path directory() { return fs::path(AZRI_SOURCE_DIR "/.scratch/workspace_test"); }
+    const fs::path& directory() const { return dir_.path(); }
 
     fs::path path(const std::string& name) const { return directory() / name; }
 
@@ -114,6 +106,9 @@ public:
         std::ifstream in(path(name), std::ios::binary);
         return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 // The lex and parse result of `text` as the workspace file `name`.
@@ -220,7 +215,7 @@ azri::EditRequest request(std::string file, std::string op, std::string symbol,
 struct Fixture {
     Scratch scratch;
     std::string original = canonical("calc.azr", std::string(kCalc));
-    azri::Workspace workspace{Scratch::directory()};
+    azri::Workspace workspace{scratch.directory()};
 
     Fixture() { scratch.write("calc.azr", original); }
 
@@ -292,7 +287,7 @@ TEST_CASE("every invalid workspace path form is refused") {
         refused("a\tb.azr");
         refused("a\x7f" "b.azr");
     }
-    CHECK_FALSE(fs::exists(Scratch::directory().parent_path() / "workspace_escape.azr"));
+    CHECK_FALSE(fs::exists(f.scratch.directory().parent_path() / "workspace_escape.azr"));
     CHECK(f.disk() == f.original);
 }
 
@@ -613,9 +608,9 @@ TEST_CASE("a write failure in phase 1 leaves every file unchanged") {
 // `extra.azr` gets its old bytes.
 TEST_CASE("a rename failure in phase 2 restores every file already renamed") {
     Fixture f;
-    const auto temporary_left = [] {
+    const auto temporary_left = [&f] {
         for (const fs::directory_entry& entry :
-             fs::recursive_directory_iterator(Scratch::directory())) {
+             fs::recursive_directory_iterator(f.scratch.directory())) {
             if (entry.path().extension() == ".azri-tmp") {
                 return true;
             }

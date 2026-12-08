@@ -18,6 +18,7 @@
 #include "ai/process.hpp"
 #include "ai/process_os.hpp"
 #include "azri/json.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -28,25 +29,21 @@ using azri::ai::ProcessResult;
 using azri::ai::normalize_newlines;
 using azri::ai::run_process;
 
+// A unique directory of the source tree's `.scratch/` per instance (scratch_dir.hpp).
 class Scratch {
 public:
-    Scratch() { fs::create_directories(directory()); }
-    Scratch(const Scratch&) = delete;
-    Scratch& operator=(const Scratch&) = delete;
-    ~Scratch() {
-        std::error_code ignored;
-        fs::remove_all(directory(), ignored);
-    }
+    Scratch() : dir_("ai_process_test", azri::ai::utf8_path(AZRI_SOURCE_DIR)) {}
 
-    static fs::path directory() {
-        return azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai_process_test");
-    }
+    const fs::path& directory() const { return dir_.path(); }
 
     fs::path write(const std::string& name, const std::string& text) const {
         const fs::path path = directory() / name;
         REQUIRE(azri::ai::write_file(path, text));
         return path;
     }
+
+private:
+    azri_test::ScratchDir dir_;
 };
 
 // Arguments that a naive Windows command line would split or change.
@@ -137,8 +134,9 @@ TEST_CASE("run_process writes stdin, closes it, and reads the replies of azri mc
 }
 
 TEST_CASE("run_process reports a program that cannot start without throwing") {
+    const Scratch scratch;
     const ProcessResult missing =
-        run_process({azri::ai::path_utf8(Scratch::directory() / "no-such-program.exe")}, {},
+        run_process({azri::ai::path_utf8(scratch.directory() / "no-such-program.exe")}, {},
                     "ignored", 10s);
     CHECK(missing.exit_code == -1);
     CHECK_FALSE(missing.timed_out);
