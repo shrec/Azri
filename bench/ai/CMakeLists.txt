@@ -62,3 +62,26 @@ add_test(NAME azri_ai_run_bad_model
   COMMAND azri_ai_bench run --label check --claude none --models ../outside)
 set_tests_properties(azri_ai_run_bad_model PROPERTIES
   PASS_REGULAR_EXPRESSION "element '[.][.]/outside' is not a plain name")
+
+# A stand-in for the opencode CLI (fake_opencode/fake_opencode.cpp): a new process
+# per round, so it keeps its round count in the workspace. It refuses (exit 1) any
+# argv, workspace or environment that differs from the opencode driver's protocol.
+add_executable(azri_ai_fake_opencode fake_opencode/fake_opencode.cpp)
+target_compile_options(azri_ai_fake_opencode PRIVATE ${AZRI_WARNING_OPTIONS})
+
+# `run --opencode` end to end on the fixture corpus with the fake: round 1 copies
+# a wrong program, round 2 the right one; round tokens are the export deltas.
+# `git` must be on PATH (the driver runs `git init -q` in each workspace).
+add_test(NAME azri_ai_run_fake_opencode
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_opencode>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_opencode"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_opencode/run_fake.cmake")
+
+# `run` takes exactly one of --claude and --opencode (exit 2 otherwise).
+add_test(NAME azri_ai_run_harness_usage
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_opencode/usage.cmake")

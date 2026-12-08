@@ -2,7 +2,10 @@
 
 #include "stream.hpp"
 
+#include <array>
 #include <cstddef>
+#include <optional>
+#include <string>
 
 #include "azri/json.hpp"
 
@@ -192,6 +195,72 @@ StreamSummary summarize_stream(std::string_view text) {
         begin = end + 1;
     }
     return summary;
+}
+
+namespace {
+
+std::optional<std::string_view> string_field(const Json* object, std::string_view key) {
+    const Json* value = object == nullptr ? nullptr : object->find(key);
+    return value == nullptr ? std::nullopt : value->as_string();
+}
+
+// The AZ-code texts and the self-test and denial marks of one tool_use part.
+void read_tool_use(const Json& part, OpencodeLine& out) {
+    const Json* state = part.find("state");
+    if (state == nullptr) {
+        return;
+    }
+    for (const std::string_view key : std::array<std::string_view, 2>{"output", "error"}) {
+        if (const std::optional<std::string_view> text = string_field(state, key)) {
+            out.tool_texts.emplace_back(*text);
+        }
+    }
+    const std::optional<std::string_view> tool = string_field(&part, "tool");
+    const Json* input = state->find("input");
+    if (tool == "shell") {
+        const std::optional<std::string_view> command = string_field(input, "command");
+        if (command && trimmed(*command) == "bash test.sh") {
+            ++out.self_tests;
+        }
+    } else if (tool == "execute") {
+        const std::optional<std::string_view> code = string_field(input, "code");
+        if (code && code->find("azri.test(") != std::string_view::npos) {
+            ++out.self_tests;
+        }
+    }
+    const std::optional<std::string_view> error = string_field(state, "error");
+    if (string_field(state, "status") == "error" && error &&
+        error->starts_with("Permission denied")) {
+        ++out.denials;
+    }
+}
+
+}  // namespace
+
+OpencodeLine read_opencode_line(std::string_view line) {
+    OpencodeLine out;
+    if (!line.empty() && line.back() == '\r') {
+        line.remove_suffix(1);
+    }
+    const std::optional<Json> event = parse_json(line);
+    if (!event || !event->is_object()) {
+        return out;
+    }
+    out.json = true;
+    if (const std::optional<std::string_view> id = string_field(&*event, "sessionID")) {
+        out.session_id = std::string(*id);
+    }
+    if (has_type(*event, "step_start")) {
+        out.step_start = true;
+    } else if (has_type(*event, "error")) {
+        out.is_error = true;
+    } else if (has_type(*event, "tool_use")) {
+        const Json* part = event->find("part");
+        if (part != nullptr && part->is_object()) {
+            read_tool_use(*part, out);
+        }
+    }
+    return out;
 }
 
 }  // namespace azri::ai

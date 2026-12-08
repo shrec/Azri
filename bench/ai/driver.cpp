@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <exception>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <system_error>
 #include <tuple>
@@ -13,6 +14,7 @@
 
 #include "azri/json.hpp"
 #include "files.hpp"
+#include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
 
@@ -51,15 +53,7 @@ constexpr std::string_view last_line =
     "command allowed, and other shell commands are refused. Stop when you are done.\n";
 
 std::string_view language_title(Lang lang) {
-    switch (lang) {
-    case Lang::azri:
-        return "AZRI";
-    case Lang::python:
-        return "Python 3";
-    case Lang::cpp:
-        break;
-    }
-    return "C++23";
+    return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
 }
 
 double seconds_since(Clock::time_point start) {
@@ -249,14 +243,6 @@ bool round_passed(const RoundRecord& round) {
 
 // ---- one conversation ----
 
-enum class RoundEnd { result, exited, timed_out };
-
-struct RoundRead {
-    RoundEnd end = RoundEnd::exited;
-    ResultEvent event;
-    RoundCounts counts;  // self-tests and denials seen in this round
-};
-
 // Writes one stdout line of claude to the transcript and counts its AZ-codes.
 StreamLine take_line(std::string line, std::ostream& transcript, DiagnosticCounts& diagnostics) {
     if (!line.empty() && line.back() == '\r') {
@@ -295,16 +281,9 @@ RoundRead read_round(Child& child, std::ostream& transcript, DiagnosticCounts& d
         read.counts.denials += parsed.denials;
         if (parsed.result) {
             read.end = RoundEnd::result;
-            read.event = *parsed.result;
+            read.usage = parsed.result->usage;
             return read;
         }
-    }
-}
-
-// The lines claude wrote after the last round.
-void drain_lines(Child& child, std::ostream& transcript, DiagnosticCounts& diagnostics) {
-    while (std::optional<std::string> line = child.read_line(std::chrono::milliseconds(0))) {
-        take_line(std::move(*line), transcript, diagnostics);
     }
 }
 
@@ -319,6 +298,67 @@ void fail_run(RunRecord& record, std::string reason) {
     record.error = std::move(reason);
 }
 
+// One long-lived claude process; each round is one stream-json user line.
+class ClaudeConversation final : public Conversation {
+public:
+    ClaudeConversation(Child child, std::ostream& transcript, DiagnosticCounts& diagnostics)
+        : child_(std::move(child)), transcript_(transcript), diagnostics_(diagnostics) {}
+
+    RoundRead round(std::size_t number, std::string_view message,
+                    Clock::time_point deadline) override {
+        const Clock::time_point start = Clock::now();
+        (void)child_.write(user_line(message));  // a closed stdin shows as an exit below
+        RoundRead read = read_round(child_, transcript_, diagnostics_, deadline);
+        read.seconds = seconds_since(start);  // before any kill
+        if (read.end == RoundEnd::timed_out) {
+            child_.kill();
+        }
+        if (read.end == RoundEnd::exited) {
+            read.failure = number == 1 ? std::string("claude exited before its first result")
+                                       : "claude exited before the result of round " +
+                                             std::to_string(number);
+        }
+        return read;
+    }
+
+    void finish() override {
+        child_.close_stdin();
+        child_.wait(exit_limit);  // kills the tree when claude has not exited by then
+        // The lines claude wrote after the last round.
+        while (std::optional<std::string> line = child_.read_line(std::chrono::milliseconds(0))) {
+            take_line(std::move(*line), transcript_, diagnostics_);
+        }
+    }
+
+    std::string stderr_tail(std::size_t max_bytes) const override {
+        return child_.stderr_tail(max_bytes);
+    }
+
+private:
+    Child child_;
+    std::ostream& transcript_;
+    DiagnosticCounts& diagnostics_;
+};
+
+// The CLI of the run; nullptr with `reason` when claude does not start.
+std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, const Planned& planned,
+                                                const fs::path& workspace, std::ostream& transcript,
+                                                DiagnosticCounts& diagnostics,
+                                                std::string& reason) {
+    if (!settings.opencode.empty()) {
+        return opencode_conversation(settings.opencode, planned.model, workspace, transcript,
+                                     diagnostics);
+    }
+    std::optional<Child> child = Child::start(
+        claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri), workspace,
+        &reason);
+    if (!child) {
+        reason = "claude did not start: " + reason;
+        return nullptr;
+    }
+    return std::make_unique<ClaudeConversation>(std::move(*child), transcript, diagnostics);
+}
+
 // Round 1 starts with `message`; each later round with a repair message.
 void converse(const Task& task, const Planned& planned, const RunSettings& settings,
               const RunPaths& paths, std::string message, RunRecord& record) {
@@ -330,26 +370,19 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         return;
     }
     std::string reason;
-    std::optional<Child> child = Child::start(
-        claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri),
-        paths.workspace, &reason);
-    if (!child) {
-        fail_run(record, "claude did not start: " + reason);
+    const std::unique_ptr<Conversation> conversation = open_conversation(
+        settings, planned, paths.workspace, transcript, record.diagnostics, reason);
+    if (!conversation) {
+        fail_run(record, reason);
         return;
     }
     const Lang lang = arm_lang(planned.arm);
     std::optional<std::string> failure;
     for (std::size_t round = 1; round <= max_rounds; ++round) {
-        const Clock::time_point start = Clock::now();
-        (void)child->write(user_line(message));  // a closed stdin shows as an exit below
         const RoundRead read =
-            read_round(*child, transcript, record.diagnostics, start + settings.round_timeout);
-        const double seconds = seconds_since(start);
-        if (read.end == RoundEnd::timed_out) {
-            child->kill();
-        }
+            conversation->round(round, message, Clock::now() + settings.round_timeout);
         if (read.end == RoundEnd::exited && round == 1) {
-            failure = "claude exited before its first result";
+            failure = read.failure;
             break;
         }
         std::string harness_error;
@@ -359,15 +392,14 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             failure = harness_error;
             break;
         }
-        const Usage usage = read.end == RoundEnd::result ? read.event.usage : Usage{};
         record.rounds.push_back(
-            round_record(round, usage, read.counts, seconds, evaluation, task.hidden));
+            round_record(round, read.usage, read.counts, read.seconds, evaluation, task.hidden));
         if (read.end == RoundEnd::timed_out) {
             record.status = "timeout";
             break;
         }
         if (read.end == RoundEnd::exited) {
-            failure = "claude exited before the result of round " + std::to_string(round);
+            failure = read.failure;
             break;
         }
         if (all_passed(evaluation) || round == max_rounds) {
@@ -375,11 +407,9 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         }
         message = repair_message(evaluation, task.hidden);
     }
-    child->close_stdin();
-    child->wait(exit_limit);  // kills the tree when claude has not exited by then
-    drain_lines(*child, transcript, record.diagnostics);
+    conversation->finish();
     if (failure) {
-        const std::string tail = child->stderr_tail(stderr_limit);
+        const std::string tail = conversation->stderr_tail(stderr_limit);
         fail_run(record, tail.empty() ? *failure : *failure + "; stderr: " + tail);
     }
 }
@@ -737,8 +767,12 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
     const RunPaths paths{settings.work / utf8_path(dir), settings.work / utf8_path(dir + ".eval"),
                          settings.transcripts / utf8_path(dir + ".jsonl")};
     try {
-        if (std::optional<std::string> failure =
-                prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings)) {
+        std::optional<std::string> failure =
+            prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings);
+        if (!failure && !settings.opencode.empty()) {
+            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
+        }
+        if (failure) {
             fail_run(record, std::move(*failure));
         } else {
             converse(task, planned, settings, paths,

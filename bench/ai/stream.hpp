@@ -69,4 +69,24 @@ struct StreamSummary {
 };
 StreamSummary summarize_stream(std::string_view text);
 
+// One stdout line of `opencode run --format json` (Docs/measurements/2026-12-07-p3.md,
+// section "opencode driver"). Every line is one JSON object
+// {"type", "timestamp", "sessionID", "part"}:
+//   - `step_start` is one model turn;
+//   - `tool_use` carries part.tool and part.state {status, input, output, error};
+//     its output and error texts are scanned for AZ-codes;
+//   - `error` is a failure of opencode itself.
+// Every other line, and a line that is not a JSON object, is none of these.
+struct OpencodeLine {
+    bool json = false;                      // the line is a JSON object
+    std::optional<std::string> session_id;  // the string `sessionID`
+    bool step_start = false;
+    bool is_error = false;                // type `error`
+    std::vector<std::string> tool_texts;  // state.output and state.error of a tool_use
+    std::int64_t self_tests = 0;          // tool `shell` running `bash test.sh` (trimmed), or
+                                          // tool `execute` whose code contains `azri.test(`
+    std::int64_t denials = 0;  // state.status `error` and state.error `Permission denied...`
+};
+OpencodeLine read_opencode_line(std::string_view line);
+
 }  // namespace azri::ai

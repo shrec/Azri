@@ -29,6 +29,7 @@
 #include "commands.hpp"
 #include "driver.hpp"
 #include "lang.hpp"
+#include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
 #include "tasks.hpp"
@@ -45,9 +46,10 @@ using Options = std::map<std::string, std::string, std::less<>>;
 constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
-    "       azri_ai_bench run --label <l> --claude <path> [--models <m,...>] [--arms <a,...>]\n"
-    "                         [--tasks <t,...>] [--seed 1] [--jobs 1] [--results <file>]\n"
-    "                         [--transcripts <dir>] [--work <dir>] [--keep] [--root bench/ai]\n"
+    "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
+    "                         [--arms <a,...>] [--tasks <t,...>] [--seed 1] [--jobs 1]\n"
+    "                         [--results <file>] [--transcripts <dir>] [--work <dir>] [--keep]\n"
+    "                         [--root bench/ai]   (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl>\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
@@ -275,9 +277,9 @@ struct RunRequest {
 // `--keep` is a flag; every other option is a `--name value` pair.
 std::optional<std::string> run_options(std::span<const std::string_view> args,
                                        RunRequest& request, Options& options) {
-    constexpr std::array<std::string_view, 11> allowed{
-        "--label", "--claude",  "--models",      "--arms", "--tasks", "--seed",
-        "--jobs",  "--results", "--transcripts", "--work", "--root"};
+    constexpr std::array<std::string_view, 12> allowed{
+        "--label", "--claude",  "--opencode",    "--models", "--arms", "--tasks", "--seed",
+        "--jobs",  "--results", "--transcripts", "--work",   "--root"};
     std::vector<std::string_view> pairs;
     for (std::size_t index = 0; index < args.size(); ++index) {
         if (args[index] == "--keep") {
@@ -304,9 +306,14 @@ std::optional<std::string> run_lists(const Options& options, RunRequest& request
             if (!items) {
                 return std::string(name) + " needs a comma list without empty elements";
             }
+            // With --opencode a model is `provider/model`; every element becomes part of a
+            // directory name.
+            const bool opencode_model = name == "--models" && options.contains("--opencode");
             for (const std::string& item : *items) {
-                if (!plain_name(item)) {  // each one becomes part of a directory name
-                    return std::string(name) + " element '" + item + "' is not a plain name";
+                if (opencode_model ? !azri::ai::valid_opencode_model(item) : !plain_name(item)) {
+                    return std::string(name) + " element '" + item +
+                           (opencode_model ? "' is not an opencode id provider/model"
+                                           : "' is not a plain name");
                 }
             }
             *list = std::move(*items);
@@ -355,16 +362,26 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
         return "--label must be a plain name (no /, \\, : or ..)";
     }
     const std::optional<std::string> claude = option(options, "--claude");
-    if (!claude) {
-        return "missing --claude";
+    const std::optional<std::string> opencode = option(options, "--opencode");
+    if (const std::optional<std::string> reason =
+            azri::ai::harness_choice_error(claude.has_value(), opencode.has_value())) {
+        return reason;
     }
     if (const std::optional<std::string> reason = run_lists(options, request)) {
         return reason;
     }
+    if (opencode && request.models.empty()) {  // the claude defaults are not opencode ids
+        return "run --opencode needs --models <provider/model,...>";
+    }
     const std::string source(source_dir);
     azri::ai::RunSettings& settings = request.settings;
     settings.label = *label;
-    settings.claude = azri::ai::utf8_path(*claude);
+    if (claude) {
+        settings.claude = azri::ai::utf8_path(*claude);
+    }
+    if (opencode) {
+        settings.opencode = azri::ai::utf8_path(*opencode);
+    }
     settings.bench = azri::ai::utf8_path(AZRI_AI_BENCH_EXE);
     settings.tools = toolchain(options);
     settings.transcripts = azri::ai::utf8_path(
@@ -539,8 +556,9 @@ int run(std::span<const std::string_view> args) {
         }
         settings.reference = *reference;
     }
-    for (std::filesystem::path* path : {&settings.claude, &settings.tools.azri, &settings.tools.cxx,
-                                        &settings.tools.python, &settings.work, &settings.transcripts}) {
+    for (std::filesystem::path* path :
+         {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,
+          &settings.tools.python, &settings.work, &settings.transcripts}) {
         make_absolute(*path);
     }
     const std::optional<std::vector<azri::ai::Planned>> pending =
@@ -551,6 +569,15 @@ int run(std::span<const std::string_view> args) {
     std::error_code ignored;
     std::filesystem::create_directories(settings.work, ignored);
     std::filesystem::create_directories(settings.transcripts, ignored);
+    if (!settings.opencode.empty()) {
+        // Before any run and before the worker threads: every opencode child inherits it.
+        if (const std::optional<std::string> reason =
+                azri::ai::isolate_opencode_config(settings.work)) {
+            std::cerr << "invalid " << azri::ai::display_path(settings.work) << ": " << *reason
+                      << '\n';
+            return 1;
+        }
+    }
     return run_all(*corpus, *pending, settings, request.results, request.jobs) ? 0 : 1;
 }
 

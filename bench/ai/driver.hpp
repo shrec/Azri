@@ -97,6 +97,33 @@ RecordedRuns read_recorded(std::string_view text);
 // The planned runs whose key is not recorded, in schedule order.
 std::vector<Planned> pending_runs(const std::vector<Planned>& planned, const RecordedRuns& recorded);
 
+// How one round of a conversation ended.
+enum class RoundEnd { result, exited, timed_out };
+
+struct RoundRead {
+    RoundEnd end = RoundEnd::exited;
+    Usage usage;          // zero unless the round ended with its result
+    RoundCounts counts;   // self-tests and denials seen in this round
+    std::string failure;  // end `exited`: why the run stops (the run's `error`)
+    double seconds = 0;   // the round's own time: no export, kill or evaluation
+};
+
+// The model CLI of one run, claude or opencode: the rounds see only this. The
+// stdout lines it reads go to the run's transcript and its AZ-codes to the run's
+// diagnostics.
+class Conversation {
+public:
+    virtual ~Conversation() = default;
+    // Delivers `message` as round `number` (1-based) and reads until the round
+    // ends or `deadline` passes; a timed-out round has killed the process tree.
+    virtual RoundRead round(std::size_t number, std::string_view message,
+                            std::chrono::steady_clock::time_point deadline) = 0;
+    // After the last round: ends the CLI and takes the lines it still wrote.
+    virtual void finish() = 0;
+    // The last `max_bytes` of the CLI's stderr.
+    virtual std::string stderr_tail(std::size_t max_bytes) const = 0;
+};
+
 struct RoundRecord {
     std::size_t round = 0;
     Usage usage;  // zero when the round ended without a result event
@@ -142,6 +169,8 @@ std::string record_json(const RunRecord& record);
 
 struct RunSettings {
     std::filesystem::path claude;  // an executable path, never a shell shim
+    // Not empty: drive opencode (bench/ai/opencode.hpp) instead of claude.
+    std::filesystem::path opencode;
     std::filesystem::path bench;   // absolute azri_ai_bench, for test.sh
     Toolchain tools;
     std::filesystem::path work;         // workspaces: <work>/<key with / -> _>/
