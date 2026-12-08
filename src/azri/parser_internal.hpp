@@ -111,6 +111,7 @@ public:
     ast::StmtPtr parse_for();
     ast::StmtPtr parse_match();
     ast::MatchArm parse_arm();
+    ast::StmtPtr parse_arm_statement(std::uint32_t arm_start);
     ast::StmtPtr parse_return();
     ast::StmtPtr parse_expect();
     ast::StmtPtr parse_simple_stmt();

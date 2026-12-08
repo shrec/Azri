@@ -11,6 +11,7 @@
 
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
+#include "azri/driver.hpp"
 #include "azri/lexer.hpp"
 #include "azri/parser.hpp"
 #include "azri/source.hpp"
@@ -515,4 +516,120 @@ TEST_CASE("an unclosed block is reported once at the end of the file") {
                                             "    if a {", "        let b: Int64 = 1"}));
     CHECK(codes(parsed) == std::vector<std::string>{"AZ-E0101"});
     CHECK(parsed.diagnostics[0].message == "unexpected end of file; expected `}`");
+}
+
+namespace {
+
+constexpr const char* kArmFile = "arm_fix.azr";
+
+// A test case whose match has the arm lines `arm` (each indented 12 spaces, and
+// further as written) followed by a valid `None` block arm.
+std::string case_with_arm(std::initializer_list<std::string_view> arm) {
+    std::string out = lines({"module ArmFix", "", "fn five() -> Option<Int64>", "effects: none", "{",
+                             "    return Some(5)", "}", "", "test five {", "    case \"some\":",
+                             "        match five() {"});
+    for (const std::string_view line : arm) {
+        out += "            ";
+        out += line;
+        out += '\n';
+    }
+    out += lines({"            None => {", "                expect false", "            }", "        }", "}"});
+    return out;
+}
+
+std::string arm_message(std::string_view keyword) {
+    return "an arm takes a block, `return`, an assignment or an expression statement; put this `" +
+           std::string(keyword) + "` statement in a block";
+}
+
+// The one AZ-E0101 of `text`, on `keyword`, with the arm message; its fix applied
+// gives a file that parses cleanly. Returns that file.
+std::string wrapped(const std::string& text, std::string_view keyword) {
+    const azri::Diagnostic diagnostic = only(text, "AZ-E0101", kArmFile);
+    CHECK(diagnostic.message == arm_message(keyword));
+    CHECK(slice(text, diagnostic.span) == keyword);
+    return fixed_clean(text, diagnostic, kArmFile);
+}
+
+// `wrapped`, and the full check accepts the result: no error, so no AZ-E0007 either.
+std::string wrapped_and_checked(const std::string& text, std::string_view keyword) {
+    const std::string fixed = wrapped(text, keyword);
+    const azri::SourceFile file(kArmFile, fixed);
+    const azri::CheckResult result = azri::check_source(file);
+    for (const azri::Diagnostic& each : result.diagnostics) {
+        CAPTURE(each.code);
+        CHECK(each.severity != azri::Severity::error);
+    }
+    return fixed;
+}
+
+}  // namespace
+
+TEST_CASE("`expect` as a match arm body in a test case is one AZ-E0101 with a block fix") {
+    const std::string text = case_with_arm({"Some(v) => expect v == 5"});
+    const std::string fixed = wrapped_and_checked(text, "expect");
+    CHECK(fixed == case_with_arm({"Some(v) => {", "    expect v == 5", "}"}));
+}
+
+TEST_CASE("`let` as a match arm body is one AZ-E0101 with a block fix") {
+    const std::string text = case_with_arm({"Some(v) => let w: Int64 = v"});
+    const std::string fixed = wrapped_and_checked(text, "let");
+    CHECK(fixed == case_with_arm({"Some(v) => {", "    let w: Int64 = v", "}"}));
+}
+
+TEST_CASE("a multi-line `if` as a match arm body is wrapped with its lines indented") {
+    const std::string text = case_with_arm({"Some(v) => if v == 5 {", "    expect true", "}"});
+    const std::string fixed = wrapped_and_checked(text, "if");
+    CHECK(fixed == case_with_arm({"Some(v) => {", "    if v == 5 {", "        expect true", "    }", "}"}));
+}
+
+TEST_CASE("`while`, `for` and `match` as a match arm body get the same message and fix") {
+    CHECK(wrapped(case_with_arm({"Some(v) => while v > 0 {", "    expect true", "}"}), "while") ==
+          case_with_arm({"Some(v) => {", "    while v > 0 {", "        expect true", "    }", "}"}));
+    CHECK(wrapped(case_with_arm({"Some(v) => for item: Int64 in items {", "    expect true", "}"}),
+                  "for") ==
+          case_with_arm({"Some(v) => {", "    for item: Int64 in items {", "        expect true", "    }",
+                         "}"}));
+    CHECK(wrapped(case_with_arm({"Some(v) => match v {", "    Some(w) => print(\"x\")", "}"}),
+                  "match") ==
+          case_with_arm({"Some(v) => {", "    match v {", "        Some(w) => print(\"x\")", "    }",
+                         "}"}));
+}
+
+TEST_CASE("the arm statement fix shows its edits in the text rendering") {
+    const std::string text = case_with_arm({"Some(v) => expect v == 5"});
+    const azri::Diagnostic diagnostic = only(text, "AZ-E0101", kArmFile);
+    const std::string expected =
+        "error[AZ-E0101]: arm_fix.azr:12:24-12:30: " + arm_message("expect") +
+        "\n  fix: put the statement in a block\n"
+        "    edit 12:24-12:24: \"{\\u000a" + std::string(16, ' ') + "\"\n"
+        "    edit 12:37-12:37: \"\\u000a" + std::string(12, ' ') + "}\"\n";
+    CHECK(azri::render_text(azri::SourceFile(kArmFile, text), {diagnostic}) == expected);
+}
+
+TEST_CASE("an arm statement that fails to parse reports AZ-E0101 without a fix, once more") {
+    const Parsed parsed = parse_text(case_with_arm({"Some(v) => let = v"}), kArmFile);
+    REQUIRE(parsed.diagnostics.size() == 2);
+    CHECK(codes(parsed) == std::vector<std::string>{"AZ-E0101", "AZ-E0101"});
+    for (const azri::Diagnostic& diagnostic : parsed.diagnostics) {
+        if (diagnostic.message == arm_message("let")) {
+            CHECK_FALSE(diagnostic.fix.has_value());
+        }
+    }
+}
+
+TEST_CASE("valid arm bodies still parse without diagnostics") {
+    const Parsed parsed = parse_text(in_function({
+        "match maybe {",
+        "    Some(inner) => {",
+        "        total = inner",
+        "    }",
+        "    None => return",
+        "}",
+        "match maybe {",
+        "    Some(inner) => total = inner",
+        "    None => print(\"none\")",
+        "}",
+    }));
+    CHECK(codes(parsed).empty());
 }

@@ -17,7 +17,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0005 | malformed numeric literal | none |
 | AZ-E0006 | keyword or reserved word used as an identifier, or a non-local, non-field declaration named `result` | none |
 | AZ-E0007 | layout differs from the canonical formatter output | replace the file with the formatter output |
-| AZ-E0101 | unexpected token, used only when no more specific code applies (§2); the message lists the expected tokens | `--` followed by an operand: replace it with `- -` (§1.6); otherwise none |
+| AZ-E0101 | unexpected token, used only when no more specific code applies (§2); the message lists the expected tokens; a `let`, `if`, `while`, `for`, `match` or `expect` right after `=>` has its own message ("an arm takes a block, `return`, an assignment or an expression statement; put this `<keyword>` statement in a block") | `--` followed by an operand: replace it with `- -` (§1.6); a statement keyword after `=>`: wrap that statement in a block (`Pattern => {`, the statement lines, `}`, as `azri fmt` lays it out); otherwise none |
 | AZ-E0102 | missing `effects:` clause | insert `effects:` with the computed set |
 | AZ-E0103 | contract or effects clauses out of order | reorder the clause lines |
 | AZ-E0104 | `let` without a type | insert the computed `: T` |
@@ -139,6 +139,15 @@ azri mcp   [<dir>]
 ### 8.3 Streams
 
 - stdout carries only program output (`print`), the `test` report and `--version`; stderr carries diagnostics, panic reports, usage errors (a reason line followed by the usage text, as in P0) and `print_error` output [proposal]. Under `azri mcp`, stdout carries only protocol messages: a tool's diagnostics and its program's stdout and stderr travel inside the tool result (`Docs/reference/azri-mcp.md`), and only a usage error before serving goes to stderr.
+- A text diagnostic with a fix prints, after its `  fix: <title>` line, one line per edit of that fix, in order [proposal]: `    edit <line>:<col>-<line>:<col>: <replacement>`, the span as in the diagnostic line and the replacement as a JSON string literal (quotes, backslashes and control characters escaped, as in `--json`). An empty replacement is a deletion; an empty span is an insertion. A replacement longer than 200 bytes prints as `<N bytes>` instead, so AZ-E0007, which replaces the whole file, stays one short line. `--json` output is unchanged: it always carries the whole replacement. Example, the fix of AZ-E0101 for `Some(v) => expect v == 5` in a test case (the second edit closes the block):
+
+```text
+error[AZ-E0101]: calc.azr:12:24-12:30: an arm takes a block, `return`, an assignment or an expression statement; put this `expect` statement in a block
+  fix: put the statement in a block
+    edit 12:24-12:24: "{\u000a                "
+    edit 12:37-12:37: "\u000a            }"
+```
+
 - On success, `check` and `fmt` print nothing [proposal].
 - The `test` report gives one line per case in execution order, then a summary line [proposal]:
 

@@ -86,7 +86,8 @@ TEST_CASE("render_text reproduces the reference 7.3 example byte for byte") {
     const std::string expected =
         "error[AZ-E0501]: calc.azr:9:5-9:17: undeclared effect io.stdout (print)\n"
         "  note: calc.azr:7:10-7:14: effects declared here\n"
-        "  fix: declare io.stdout\n";
+        "  fix: declare io.stdout\n"
+        "    edit 7:10-7:14: \"io.stdout\"\n";
     CHECK(azri::render_text(calc_file(), {example_diagnostic()}) == expected);
 }
 
@@ -248,4 +249,45 @@ TEST_CASE("the reference 7.3 fix removes the declared-effects placeholder") {
     const std::string fixed = azri::apply_fix(file.text(), *d.fix);
     CHECK(contains(fixed, "effects: io.stdout\n"));
     CHECK(contains(fixed, "effects: none") == false);
+}
+
+TEST_CASE("text output prints one edit line per edit: insertion, deletion, replacement") {
+    const azri::SourceFile file("t.azr", "abcdef\nghij\n");
+    azri::Diagnostic d = make("AZ-E0001", 0, "m");
+    d.fix = azri::Fix{"change it",
+                      {azri::TextEdit{azri::Span{2, 2}, "X"},
+                       azri::TextEdit{azri::Span{3, 5}, ""},
+                       azri::TextEdit{azri::Span{5, 9}, "a\"b\n"}}};
+    CHECK(azri::render_text(file, {d}) ==
+          "error[AZ-E0001]: t.azr:1:1-1:2: m\n"
+          "  fix: change it\n"
+          "    edit 1:3-1:3: \"X\"\n"
+          "    edit 1:4-1:6: \"\"\n"
+          "    edit 1:6-2:3: \"a\\\"b\\u000a\"\n");
+}
+
+TEST_CASE("a fix without edits prints only its title") {
+    const azri::SourceFile file("t.azr", "abcdef\n");
+    azri::Diagnostic d = make("AZ-E0001", 0, "m");
+    d.fix = azri::Fix{"nothing to do", {}};
+    CHECK(azri::render_text(file, {d}) ==
+          "error[AZ-E0001]: t.azr:1:1-1:2: m\n"
+          "  fix: nothing to do\n");
+}
+
+TEST_CASE("a replacement over 200 bytes prints as its byte count, JSON keeps it whole") {
+    const azri::SourceFile file("t.azr", "abcdef\n");
+    const std::string exact(200, 'x');
+    const std::string over(201, 'y');
+    azri::Diagnostic d = make("AZ-E0001", 0, "m");
+    d.fix = azri::Fix{"big", {azri::TextEdit{azri::Span{0, 3}, exact},
+                              azri::TextEdit{azri::Span{3, 6}, over}}};
+    CHECK(azri::render_text(file, {d}) ==
+          "error[AZ-E0001]: t.azr:1:1-1:2: m\n"
+          "  fix: big\n"
+          "    edit 1:1-1:4: \"" + exact + "\"\n"
+          "    edit 1:4-1:7: <201 bytes>\n");
+    const std::string json = azri::render_json(file, {d});
+    CHECK(contains(json, "\"replacement\":\"" + over + "\""));
+    CHECK(contains(json, "bytes>") == false);
 }

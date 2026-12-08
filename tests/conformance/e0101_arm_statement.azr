@@ -1,0 +1,18 @@
+// expect: AZ-E0101
+module E0101ArmStatement
+
+fn five() -> Option<Int64>
+effects: none
+{
+    return Some(5)
+}
+
+test five {
+    case "some":
+        match five() {
+            Some(v) => expect v == 5
+            None => {
+                expect false
+            }
+        }
+}

@@ -10,6 +10,8 @@ namespace azri {
 namespace {
 
 constexpr std::size_t kMaxPrinted = 100;
+// A fix edit whose replacement is longer prints as `<N bytes>` in text output.
+constexpr std::size_t kMaxPrintedReplacement = 200;
 
 std::string_view severity_name(Severity severity) {
     switch (severity) {
@@ -62,6 +64,50 @@ std::string span_text(const SourceFile& file, Span span) {
     return out;
 }
 
+void append_json_string(std::string& out, std::string_view text) {
+    static constexpr char kHex[] = "0123456789abcdef";
+    out += '"';
+    for (const char ch : text) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (ch == '"') {
+            out += "\\\"";
+        } else if (ch == '\\') {
+            out += "\\\\";
+        } else if (byte < 0x20) {
+            out += "\\u00";
+            out += kHex[byte >> 4];
+            out += kHex[byte & 0x0F];
+        } else {
+            out += ch;
+        }
+    }
+    out += '"';
+}
+
+// `    edit L:C-L:C: "<replacement>"`; a replacement over kMaxPrintedReplacement
+// bytes (AZ-E0007 replaces the whole file) prints as `<N bytes>`.
+void append_text_edit(std::string& out, const SourceFile& file, const TextEdit& edit) {
+    const LineColumn first = file.location(edit.span.start);
+    const LineColumn last = file.location(edit.span.end);
+    out += "    edit ";
+    out += std::to_string(first.line);
+    out += ':';
+    out += std::to_string(first.column);
+    out += '-';
+    out += std::to_string(last.line);
+    out += ':';
+    out += std::to_string(last.column);
+    out += ": ";
+    if (edit.replacement.size() > kMaxPrintedReplacement) {
+        out += '<';
+        out += std::to_string(edit.replacement.size());
+        out += " bytes>";
+    } else {
+        append_json_string(out, edit.replacement);
+    }
+    out += '\n';
+}
+
 void append_text_diagnostic(std::string& out, const SourceFile& file,
                             const Diagnostic& diagnostic) {
     out += severity_name(diagnostic.severity);
@@ -83,27 +129,10 @@ void append_text_diagnostic(std::string& out, const SourceFile& file,
         out += "  fix: ";
         out += diagnostic.fix->title;
         out += '\n';
-    }
-}
-
-void append_json_string(std::string& out, std::string_view text) {
-    static constexpr char kHex[] = "0123456789abcdef";
-    out += '"';
-    for (const char ch : text) {
-        const auto byte = static_cast<unsigned char>(ch);
-        if (ch == '"') {
-            out += "\\\"";
-        } else if (ch == '\\') {
-            out += "\\\\";
-        } else if (byte < 0x20) {
-            out += "\\u00";
-            out += kHex[byte >> 4];
-            out += kHex[byte & 0x0F];
-        } else {
-            out += ch;
+        for (const TextEdit& edit : diagnostic.fix->edits) {
+            append_text_edit(out, file, edit);
         }
     }
-    out += '"';
 }
 
 void append_json_number(std::string& out, std::string_view key, std::uint32_t value) {

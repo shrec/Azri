@@ -16,6 +16,31 @@ ast::StmtPtr make_stmt(Span span, Node node) {
     return stmt;
 }
 
+bool starts_arm_statement(TokenKind kind) {
+    return kind == TokenKind::kw_let || kind == TokenKind::kw_if || kind == TokenKind::kw_while ||
+           kind == TokenKind::kw_for || kind == TokenKind::kw_match || kind == TokenKind::kw_expect;
+}
+
+// Wraps the statement `stmt` of the arm that starts at `arm_start` in the layout
+// `azri fmt` produces (rule L7): `Pattern => {`, the statement lines one level
+// deeper, `}` at the arm's level. A statement of several lines gets one more
+// level on each of its continuation lines.
+Fix wrap_in_block_fix(std::string_view text, std::uint32_t arm_start, Span stmt) {
+    const std::size_t newline = arm_start == 0 ? std::string_view::npos : text.rfind('\n', arm_start - 1);
+    const std::size_t line_start = newline == std::string_view::npos ? 0 : newline + 1;
+    const std::string indent(arm_start - line_start, ' ');
+    Fix fix{"put the statement in a block", {}};
+    fix.edits.push_back(TextEdit{Span{stmt.start, stmt.start}, "{\n" + indent + "    "});
+    for (std::uint32_t at = stmt.start; at < stmt.end; ++at) {
+        const std::uint32_t next = at + 1;
+        if (text[at] == '\n' && next < stmt.end && text[next] != '\n' && text[next] != '\r') {
+            fix.edits.push_back(TextEdit{Span{next, next}, "    "});
+        }
+    }
+    fix.edits.push_back(TextEdit{Span{stmt.end, stmt.end}, "\n" + indent + "}"});
+    return fix;
+}
+
 }  // namespace
 
 // `block = "{" NL { stmt NL } "}"`.
@@ -190,11 +215,33 @@ ast::MatchArm Parser::parse_arm() {
         arm.body = parse_block();
     } else if (at(TokenKind::kw_return)) {
         arm.body = parse_return();
+    } else if (starts_arm_statement(kind())) {
+        arm.body = parse_arm_statement(start);
     } else {
         arm.body = parse_simple_stmt();
     }
     arm.span = span_from(start);
     return arm;
+}
+
+// A `let`, `if`, `while`, `for`, `match` or `expect` after `=>` is AZ-E0101 with
+// a fix that wraps it in a block. It is parsed as if it were in one, so the rest
+// of the match reports no cascade. If the statement itself fails to parse, the
+// fix is left out: wrapping it would not make it valid.
+ast::StmtPtr Parser::parse_arm_statement(std::uint32_t arm_start) {
+    const Span keyword = peek().span;
+    const std::string message =
+        "an arm takes a block, `return`, an assignment or an expression statement; put this `" +
+        std::string(text(keyword)) + "` statement in a block";
+    ast::StmtPtr stmt;
+    try {
+        stmt = parse_stmt();
+    } catch (const ParseFailure&) {
+        report("AZ-E0101", message, keyword);
+        throw;
+    }
+    report("AZ-E0101", message, keyword, wrap_in_block_fix(file_.text(), arm_start, stmt->span));
+    return stmt;
 }
 
 // `"return" [ value ]`; inside a test case it is AZ-E0110.
