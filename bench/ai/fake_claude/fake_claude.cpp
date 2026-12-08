@@ -4,7 +4,9 @@
 // It ignores its arguments. For the k-th non-empty stdin line (one stream-json
 // user message) it copies every regular file of $AZRI_AI_FAKE_DIR/round<k>/
 // into its cwd, when that directory exists, and then prints one `result` event
-// with fixed usage (10 + 20 + 30 input tokens, 5 output tokens). It exits 0 at
+// with fixed usage (10 + 20 + 30 input tokens, 5 output tokens). With
+// $AZRI_AI_FAKE_FIRST_MESSAGE set, it first writes the first stdin line to that file, so a
+// test can read the first message of the run. It exits 0 at
 // stdin EOF.
 
 #include <cstddef>
@@ -77,6 +79,7 @@ int main() {
 #endif
     const char* const fake_dir = std::getenv("AZRI_AI_FAKE_DIR");
     const char* const steps = std::getenv("AZRI_AI_FAKE_STEPS");
+    const char* const first_message = std::getenv("AZRI_AI_FAKE_FIRST_MESSAGE");
     fs::path base = fake_dir == nullptr ? fs::path() : fs::path(fake_dir);
     if (!base.empty() && steps != nullptr && *steps != '\0') {
         base /= "step" + std::to_string(process_number());
@@ -88,6 +91,9 @@ int main() {
             continue;
         }
         ++round;
+        if (round == 1 && first_message != nullptr && *first_message != '\0') {
+            std::ofstream(first_message, std::ios::binary | std::ios::trunc) << line << '\n';
+        }
         copy_round(base, round);
         std::cout << result_event << '\n' << std::flush;
     }

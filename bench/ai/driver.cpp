@@ -70,7 +70,8 @@ std::string_view language_title(Lang lang) {
     return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
 }
 
-// The reference an AZRI arm reads: azri-compact the compact one, every other arm the full one.
+// The reference an AZRI arm reads: azri-compact always its own (compact_reference); every other
+// AZRI arm `reference`, which is azri-compact.md unless `run --reference` named another file.
 const std::string& reference_text(Arm arm, const RunSettings& settings) {
     return arm == Arm::azri_compact ? settings.compact_reference : settings.reference;
 }

@@ -60,7 +60,8 @@ std::vector<std::string> claude_argv(const std::filesystem::path& claude, std::s
 
 // The first message: the parts of the plan in order, each ending in LF and
 // separated by one empty line. `description` is used for a brownfield task and
-// `reference` (the text of Docs/reference/azri-mvp.md) for the AZRI arms.
+// `reference` (the text of the reference the arm loads: Docs/reference/azri-compact.md
+// unless `run --reference` names another) for the AZRI arms.
 std::string first_message(Arm arm, const Task& task, std::string_view description,
                           std::string_view reference);
 
@@ -211,8 +212,10 @@ struct RunSettings {
     std::filesystem::path transcripts;  // <transcripts>/<key with / -> _>.jsonl
     std::string label;
     std::uint64_t seed = 1;
-    std::string reference;  // Docs/reference/azri-mvp.md for the AZRI arms
-    // Docs/reference/azri-compact.md: the reference of azri-compact, in place of `reference`.
+    // The reference of azri-text, azri-mcp and azri-skel: `run --reference <file>`, by default
+    // Docs/reference/azri-compact.md (the default of the AZRI arms since compact-1).
+    std::string reference;
+    // Docs/reference/azri-compact.md: the reference of azri-compact, whatever `reference` is.
     std::string compact_reference;
     bool keep = false;      // keep the workspace after the run
     std::chrono::milliseconds round_timeout = round_limit;

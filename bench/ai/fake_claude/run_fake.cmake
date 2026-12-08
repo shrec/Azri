@@ -6,10 +6,13 @@
 # must say first_pass false, green true, repair_rounds 1 and tokens_total 130
 # (2 rounds x (10 + 20 + 30 input + 5 output)). OUT is removed before and after.
 #
-#   cmake -DBENCH=<azri_ai_bench> -DFAKE=<azri_ai_fake_claude>
+#   cmake -DBENCH=<azri_ai_bench> -DFAKE=<azri_ai_fake_claude> -DREFERENCE_DIR=<Docs/reference>
 #         -DFIXTURES=<tests/ai_fixtures> -DOUT=<dir under the build tree> -P run_fake.cmake
+#
+# Run without --reference, the AZRI arms load Docs/reference/azri-compact.md (the default
+# since compact-1); run_fake_reference.cmake covers --reference.
 
-foreach(variable BENCH FAKE FIXTURES OUT)
+foreach(variable BENCH FAKE FIXTURES REFERENCE_DIR OUT)
   if(NOT DEFINED ${variable})
     message(FATAL_ERROR "run_fake.cmake: -D${variable}=... is required")
   endif()
@@ -23,6 +26,8 @@ endfunction()
 # A record left by an earlier run would be resumed (skipped): start clean.
 file(REMOVE_RECURSE "${OUT}")
 set(ENV{AZRI_AI_FAKE_DIR} "${FIXTURES}/fake")
+# The fake writes the first message of the run here (the workspace is removed after the run).
+set(ENV{AZRI_AI_FAKE_FIRST_MESSAGE} "${OUT}/first_message.jsonl")
 # -DARM=<arm> picks the arm under test: azri-text by default, azri-skel or azri-compact
 # for an opt-in arm (`--arms <arm>` must run that arm and no other).
 if(NOT DEFINED ARM)
@@ -63,11 +68,33 @@ endfunction()
 expect("${key}" key)
 expect("${ARM}" arm)
 expect(ok status)
-# Every AZRI arm (azri-text, azri-skel, azri-compact) loads a reference: reference_bytes
-# is a number.
+# Every AZRI arm (azri-text, azri-skel, azri-compact) loads a reference. Without
+# --reference that is Docs/reference/azri-compact.md for all three: reference_bytes is
+# its size without CR bytes, and the first message carries that text, not azri-mvp.md.
+file(READ "${REFERENCE_DIR}/azri-compact.md" compact)
+string(REPLACE "\r\n" "\n" compact "${compact}")
+string(LENGTH "${compact}" compact_size)
+file(READ "${REFERENCE_DIR}/azri-mvp.md" full)
+string(REPLACE "\r\n" "\n" full "${full}")
+string(LENGTH "${full}" full_size)
 string(JSON reference_type ERROR_VARIABLE reference_error TYPE "${record}" reference_bytes)
 if(reference_error OR NOT reference_type STREQUAL "NUMBER")
   fail("reference_bytes is '${reference_type}', expected NUMBER (${reference_error}):\n${record}")
+endif()
+expect("${compact_size}" reference_bytes)
+
+# The first stdin line is JSON: a newline is the two characters \n in it. The reference
+# part is between BEGIN REFERENCE and END REFERENCE; the text of the compact reference
+# starts with its heading, the full one with another.
+file(READ "${OUT}/first_message.jsonl" first_message)
+string(LENGTH "${first_message}" first_message_size)
+string(FIND "${first_message}" "BEGIN REFERENCE\\n# AZRI compact reference\\n" compact_at)
+string(FIND "${first_message}" "# AZRI MVP Language Reference" full_at)
+if(compact_at EQUAL -1 OR NOT full_at EQUAL -1)
+  fail("the first message must carry the compact reference and not the full one (compact at ${compact_at}, full at ${full_at})")
+endif()
+if(first_message_size LESS compact_size OR NOT first_message_size LESS full_size)
+  fail("the first message has ${first_message_size} bytes; the compact reference has ${compact_size} and the full one ${full_size}")
 endif()
 expect(OFF first_pass)
 expect(ON first_build_ok)

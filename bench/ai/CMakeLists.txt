@@ -59,12 +59,15 @@ add_executable(azri_ai_fake_claude fake_claude/fake_claude.cpp)
 target_compile_options(azri_ai_fake_claude PRIVATE ${AZRI_WARNING_OPTIONS})
 
 # `run` end to end on the fixture corpus with the fake: round 1 copies a wrong
-# program, round 2 the right one. Outputs live under the build directory.
+# program, round 2 the right one. Outputs live under the build directory. Without
+# --reference the AZRI arms load Docs/reference/azri-compact.md: the script checks the
+# record's reference_bytes and the first message against it (REFERENCE_DIR).
 add_test(NAME azri_ai_run_fake
   COMMAND "${CMAKE_COMMAND}"
     "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
     "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
     "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
     "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
@@ -75,6 +78,7 @@ add_test(NAME azri_ai_run_fake_skel
     "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
     "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
     "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
     "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_skel"
     -DARM=azri-skel
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
@@ -86,9 +90,21 @@ add_test(NAME azri_ai_run_fake_compact
     "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
     "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
     "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
     "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_compact"
     -DARM=azri-compact
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
+
+# `run --reference <file>`: it replaces the reference of azri-text (azri-mvp.md here) and
+# never that of azri-compact; an unreadable or an empty value is a usage error (exit 2).
+add_test(NAME azri_ai_run_fake_reference
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_reference"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake_reference.cmake")
 
 # `run --chains` end to end on the 3-step fixture chain sum-chain with the fake: one
 # workspace for the three steps, a step that never turns green (the next is

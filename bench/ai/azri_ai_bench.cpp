@@ -52,7 +52,7 @@ constexpr std::string_view usage =
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
     "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all] [--seed 1]\n"
     "                         [--jobs 1] [--results <file>] [--transcripts <dir>] [--work <dir>]\n"
-    "                         [--keep] [--root bench/ai]\n"
+    "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl>\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
@@ -278,8 +278,8 @@ std::optional<std::uint64_t> parse_seed(std::string_view text) {
 struct RunRequest {
     std::filesystem::path root;
     std::filesystem::path results;
-    std::filesystem::path reference;
-    std::filesystem::path compact_reference;  // only read when azri-compact is scheduled
+    std::filesystem::path reference;          // azri-text, azri-mcp, azri-skel (--reference)
+    std::filesystem::path compact_reference;  // azri-compact; only read when it is scheduled
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
@@ -291,9 +291,9 @@ struct RunRequest {
 // `--keep` is a flag; every other option is a `--name value` pair.
 std::optional<std::string> run_options(std::span<const std::string_view> args,
                                        RunRequest& request, Options& options) {
-    constexpr std::array<std::string_view, 13> allowed{
+    constexpr std::array<std::string_view, 14> allowed{
         "--label", "--claude",  "--opencode",    "--models", "--arms", "--tasks", "--seed",
-        "--jobs",  "--results", "--transcripts", "--work",   "--root", "--chains"};
+        "--jobs",  "--results", "--transcripts", "--work",   "--root", "--chains", "--reference"};
     std::vector<std::string_view> pairs;
     for (std::size_t index = 0; index < args.size(); ++index) {
         if (args[index] == "--keep") {
@@ -410,7 +410,12 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     request.results = azri::ai::utf8_path(option(options, "--results")
                                               .value_or(source + "/bench/ai/results/" + *label +
                                                         "/runs.jsonl"));
-    request.reference = azri::ai::utf8_path(source + "/Docs/reference/azri-mvp.md");
+    const std::optional<std::string> reference = option(options, "--reference");
+    if (reference && reference->empty()) {
+        return "--reference needs a file name";
+    }
+    request.reference =
+        azri::ai::utf8_path(reference.value_or(source + "/Docs/reference/azri-compact.md"));
     request.compact_reference = azri::ai::utf8_path(source + "/Docs/reference/azri-compact.md");
     return std::nullopt;
 }
@@ -609,9 +614,10 @@ int load_chain_selection(const azri::ai::Corpus& corpus, const RunRequest& reque
     return 0;
 }
 
-// `run`: exit 0 when every scheduled run has a record; 1 when the corpus, the
-// reference or runs.jsonl is unusable or an append failed; 2 for a usage error.
-// With `--chains` the scheduled runs are chain units (bench/ai/chain_run.hpp).
+// `run`: exit 0 when every scheduled run has a record; 1 when the corpus or runs.jsonl is
+// unusable or an append failed; 2 for a usage error, which includes a reference file
+// that cannot be read. With `--chains` the scheduled runs are chain units
+// (bench/ai/chain_run.hpp).
 int run(std::span<const std::string_view> args) {
     RunRequest request;
     if (const std::optional<std::string> reason = parse_run(args, request)) {
@@ -653,12 +659,15 @@ int run(std::span<const std::string_view> args) {
         models.assign(azri::ai::default_models.begin(), azri::ai::default_models.end());
     }
     azri::ai::RunSettings& settings = request.settings;
-    if (std::any_of(arms.begin(), arms.end(), azri::ai::is_azri_arm)) {
+    // --reference is the reference of every AZRI arm but azri-compact, which has its own.
+    const auto uses_reference = [](azri::ai::Arm arm) {
+        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact;
+    };
+    if (std::any_of(arms.begin(), arms.end(), uses_reference)) {
         const std::optional<std::string> reference = azri::ai::read_corpus_text(request.reference);
         if (!reference) {
-            std::cerr << "invalid " << azri::ai::display_path(request.reference)
-                      << ": cannot read the AZRI reference\n";
-            return 1;
+            return usage_error("cannot read " + azri::ai::display_path(request.reference) +
+                               ", the reference of the azri-text, azri-mcp and azri-skel arms");
         }
         settings.reference = *reference;
     }
