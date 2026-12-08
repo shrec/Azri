@@ -200,6 +200,10 @@ std::string float_to_string(double value);
 void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
                  const ir::Module& module);
 
+// The text operations of reference §4.6 (split, contains, starts_with, ends_with,
+// find, trim, join), in vm_text.cpp: pops the arguments and returns the result.
+Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
+
 }  // namespace vm_detail
 
 }  // namespace azri

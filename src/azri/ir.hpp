@@ -169,10 +169,17 @@ enum class Builtin : std::uint8_t {
     string_clone,        // [s] -> [String]
     string_to_int,       // [s] -> [Option<num>], num int32, int64 or uint64
     string_to_float64,   // [s] -> [Option<Float64>]
+    string_split,        // [s, separator] -> [Vector<String>]; AZ-P0011
+    string_contains,     // [s, part] -> [Bool]
+    string_starts_with,  // [s, prefix] -> [Bool]
+    string_ends_with,    // [s, suffix] -> [Bool]
+    string_find,         // [s, part] -> [Option<Int64>]
+    string_trim,         // [s] -> [String]
     vector_empty,        // [] -> [Vector<T>]
     vector_length,       // [v] -> [Int64]
     vector_push,         // [address of v, x] -> [()]
     vector_pop,          // [address of v] -> [Option<T>]
+    vector_join,         // [v, separator] -> [String]; v is Vector<String>
     is_some,             // [o] -> [Bool]
     is_none,             // [o] -> [Bool]
     is_ok,               // [r] -> [Bool]

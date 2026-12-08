@@ -20,10 +20,11 @@ constexpr std::size_t no_skip = std::numeric_limits<std::size_t>::max();
 
 constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
 
-constexpr std::array<std::string_view, 20> method_list{
+constexpr std::array<std::string_view, 27> method_list{
     "to_string", "length",   "slice",    "byte_at",  "concat", "clone",  "to_int32",
     "to_int64",  "to_uint64", "to_float64", "push",   "pop",    "is_some", "is_none",
-    "is_ok",     "is_error", "ok_or",    "map_error", "name",  "raw"};
+    "is_ok",     "is_error", "ok_or",    "map_error", "name",  "raw",     "split",
+    "join",      "contains", "starts_with", "ends_with", "find", "trim"};
 
 ParamSig param(std::string name, Type type) {
     ParamSig out;
@@ -53,6 +54,39 @@ Type result_of(Type ok, Type error) {
     args.push_back(std::move(ok));
     args.push_back(std::move(error));
     return make_type(TypeTag::result, std::move(args));
+}
+
+// `split`, `contains`, `starts_with`, `ends_with`, `find` and `trim` (§4.6).
+std::optional<Signature> text_method(const Type& receiver, std::string_view name) {
+    const Type string = make_type(TypeTag::string);
+    if (name == "trim") {
+        return method(BuiltinOp::string_trim, receiver, string);
+    }
+    if (name == "split") {
+        std::vector<Type> pieces;
+        pieces.push_back(string);
+        return method(BuiltinOp::string_split, receiver,
+                      make_type(TypeTag::vector, std::move(pieces)), {param("separator", string)});
+    }
+    if (name == "find") {
+        return method(BuiltinOp::string_find, receiver, option_of(make_type(TypeTag::int64)),
+                      {param("part", string)});
+    }
+    struct Test {
+        std::string_view name;
+        BuiltinOp op;
+        std::string_view parameter;
+    };
+    constexpr std::array<Test, 3> tests{{{"contains", BuiltinOp::string_contains, "part"},
+                                         {"starts_with", BuiltinOp::string_starts_with, "prefix"},
+                                         {"ends_with", BuiltinOp::string_ends_with, "suffix"}}};
+    for (const Test& test : tests) {
+        if (test.name == name) {
+            return method(test.op, receiver, make_type(TypeTag::boolean),
+                          {param(std::string(test.parameter), string)});
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<Signature> string_method(const Type& receiver, std::string_view name) {
@@ -87,13 +121,16 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
         return method(BuiltinOp::string_to_float64, receiver,
                       option_of(make_type(TypeTag::float64)));
     }
-    return std::nullopt;
+    return text_method(receiver, name);
 }
 
 std::optional<Signature> container_method(const Type& receiver, std::string_view name) {
     const Type boolean = make_type(TypeTag::boolean);
     const Type& inner = receiver.args.front();
     if (receiver.tag == TypeTag::vector) {
+        if (name == "join" && inner.tag == TypeTag::string) {  // read-only, not mutating
+            return method(BuiltinOp::vector_join, receiver, inner, {param("separator", inner)});
+        }
         std::optional<Signature> out;
         if (name == "length") {
             out = method(BuiltinOp::vector_length, receiver, make_type(TypeTag::int64));

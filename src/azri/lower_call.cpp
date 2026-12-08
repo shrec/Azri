@@ -37,10 +37,17 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::string_concat: return Builtin::string_concat;
         case BuiltinOp::string_clone: return Builtin::string_clone;
         case BuiltinOp::string_to_float64: return Builtin::string_to_float64;
+        case BuiltinOp::string_split: return Builtin::string_split;
+        case BuiltinOp::string_contains: return Builtin::string_contains;
+        case BuiltinOp::string_starts_with: return Builtin::string_starts_with;
+        case BuiltinOp::string_ends_with: return Builtin::string_ends_with;
+        case BuiltinOp::string_find: return Builtin::string_find;
+        case BuiltinOp::string_trim: return Builtin::string_trim;
         case BuiltinOp::vector_empty: return Builtin::vector_empty;
         case BuiltinOp::vector_length: return Builtin::vector_length;
         case BuiltinOp::vector_push: return Builtin::vector_push;
         case BuiltinOp::vector_pop: return Builtin::vector_pop;
+        case BuiltinOp::vector_join: return Builtin::vector_join;
         case BuiltinOp::is_some: return Builtin::is_some;
         case BuiltinOp::is_none: return Builtin::is_none;
         case BuiltinOp::is_ok: return Builtin::is_ok;

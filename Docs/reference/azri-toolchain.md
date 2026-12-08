@@ -98,6 +98,7 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 | AZ-P0008 | shift amount of 64 or more |
 | AZ-P0009 | call depth limit exceeded |
 | AZ-P0010 | step limit exceeded |
+| AZ-P0011 | empty separator in `split` |
 
 All rows are [proposal]; panic as an abort is [spec].
 

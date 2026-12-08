@@ -486,3 +486,96 @@ TEST_CASE("a `let` reference forming a whole match arm lives to the end of that 
     azri::check_ownership(source, result.file, result.program, result.typed, sink);
     CHECK(codes_of(sink.all()).empty());
 }
+
+namespace {
+
+// Like `in_function` with no parameters, but declaring the effects `effects`.
+std::string with_effects(const std::string& items, std::string_view effects,
+                         std::initializer_list<std::string_view> body) {
+    std::string out = "module Test\n\n" + items + "fn f() -> Unit\neffects: ";
+    out += effects;
+    out += "\n{\n";
+    for (const std::string_view line : body) {
+        out += "    ";
+        out += line;
+        out += '\n';
+    }
+    out += "}\n";
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("a String argument a built-in only reads is no consuming position (§5.5)") {
+    clean(with_effects("", "io.stdout, io.stderr",
+                       {"let s: String = \"a\"", "print(s)", "print_error(s)", "print(s)",
+                        "let n: Int64 = s.length()"}));
+    clean(in_function("", {"let a: String = \"a\"", "let b: String = \"b\"",
+                           "let c: String = a.concat(b)", "let n: Int64 = b.length()",
+                           "let d: String = a.concat(b)"}));
+    clean(with_effects("", "io.fs",
+                       {"let p: String = \"p\"", "let t: String = \"t\"",
+                        "let w: Result<Unit, IoError> = write_text_file(p, t)",
+                        "let r: Result<String, IoError> = read_text_file(p)",
+                        "let n: Int64 = p.length() + t.length()"}));
+    clean(in_function("", {"let s: String = \"a\"", "panic(s)"}));
+    // A field place and an index place.
+    clean(with_effects("struct Item { name: String }\n\n", "io.stdout",
+                       {"let item: Item = Item { name: \"a\" }", "print(item.name)",
+                        "print(item.name)"}));
+    clean(with_effects("", "io.stdout",
+                       {"let mut v: Vector<String> = Vector<String>.empty()", "v.push(\"a\")",
+                        "print(v[0])", "print(v[0])"}));
+    // Every String argument of the text operations, and `join` on a plain `let`.
+    clean(in_function("", {"let s: String = \"a,b\"", "let c: String = \",\"",
+                           "let parts: Vector<String> = s.split(c)", "let j: String = parts.join(c)",
+                           "let n: Int64 = parts.length()", "let has: Bool = s.contains(c)",
+                           "let starts: Bool = s.starts_with(c)", "let ends: Bool = s.ends_with(c)",
+                           "let found: Option<Int64> = s.find(c)", "let cut: String = s.trim()",
+                           "let m: Int64 = s.length() + j.length()"}));
+    // `move x` and `x.clone()` stay legal there; a moved place is still moved.
+    clean(with_effects("", "io.stdout",
+                       {"let s: String = \"a\"", "print(s.clone())", "print(s)", "print(move s)"}));
+    only(with_effects("", "io.stdout", {"let s: String = \"a\"", "print(move s)", "print(s)"}),
+         "AZ-E0601");
+}
+
+TEST_CASE("arguments a built-in keeps still need move or clone (§5.5)") {
+    const std::string push = in_function(
+        "", {"let mut v: Vector<String> = Vector<String>.empty()", "let s: String = \"a\"",
+             "v.push(s)", "let n: Int64 = s.length()"});
+    only(push, "AZ-E0602");
+    only(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
+                          "let s: String = \"a\"", "v.push(move s)", "let n: Int64 = s.length()"}),
+         "AZ-E0601");
+    only(in_function("", {"let s: String = \"a\"", "let o: Option<String> = Some(s)"}),
+         "AZ-E0602");
+    only(in_function("", {"let s: String = \"a\"", "let r: Result<String, Int64> = Ok(s)"}),
+         "AZ-E0602");
+    only(in_function("", {"let s: String = \"a\"", "let r: Result<Int64, String> = Error(s)"}),
+         "AZ-E0602");
+    only(in_function("struct Op { name: String }\n\n",
+                     {"let s: String = \"a\"", "let o: Op = Op { name: s }"}),
+         "AZ-E0602");
+    only(in_function("", {"let o: Option<Int64> = None", "let s: String = \"a\"",
+                          "let r: Result<Int64, String> = o.ok_or(s)"}),
+         "AZ-E0602");
+    only(in_function(take_fn, {"let s: String = \"a\"", "take(s: s)"}), "AZ-E0602");
+    clean(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
+                           "let s: String = \"a\"", "v.push(s.clone())", "v.push(move s)"}));
+}
+
+TEST_CASE("a read-only built-in argument is a read for the lock and one-call rules") {
+    const std::string use_fn = "fn use_it(m: Mut<String>) -> Unit\neffects: none\n{\n}\n\n";
+    only(with_effects(use_fn, "io.stdout",
+                      {"let mut s: String = \"a\"", "let m: Mut<String> = mut s", "print(s)",
+                       "use_it(m: mut m)"}),
+         "AZ-E0608");
+    // A live `Ref` forbids changes only, so reading the String is fine.
+    clean(with_effects("", "io.stdout",
+                       {"let s: String = \"a\"", "let r: Ref<String> = ref s", "print(s)",
+                        "let n: Int64 = r.length()"}));
+    only(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
+                          "let c: String = \",\"", "v.push(v.join(c))"}),
+         "AZ-E0609");
+}

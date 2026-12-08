@@ -1,0 +1,32 @@
+// expect: none
+module NoneStringBuiltins
+
+fn show(parts: Ref<Vector<String>>) -> Unit
+effects: io.stdout
+{
+    for piece: Ref<String> in parts {
+        print(piece.clone())
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.stderr, io.fs
+{
+    let text: String = " a,b,,c \n"
+    let comma: String = ","
+    let trimmed: String = text.trim()
+    let parts: Vector<String> = trimmed.split(comma)
+    show(parts: ref parts)
+    let joined: String = parts.join(comma)
+    let has: Bool = joined.contains(comma)
+    let starts: Bool = joined.starts_with(trimmed)
+    let ends: Bool = joined.ends_with(trimmed)
+    let found: Option<Int64> = joined.find(comma)
+    let both: String = joined.concat(trimmed)
+    print(both)
+    print(both)
+    print_error(both)
+    let loaded: Result<String, IoError> = read_text_file(both)
+    print(both)
+    return ExitCode.Success
+}

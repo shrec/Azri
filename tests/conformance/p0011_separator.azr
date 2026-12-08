@@ -1,0 +1,11 @@
+// run-panic: AZ-P0011
+module P0011Separator
+
+entry main() -> ExitCode
+effects: none
+{
+    let text: String = "abc"
+    let nothing: String = ""
+    let parts: Vector<String> = text.split(nothing)
+    return ExitCode.Success
+}

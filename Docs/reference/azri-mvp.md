@@ -329,6 +329,11 @@ effects: none
 | `s.clone()` | `String` | copy |
 | `s.to_int32()`, `s.to_int64()`, `s.to_uint64()` | `Option<I>` | the whole string matches `-?[0-9]+` (no `-` for `UInt64`) and the value is in range; else `None` |
 | `s.to_float64()` | `Option<Float64>` | the whole string matches `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?`; else `None` |
+| `s.split(separator: String)` | `Vector<String>` | pieces between non-overlapping occurrences, left to right: n occurrences give n+1, empty ones kept; an empty `separator` panics AZ-P0011 |
+| `v.join(separator: String)` on `Vector<String>` | `String` | the elements with `separator` between them; `""` if empty; `v` is only read |
+| `s.contains(part: String)`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)` | `Bool` | byte-wise; an empty argument gives `true` |
+| `s.find(part: String)` | `Option<Int64>` | byte index of the first occurrence; an empty `part` gives `Some(0)` |
+| `s.trim()` | `String` | without leading and trailing ASCII space, tab, CR and LF |
 | `Vector<T>.empty()` | `Vector<T>` | an empty vector |
 | `v.length()` | `Int64` | element count |
 | `v.push(x: T)` | `Unit` | mutating |
@@ -409,6 +414,7 @@ No GC, no lifetime annotations, no ownership system beyond these rules [spec §6
 
 - Copy types (§4.3) are duplicated when used by value; all other values move [spec].
 - Consuming positions: a `let` initializer; an assignment's right side; a call argument; a struct literal or `create` field; a variant, `Some`, `Ok` or `Error` payload; a `return` operand; the `push` argument; the receiver of `ok_or` and `map_error`. A non-copy place there is written `move place` [spec], else AZ-E0602, but `return name` of a whole local, by-value parameter or owned binder moves implicitly [spec]. Temporaries (call results, literals, constructors, struct literals) move without `move`. Fix: insert `move ` if that creates no AZ-E0601, or append `.clone()` for `String` and `Shared<T>`; else none.
+- A `String` argument that a built-in only reads (`print`, `print_error`, `panic`, `read_text_file`, `write_text_file`, `concat`, the other `String` operations of §4.6) is a read: a place needs no `move`.
 - A `Mut<T>` variable is never moved or copied but reborrowed with `mut p`; passing it bare is AZ-E0602 (fix: insert `mut `).
 - `move` needs a whole local, by-value parameter or owned binder of non-reference type, inside a loop one declared in its innermost body, else AZ-E0603, as is `move` of a `for` variable, a `match ref` binder (no fix) or a copy type (fix: delete `move `).
 - Use after move [spec rule 3]: a forward data-flow pass marks a variable *maybe moved* after a `move` on any path; joins merge marks, loops iterate to a fixed point. Reading, `ref`, `mut` or `move` of a maybe-moved variable is AZ-E0601. Assigning a `let mut` variable re-initializes it; each execution of a `let`, and each iteration's `for` variable, is fresh, initialized and unmarked.

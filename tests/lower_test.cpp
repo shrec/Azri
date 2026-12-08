@@ -471,3 +471,216 @@ TEST_CASE("string literals decode every §1.4 escape") {
     });
     CHECK(run(checked_module(text)).out == "tab\there \"quoted\" A\n");
 }
+
+namespace {
+
+// The printing helpers of the text-operation programs (reference §4.6), then an
+// `entry main` with the effects `effects`, the lines `body` and a success return.
+std::string text_program(std::initializer_list<std::string_view> body,
+                         std::string_view effects = "io.stdout") {
+    std::string out = program({
+        "module Test",
+        "",
+        "fn show(parts: Ref<Vector<String>>) -> Unit",
+        "effects: io.stdout",
+        "{",
+        "    let open: String = \"[\"",
+        "    let close: String = \"]\"",
+        "    let mut i: Int64 = 0",
+        "    while i < parts.length() {",
+        "        print(open.concat(parts[i].clone()).concat(close))",
+        "        i = i + 1",
+        "    }",
+        "}",
+        "",
+        "fn bracket(text: String) -> Unit",
+        "effects: io.stdout",
+        "{",
+        "    let open: String = \"[\"",
+        "    let close: String = \"]\"",
+        "    print(open.concat(text).concat(close))",
+        "}",
+        "",
+        "fn show_flag(value: Bool) -> Unit",
+        "effects: io.stdout",
+        "{",
+        "    print(value.to_string())",
+        "}",
+        "",
+        "fn show_index(found: Option<Int64>) -> Unit",
+        "effects: io.stdout",
+        "{",
+        "    match found {",
+        "        Some(at) => print(at.to_string())",
+        "        None => print(\"none\")",
+        "    }",
+        "}",
+        "",
+        "entry main() -> ExitCode",
+    });
+    out += "effects: " + std::string(effects) + "\n{\n";
+    for (const std::string_view line : body) {
+        out += "    ";
+        out += line;
+        out += '\n';
+    }
+    out += "    return ExitCode.Success\n}\n";
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("split keeps empty pieces, matches left to right without overlap, byte-wise") {
+    const std::string text = text_program({
+        "let sep: String = \",\"",
+        "let a: String = \"a,,b\"",
+        "let one: Vector<String> = a.split(sep)",
+        "show(parts: ref one)",
+        "print(\"--\")",
+        "let nothing: String = \"\"",
+        "let two: Vector<String> = nothing.split(sep)",
+        "show(parts: ref two)",
+        "print(\"--\")",
+        "let c: String = \",a,\"",
+        "let three: Vector<String> = c.split(sep)",
+        "show(parts: ref three)",
+        "print(\"--\")",
+        "let d: String = \"aaa\"",
+        "let pair: String = \"aa\"",
+        "let four: Vector<String> = d.split(pair)",
+        "show(parts: ref four)",
+        "print(\"--\")",
+        "let e: String = \"abc\"",
+        "let five: Vector<String> = e.split(sep)",
+        "show(parts: ref five)",
+        "print(\"--\")",
+        "let whole: Vector<String> = e.split(e)",
+        "show(parts: ref whole)",
+        "print(\"--\")",
+        "let multi: String = \"x\\u{E9}y\\u{E9}z\"",
+        "let accent: String = \"\\u{E9}\"",
+        "let six: Vector<String> = multi.split(accent)",
+        "show(parts: ref six)",
+    });
+    const Outcome outcome = run(checked_module(text));
+    CHECK(outcome.exit_code == 0);
+    CHECK_FALSE(outcome.panic.has_value());
+    CHECK(outcome.out ==
+          "[a]\n[]\n[b]\n--\n[]\n--\n[]\n[a]\n[]\n--\n[]\n[a]\n--\n[abc]\n--\n[]\n[]\n--\n"
+          "[x]\n[y]\n[z]\n");
+}
+
+TEST_CASE("AZ-P0011 split with an empty separator panics at the call") {
+    const std::string text = text_program({
+        "let text: String = \"abc\"",
+        "let nothing: String = \"\"",
+        "print(\"before\")",
+        "let parts: Vector<String> = text.split(nothing)",
+        "print(\"after\")",
+    });
+    const Outcome outcome = run(checked_module(text));
+    CHECK(outcome.exit_code == 4);
+    REQUIRE(outcome.panic.has_value());
+    CHECK(outcome.panic->code == "AZ-P0011");
+    const azri::Span call = span_of(text, "text.split(nothing)");
+    CHECK(outcome.panic->span.end == call.end);
+    CHECK(outcome.panic->span.start >= call.start);
+    CHECK(outcome.panic->span.start <= call.start + 5);
+    CHECK(outcome.out == "before\n");
+    CHECK(outcome.err.find("[AZ-P0011]") != std::string::npos);
+    CHECK(outcome.err.find("empty separator") != std::string::npos);
+}
+
+TEST_CASE("find, contains, starts_with and ends_with: byte indexes, empty parts, no match") {
+    const std::string text = text_program({
+        "let text: String = \"h\\u{E9}llo\"",
+        "let part: String = \"llo\"",
+        "let nothing: String = \"\"",
+        "let missing: String = \"xyz\"",
+        "let head: String = \"h\"",
+        "let wrong: String = \"e\"",
+        "let hell: String = \"hell\"",
+        "show_index(found: text.find(part))",
+        "show_index(found: text.find(missing))",
+        "show_index(found: text.find(nothing))",
+        "show_index(found: nothing.find(nothing))",
+        "show_flag(value: text.contains(part))",
+        "show_flag(value: text.contains(missing))",
+        "show_flag(value: text.contains(nothing))",
+        "show_flag(value: text.starts_with(nothing))",
+        "show_flag(value: text.starts_with(head))",
+        "show_flag(value: text.starts_with(wrong))",
+        "show_flag(value: text.ends_with(nothing))",
+        "show_flag(value: text.ends_with(part))",
+        "show_flag(value: text.ends_with(hell))",
+        "show_flag(value: nothing.contains(nothing))",
+        "show_flag(value: nothing.starts_with(missing))",
+        "show_flag(value: nothing.ends_with(nothing))",
+    });
+    const Outcome outcome = run(checked_module(text));
+    CHECK(outcome.exit_code == 0);
+    CHECK(outcome.out ==
+          "3\nnone\n0\n0\ntrue\nfalse\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\nfalse\n"
+          "true\n");
+}
+
+TEST_CASE("trim removes only ASCII space, tab, CR and LF; join handles empty and single vectors") {
+    const std::string text = text_program({
+        "let padded: String = \" \\t\\r\\nabc \\n\"",
+        "let blank: String = \"  \\n\\t\"",
+        "let nothing: String = \"\"",
+        "let inner: String = \" a b \"",
+        "let odd: String = \" \\u{0B}x\\u{A0} \"",
+        "bracket(text: padded.trim())",
+        "bracket(text: blank.trim())",
+        "bracket(text: nothing.trim())",
+        "bracket(text: inner.trim())",
+        "print(odd.trim().length().to_string())",
+        "let comma: String = \", \"",
+        "let mut items: Vector<String> = Vector<String>.empty()",
+        "let still: Vector<String> = Vector<String>.empty()",
+        "bracket(text: items.join(comma))",
+        "bracket(text: still.join(comma))",
+        "items.push(\"a\")",
+        "bracket(text: items.join(comma))",
+        "items.push(\"b\")",
+        "items.push(\"\")",
+        "bracket(text: items.join(comma))",
+        "bracket(text: items.join(nothing))",
+        "let csv: String = \"x,y,,z\"",
+        "let bar: String = \"|\"",
+        "let sep: String = \",\"",
+        "let pieces: Vector<String> = csv.split(sep)",
+        "bracket(text: pieces.join(bar))",
+        "print(pieces.length().to_string())",
+    });
+    const Outcome outcome = run(checked_module(text));
+    CHECK(outcome.exit_code == 0);
+    CHECK_FALSE(outcome.panic.has_value());
+    CHECK(outcome.out ==
+          "[abc]\n[]\n[]\n[a b]\n4\n[]\n[]\n[a]\n[a, b, ]\n[ab]\n[x|y||z]\n4\n");
+}
+
+TEST_CASE("a String place read by a built-in stays usable afterwards (§5.5)") {
+    const std::string text = text_program(
+        {
+            "let s: String = \"twice\"",
+            "print(s)",
+            "print(s)",
+            "print_error(s)",
+            "let a: String = \"a\"",
+            "let b: String = \"b\"",
+            "let c: String = a.concat(b)",
+            "print(c)",
+            "print(b)",
+            "print(a.concat(b).concat(b))",
+            "let t: String = \"t\"",
+            "print(t.clone())",
+            "print(move t)",
+        },
+        "io.stdout, io.stderr");
+    const Outcome outcome = run(checked_module(text));
+    CHECK(outcome.exit_code == 0);
+    CHECK(outcome.out == "twice\ntwice\nab\nb\nabb\nt\nt\n");
+    CHECK(outcome.err == "twice\n");
+}

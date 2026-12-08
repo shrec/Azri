@@ -130,10 +130,17 @@ enum class BuiltinOp : std::uint8_t {
     string_to_int64,
     string_to_uint64,
     string_to_float64,
+    string_split,
+    string_contains,
+    string_starts_with,
+    string_ends_with,
+    string_find,
+    string_trim,
     vector_empty,
     vector_length,
     vector_push,
     vector_pop,
+    vector_join,
     is_some,
     is_none,
     is_ok,
@@ -151,6 +158,27 @@ enum class BuiltinOp : std::uint8_t {
     args,
     panic,
 };
+
+// §5.5: the built-ins that only read their `String` arguments, never keep them.
+constexpr bool reads_arguments(BuiltinOp op) {
+    switch (op) {
+    case BuiltinOp::print:
+    case BuiltinOp::print_error:
+    case BuiltinOp::panic:
+    case BuiltinOp::read_text_file:
+    case BuiltinOp::write_text_file:
+    case BuiltinOp::string_concat:
+    case BuiltinOp::string_split:
+    case BuiltinOp::string_contains:
+    case BuiltinOp::string_starts_with:
+    case BuiltinOp::string_ends_with:
+    case BuiltinOp::string_find:
+    case BuiltinOp::vector_join:
+        return true;
+    default:
+        return false;
+    }
+}
 
 struct ParamSig {
     std::string name;

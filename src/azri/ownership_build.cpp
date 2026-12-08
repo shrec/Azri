@@ -84,7 +84,7 @@ private:
     void call_expr(const std::vector<ast::Arg>& args, const ast::Expr* receiver,
                    const ast::Expr& whole);
     Position receiver_position(const ast::Expr& receiver, const ast::Expr& whole, CallPos at);
-    Position argument(const ast::Expr& value, CallPos at);
+    Position argument(const ast::Expr& value, CallPos at, Slot slot);
     void mark_same_call(const std::vector<Position>& positions);
     std::uint32_t mut_root(const ast::Expr& inner) const;
     void place_parts(const ast::Expr& place);
@@ -525,10 +525,16 @@ void Builder::call_expr(const std::vector<ast::Arg>& args, const ast::Expr* rece
         positions.push_back(receiver_position(*receiver, whole, CallPos{id, position}));
         ++position;
     }
+    // §5.5: a built-in that only reads its arguments never consumes them.
+    const Signature* signature = ctx_.typed.call(whole);
+    const Slot slot = signature != nullptr && signature->function == nullptr &&
+                              reads_arguments(signature->op)
+                          ? Slot::read
+                          : Slot::value;
     for (const ast::Arg& arg : args) {
         // The converter of `map_error` is a reference to a function or variant.
         if (arg.value && ctx_.typed.converters.count(arg.value.get()) == 0) {
-            positions.push_back(argument(*arg.value, CallPos{id, position}));
+            positions.push_back(argument(*arg.value, CallPos{id, position}, slot));
         }
         ++position;
     }
@@ -568,12 +574,12 @@ Position Builder::receiver_position(const ast::Expr& receiver, const ast::Expr& 
     return out;
 }
 
-Position Builder::argument(const ast::Expr& value, CallPos at) {
+Position Builder::argument(const ast::Expr& value, CallPos at, Slot slot) {
     Position out{unit_.uses.size(), 0, none};
     const ast::Expr& inner = unparen(value);
     owners_[&inner] = at;
     calls_.push_back(at);
-    expr(value, Slot::value);
+    expr(value, slot);
     calls_.pop_back();
     out.end = unit_.uses.size();
     out.mut_root = mut_root(inner);
