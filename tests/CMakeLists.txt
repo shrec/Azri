@@ -27,7 +27,8 @@ endif()
 add_test(NAME azri_tests COMMAND azri_tests)
 
 add_test(NAME azri_cli_version COMMAND azri --version)
-set_tests_properties(azri_cli_version PROPERTIES PASS_REGULAR_EXPRESSION "^azri 0\\.0\\.0")
+set_tests_properties(azri_cli_version PROPERTIES PASS_REGULAR_EXPRESSION
+  "^azri 0\\.0\\.0\\+([0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f](\\.dirty)?|unknown)\n")
 
 # `azri mcp <dir>` over real stdio (Docs/reference/azri-mcp.md): three requests from
 # a tracked file, three reply lines, no CR, exit 0 at EOF. The workspace is

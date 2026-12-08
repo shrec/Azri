@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -26,6 +27,7 @@
 #include "azri/receipts.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
+#include "azri/version.hpp"
 
 namespace {
 
@@ -213,7 +215,10 @@ TEST_CASE("--version prints name and version") {
     std::ostringstream out, err;
     std::array<std::string_view, 1> args{"--version"};
     CHECK(azri::run_cli(args, out, err) == 0);
-    CHECK(out.str() == "azri 0.0.0\n");
+    // `azri <project version>+<12 hex of HEAD>[.dirty]`, or `+unknown` without git.
+    const std::regex format(R"(azri 0\.0\.0\+([0-9a-f]{12}(\.dirty)?|unknown)\n)");
+    CHECK(std::regex_match(out.str(), format));
+    CHECK(out.str() == "azri " + std::string(azri::version) + "\n");
     CHECK(err.str().empty());
 }
 

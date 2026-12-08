@@ -4,6 +4,6 @@
 
 namespace azri {
 
-inline constexpr std::string_view version = "@PROJECT_VERSION@";
+inline constexpr std::string_view version = "@AZRI_VERSION_STRING@";
 
 }  // namespace azri
