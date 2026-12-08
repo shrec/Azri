@@ -17,11 +17,15 @@
 
 #include <doctest.h>
 
+#include "ai/chain_run.hpp"
+#include "ai/chains.hpp"
 #include "ai/driver.hpp"
 #include "ai/files.hpp"
+#include "ai/lang.hpp"
 #include "ai/process.hpp"
 #include "ai/report.hpp"
 #include "ai/stream.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -582,4 +586,214 @@ TEST_CASE("line 7 of the first message is the same for every arm") {
             azri::ai::first_message(arm, greenfield_task(), "", "R\n");
         CHECK(message.ends_with("\n\n" + line7));
     }
+}
+
+// ---- chain units (bench/ai/chain_run.hpp) ----
+
+namespace {
+
+namespace fs = std::filesystem;
+using azri::ai::Chain;
+using azri::ai::ChainFields;
+using azri::ai::PendingChain;
+
+// A chain of three steps over the program "s0\n": step k edits s<k-1> into s<k>, so
+// state_k is "s<k>\n". Every step carries the cases a and b.
+Chain make_chain(const std::string& id, const fs::path& project_dir) {
+    Chain chain;
+    chain.id = id;
+    chain.project = "p";
+    chain.project_dir = project_dir;
+    for (std::size_t k = 1; k <= 3; ++k) {
+        azri::ai::ChainStep step;
+        step.task.id = id + "-" + std::to_string(k);
+        step.carried = {"a", "b"};
+        step.edits[0] = "<<<<<<< FIND\ns" + std::to_string(k - 1) + "\n=======\ns" +
+                        std::to_string(k) + "\n>>>>>>> REPLACE\n";
+        chain.steps.push_back(std::move(step));
+    }
+    return chain;
+}
+
+// A step's record: one round that passes every hidden case (3), or one that fails `failed`.
+RunRecord step_record(const Planned& step, bool green, const std::vector<std::string>& failed = {}) {
+    RunRecord record;
+    record.key = step.key;
+    record.task = step.task;
+    record.kind = "brownfield";
+    record.arm = step.arm;
+    record.model = step.model;
+    record.order = step.order;
+    record.rounds = {round_of(1, Usage{1, 0, 0, 1, 1}, true, green ? 3U : 1U,
+                              green ? std::vector<std::string>{} : failed)};
+    return record;
+}
+
+const Planned unit_of_c{"m", Arm::azri_text, "c", "m/azri-text/c", 4};
+
+// The record line of step `step` of chain `chain`, unit m/azri-text/<chain>.
+std::string chain_line(const std::string& chain, std::size_t step, bool green, bool after_reset) {
+    const Planned unit{"m", Arm::azri_text, chain, "m/azri-text/" + chain, 1};
+    RunRecord record = step_record(
+        azri::ai::step_planned(unit, make_chain(chain, {}).steps[step - 1]), green, {"a"});
+    record.chain = ChainFields{chain, step, after_reset, {}};
+    return azri::ai::record_json(record) + "\n";
+}
+
+struct UnitRun {
+    std::vector<std::string> seen;  // the workspace program each step found
+    std::vector<RunRecord> records;
+    std::optional<std::string> failure;
+};
+
+// Chain c over a scratch project, run with a stand-in for run_one: step k writes the program
+// "m<k>"; step 2 never turns green (it fails the carried case b and a new case z).
+struct Scenario {
+    azri_test::ScratchDir scratch{"ai_driver_test"};
+    Chain chain{make_chain("c", scratch.path() / "project")};
+    azri::ai::RunSettings settings;
+
+    Scenario() {
+        fs::create_directories(scratch.path() / "project");
+        azri::ai::write_file(scratch.path() / "project" / "main.azr", "s0\n");
+        settings.work = scratch.path() / "work";
+        settings.transcripts = scratch.path() / "transcripts";
+    }
+
+    UnitRun run(std::size_t first, bool from_saved, bool after_reset) const {
+        UnitRun out;
+        const PendingChain pending{unit_of_c, &chain, first, after_reset, from_saved};
+        const azri::ai::StepRunner run_step = [&out](const azri::ai::Task& task, const Planned& step,
+                                                     const fs::path& workspace) {
+            out.seen.push_back(azri::ai::read_file(workspace / "main.azr").value_or("<none>"));
+            REQUIRE(azri::ai::write_file(workspace / "main.azr", "m" + task.id.substr(2)));
+            return step_record(step, task.id.back() != '2', {"b", "z"});
+        };
+        out.failure = azri::ai::run_chain_unit(
+            pending, settings, run_step,
+            [&out](const RunRecord& record) { out.records.push_back(record); });
+        return out;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("chain units are scheduled like triples and each step is derived from its unit") {
+    const std::vector<std::string> chains{"ledger-chain", "stackvm-chain", "stock-chain"};
+    const std::vector<Planned> units = azri::ai::schedule(models, arms, chains, 1);
+    const std::vector<Planned> triples = azri::ai::schedule(models, arms, tasks, 1);
+    REQUIRE((units.size() == triples.size()));
+    for (std::size_t index = 0; index < units.size(); ++index) {  // t1 < t2 < t3 sort like these
+        const Planned& triple = triples[index];
+        const std::string& chain = chains[static_cast<std::size_t>(triple.task.back() - '1')];
+        CHECK(units[index].key ==
+              triple.model + "/" + std::string(azri::ai::arm_name(triple.arm)) + "/" + chain);
+        CHECK(units[index].order == index + 1);
+    }
+    const Planned step = azri::ai::step_planned(units[3], make_chain("ledger-chain", {}).steps[1]);
+    CHECK(((step.task == "ledger-chain-2") && (step.order == units[3].order)));  // the unit's order
+    CHECK(step.key == units[3].model + "/" + std::string(azri::ai::arm_name(units[3].arm)) +
+                          "/ledger-chain-2");
+}
+
+TEST_CASE("a step is green with status ok and a passing round; carried_failed lists carried failures") {
+    const Chain chain = make_chain("c", {});
+    const Planned planned = azri::ai::step_planned(unit_of_c, chain.steps[0]);
+    RunRecord record = step_record(planned, true);
+    CHECK(azri::ai::step_green(record));
+    record.status = "timeout";  // the last evaluation passed, but the step timed out
+    CHECK_FALSE(azri::ai::step_green(record));
+    record = step_record(planned, false, {"z", "b", "new", "a"});
+    CHECK_FALSE(azri::ai::step_green(record));
+    CHECK((azri::ai::carried_failed(chain.steps[0], record) == std::vector<std::string>{"b", "a"}));
+    record.rounds.push_back(round_of(2, Usage{1, 0, 0, 1, 1}, true, 2, {"new"}));  // the last round counts
+    CHECK(azri::ai::carried_failed(chain.steps[0], record).empty());
+}
+
+TEST_CASE("a chain step's record adds four fields after diagnostics; resume reads them by unit") {
+    const std::string plain = azri::ai::record_json(green_record());
+    RunRecord record = green_record();
+    record.chain = ChainFields{"c", 2, true, {"x", "y"}};
+    CHECK(azri::ai::record_json(record) ==
+          plain.substr(0, plain.size() - 1) +
+              R"(,"chain":"c","step":2,"after_reset":true,"carried_failed":["x","y"]})");
+    const std::string text = chain_line("c", 2, false, false) + chain_line("c", 1, true, false) +
+                             chain_line("d", 1, false, false) + chain_line("c", 3, true, true) +
+                             plain + "\n";
+    CHECK(azri::ai::parse_records(text).errors.empty());  // valid beside a record without them
+    const azri::ai::RecordedRuns recorded = azri::ai::read_recorded(text);
+    REQUIRE((recorded.chain_steps.size() == 2));
+    const std::vector<azri::ai::RecordedStep>& c = recorded.chain_steps.at("m/azri-text/c");
+    REQUIRE((c.size() == 3));
+    CHECK(((c[0].step == 1) && c[0].green && !c[0].after_reset));  // in step order
+    CHECK(((c[1].step == 2) && !c[1].green));
+    CHECK(((c[2].step == 3) && c[2].green && c[2].after_reset));
+}
+
+TEST_CASE("a unit restarts at the first step without a record") {
+    const std::vector<Chain> chains{make_chain("c", {}), make_chain("d", {})};
+    const std::vector<Planned> units = azri::ai::schedule({"m"}, {Arm::azri_text}, {"c", "d"}, 1);
+    struct Row {
+        std::string records;
+        std::size_t first;
+        bool from_saved;
+        bool after_reset;
+    };
+    const std::vector<Row> table{
+        {"", 1, false, false},
+        {chain_line("c", 1, true, false), 2, true, false},  // carried on from the saved program
+        {chain_line("c", 1, true, false) + chain_line("c", 2, false, false), 3, false, true},
+        {chain_line("c", 1, false, false) + chain_line("c", 2, true, true), 3, true, true},
+        {chain_line("c", 1, true, false) + chain_line("c", 3, true, false), 2, true, false}};  // gap
+    for (const Row& row : table) {
+        const std::vector<PendingChain> pending =
+            azri::ai::pending_chains(units, chains, azri::ai::read_recorded(row.records));
+        REQUIRE((pending.size() == 2));  // d has no record: it starts at step 1
+        const PendingChain& c = pending[0].chain->id == "c" ? pending[0] : pending[1];
+        CHECK(((c.first_step == row.first) && (c.from_saved == row.from_saved)));
+        CHECK(c.after_reset == row.after_reset);
+    }
+    const std::string all = chain_line("c", 1, true, false) + chain_line("c", 2, true, false) +
+                            chain_line("c", 3, true, false);  // every step recorded: skipped
+    const std::vector<PendingChain> rest =
+        azri::ai::pending_chains(units, chains, azri::ai::read_recorded(all));
+    REQUIRE((rest.size() == 1));
+    CHECK(rest[0].chain->id == "d");
+}
+
+TEST_CASE("a green step carries its program, any other step resets to state_k; a unit resumes") {
+    const Scenario scenario;
+    const UnitRun run = scenario.run(1, false, false);
+    CHECK_FALSE(run.failure.has_value());
+    // Step 1 finds the project program (state_0); step 2 finds step 1's (green: carried);
+    // step 3 finds state_2 (step 2 never turned green: reset, not the program it left).
+    CHECK((run.seen == std::vector<std::string>{"s0\n", "m1", "s2\n"}));
+    REQUIRE((run.records.size() == 3));
+    const std::vector<bool> after_reset{false, false, true};  // every step after a reset
+    const std::vector<std::vector<std::string>> carried_failed{{}, {"b"}, {}};  // z is new
+    for (std::size_t index = 0; index < 3; ++index) {
+        const ChainFields& fields = run.records[index].chain.value();
+        CHECK(((fields.chain == "c") && (fields.step == index + 1)));
+        CHECK(fields.after_reset == after_reset[index]);
+        CHECK(fields.carried_failed == carried_failed[index]);
+        // The program as the step left it, saved before any reset (step 2's is not state_2).
+        CHECK(azri::ai::read_file(scenario.settings.transcripts /
+                                  ("m_azri-text_c-" + std::to_string(index + 1) + ".azr")) ==
+              std::optional<std::string>("m" + std::to_string(index + 1)));
+    }
+    CHECK_FALSE(fs::exists(scenario.settings.work / "m_azri-text_c"));  // one workspace, removed
+    // Resume at step 2: from step 1's saved program (green), or from state_1 (not green).
+    CHECK((scenario.run(2, true, false).seen == std::vector<std::string>{"m1", "s2\n"}));
+    const UnitRun reset = scenario.run(2, false, true);
+    CHECK((reset.seen == std::vector<std::string>{"s1\n", "s2\n"}));
+    CHECK(reset.records[0].chain->after_reset);  // after_reset continues from the records
+    fs::remove(scenario.settings.transcripts / "m_azri-text_c-1.azr");  // a green step's program is gone
+    const UnitRun missing = scenario.run(2, true, false);
+    CHECK((missing.failure.has_value() && missing.records.empty() && missing.seen.empty()));
+    CHECK(missing.failure.value_or("").find("cannot read the saved program") != std::string::npos);
+    Chain broken = scenario.chain;  // state_k: an edit that does not apply names its step
+    broken.steps[1].edits[0] = "<<<<<<< FIND\nnot there\n=======\nx\n>>>>>>> REPLACE\n";
+    std::string error;
+    CHECK_FALSE(azri::ai::chain_state(broken, azri::ai::Lang::azri, 2, &error).has_value());
+    CHECK(error.find("c-2") != std::string::npos);
 }

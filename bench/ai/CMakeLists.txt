@@ -67,6 +67,18 @@ add_test(NAME azri_ai_run_fake_skel
     -DARM=azri-skel
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
+# `run --chains` end to end on the 3-step fixture chain sum-chain with the fake: one
+# workspace for the three steps, a step that never turns green (the next is
+# after_reset, judged on state_2), the saved programs, the records and the resume
+# skip. The script assembles its corpus under OUT, since tests/ai_fixtures has no chains/.
+add_test(NAME azri_ai_run_fake_chain
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_chain"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake_chain.cmake")
+
 # `run` refuses a --models element that is not a plain name: each one becomes
 # part of a directory under --work and --transcripts.
 add_test(NAME azri_ai_run_bad_model

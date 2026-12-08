@@ -556,3 +556,142 @@ TEST_CASE("the report shows azri-skel as the fifth arm and the pair azri-skel vs
     REQUIRE((gate_before != std::string::npos));
     CHECK(report.substr(gate) == before.substr(gate_before));
 }
+
+namespace {
+
+// A chain step's record (`run --chains`): the run record of task `<chain>-<step>` plus
+// chain, step, after_reset (false) and carried_failed (`carried`, a JSON array).
+std::string chain_record(const std::string& model, const std::string& arm, const std::string& chain,
+                         int step, bool first_pass, int repair, int tokens,
+                         const std::string& carried = "[]") {
+    std::string text = record_text(model, arm, chain + "-" + std::to_string(step), first_pass, repair,
+                                   tokens);
+    text.pop_back();  // the closing brace
+    return text + R"(,"chain":")" + chain + R"(","step":)" + std::to_string(step) +
+           R"(,"after_reset":false,"carried_failed":)" + carried + "}";
+}
+
+// Two chains of three steps for python and azri-text: python is green on steps 1-3 of c1
+// and on step 1 of c2 (which then has a regression); azri-text is green everywhere.
+std::vector<Json> two_chain_records() {
+    std::vector<Json> records;
+    //                                 model arm chain step first-pass repair tokens
+    const std::vector<std::string> lines{
+        chain_record("m", "python", "c1", 1, true, 0, 100),
+        chain_record("m", "python", "c1", 2, true, 0, 100),
+        chain_record("m", "python", "c1", 3, false, 1, 100),
+        chain_record("m", "python", "c2", 1, true, 0, 100),
+        chain_record("m", "python", "c2", 2, false, 4, 100, R"(["x"])"),
+        chain_record("m", "python", "c2", 3, false, 4, 100),
+        chain_record("m", "azri-text", "c1", 1, true, 0, 300),
+        chain_record("m", "azri-text", "c1", 2, false, 1, 300),
+        chain_record("m", "azri-text", "c1", 3, false, 1, 300),
+        chain_record("m", "azri-text", "c2", 1, true, 0, 300),
+        chain_record("m", "azri-text", "c2", 2, true, 0, 300),
+        chain_record("m", "azri-text", "c2", 3, false, 1, 300)};
+    for (const std::string& line : lines) {
+        records.push_back(parsed(line));
+    }
+    return records;
+}
+
+}  // namespace
+
+TEST_CASE("the report adds a chain section per model and arm between the diagnostics and the gate") {
+    const std::vector<Json> records = two_chain_records();
+    CHECK(azri::ai::record_errors(records).empty());
+    const std::string report = azri::ai::render_report(records);
+    const std::size_t diagnostics = report.find("## Diagnostics");
+    const std::size_t chains = report.find("## Chains\n\n");
+    const std::size_t gate = report.find("## Stop gate");
+    REQUIRE((diagnostics != std::string::npos));
+    REQUIRE((chains != std::string::npos));
+    REQUIRE((gate != std::string::npos));
+    CHECK((diagnostics < chains));
+    CHECK((chains < gate));
+    CHECK(report.ends_with("stop gate: not decided (n < 20)\n"));
+    const std::string section = report.substr(chains, gate - chains);
+    CHECK(has(section, "### m\n\n"));
+
+    // Steps green / total, mean horizon (3 and 1 steps green in a row), carried_failed steps.
+    CHECK(has(section, "| arm | units | steps green | mean horizon | steps with carried_failed |\n"
+                       "|---|---|---|---|---|\n"
+                       "| python | 2 | 4/6 | 2.00 | 1/6 |\n"
+                       "| azri-text | 2 | 6/6 | 3.00 | 0/6 |\n"));
+    // First-pass and green by step index (k/n over the steps at the index), then tokens
+    // per green step: the tokens of every step at the index over its green steps.
+    CHECK(has(section, "First-pass by step index, k/n:\n\n| arm | 1 | 2 | 3 |\n|---|---|---|---|\n"
+                       "| python | 2/2 | 1/2 | 0/2 |\n| azri-text | 2/2 | 1/2 | 0/2 |\n"));
+    CHECK(has(section, "Green by step index, k/n:\n\n| arm | 1 | 2 | 3 |\n|---|---|---|---|\n"
+                       "| python | 2/2 | 1/2 | 1/2 |\n| azri-text | 2/2 | 2/2 | 2/2 |\n"));
+    CHECK(has(section, "Tokens per green step by step index:\n\n| arm | 1 | 2 | 3 |\n|---|---|---|---|\n"
+                       "| python | 100 | 200 | 200 |\n| azri-text | 300 | 300 | 300 |\n"));
+    // The pairs on per-step first-pass: counts on the common steps, then each arm's rate
+    // (fewer than 20 steps: not reported). There is no azri-mcp run.
+    CHECK(has(section, "| azri-text vs python | 6 | 2 | 1 | 1 | 2 | n=6 (< 20, not reported) | "
+                       "n=6 (< 20, not reported) |\n"
+                       "| azri-mcp vs python | 0 | 0 | 0 | 0 | 0 | n=0 (< 20, not reported) | "
+                       "n=6 (< 20, not reported) |\n"));
+    // The chain steps are brownfield runs of the tables above, and the gate is unchanged.
+    CHECK(has(report, "12 usable runs of 12 records."));
+    CHECK(has(report, "| m | python | 6 |"));
+    CHECK(has(report, "azri-mcp vs python: n=0 vs 6 (< 20, not reported)"));
+}
+
+TEST_CASE("the chain pairs use the Wilson cell once an arm has 20 steps") {
+    std::vector<Json> records;
+    for (int index = 0; index < 20; ++index) {
+        const std::string chain = "k" + std::to_string(index);
+        records.push_back(parsed(chain_record("m", "python", chain, 1, index < 10, index < 10 ? 0 : 1, 10)));
+        records.push_back(
+            parsed(chain_record("m", "azri-text", chain, 1, index < 19, index < 19 ? 0 : 1, 10)));
+    }
+    const std::string report = azri::ai::render_report(records);
+    CHECK(has(report, "| azri-text vs python | 20 | 10 | 9 | 0 | 1 | "
+                      "19/20 = 0.9500 [0.7639, 0.9911] | 10/20 = 0.5000 [0.2993, 0.7007] |\n"));
+    // 20 chains of one step: every unit has horizon 1.
+    CHECK(has(report, "| python | 20 | 20/20 | 1.00 | 0/20 |\n"));
+}
+
+TEST_CASE("without chain records the report has no chain section") {
+    std::vector<Json> records;
+    for (const char* arm : {"python", "azri-text", "azri-mcp"}) {
+        records.push_back(parsed(record_text("m", arm, "t0", true, 0, 100)));
+    }
+    const std::string report = azri::ai::render_report(records);
+    CHECK_FALSE(has(report, "Chains"));
+    CHECK_FALSE(has(report, "carried_failed"));
+    CHECK_FALSE(has(azri::ai::render_report({}), "Chains"));
+    // The Diagnostics section is followed by the gate and nothing else.
+    const std::size_t diagnostics = report.find("## Diagnostics");
+    REQUIRE((diagnostics != std::string::npos));
+    CHECK(has(report.substr(diagnostics),
+              "### azri-mcp\n\nNo diagnostics.\n\n## Stop gate\n\n### m\n\n"));
+    // A record that has no chain fields stays valid beside chain records.
+    std::vector<Json> mixed = two_chain_records();
+    mixed.push_back(parsed(record_text("m", "python", "t0", true, 0, 100)));
+    CHECK(azri::ai::record_errors(mixed).empty());
+    CHECK(has(azri::ai::render_report(mixed), "13 usable runs of 13 records."));
+}
+
+TEST_CASE("chain fields that are present must be well formed") {
+    std::vector<Json> records;
+    std::string bad_step = chain_record("m", "python", "c", 1, true, 0, 10);
+    bad_step.replace(bad_step.find(R"("step":1)"), 8, R"("step":"x")");
+    records.push_back(parsed(bad_step));
+    std::string no_reset = chain_record("m", "python", "c", 2, true, 0, 10);
+    const std::string reset = R"(,"after_reset":false)";
+    no_reset.replace(no_reset.find(reset), reset.size(), "");
+    records.push_back(parsed(no_reset));
+    std::string bad_carried = chain_record("m", "python", "c", 3, true, 0, 10, R"([1])");
+    records.push_back(parsed(bad_carried));
+    const std::vector<azri::ai::RecordError> errors = azri::ai::record_errors(records);
+    REQUIRE((errors.size() == 3));
+    CHECK((errors[0].reason == "field 'step' must be a non-negative integer"));
+    CHECK((errors[1].reason == "field 'after_reset' must be a boolean"));
+    CHECK((errors[2].reason == "field 'carried_failed' must be an array of strings"));
+    const azri::ai::ParsedRecords good =
+        azri::ai::parse_records(chain_record("m", "python", "c", 1, true, 0, 10) + "\n");
+    CHECK(good.errors.empty());
+    CHECK((good.records.size() == 1));
+}

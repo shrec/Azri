@@ -1,0 +1,109 @@
+module Main
+
+fn sum_words(words: Ref<Vector<String>>, start: Int64) -> Option<Int64>
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut index: Int64 = start
+    while index < words.length() {
+        let value: Int64 = try words[index].to_int64()
+        total = total + value
+        index = index + 1
+    }
+    return Some(total)
+}
+
+fn sum_lines(text: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < text.length() {
+        if text.byte_at(index) == 10 {
+            if index > start {
+                let line: String = text.slice(start, index)
+                let value: Int64 = try line.to_int64()
+                total = total + value
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if index > start {
+        let last: String = text.slice(start, index)
+        let last_value: Int64 = try last.to_int64()
+        total = total + last_value
+    }
+    return Some(total)
+}
+
+fn report(total: Option<Int64>) -> Bool
+effects: io.stdout
+{
+    match total {
+        Some(value) => {
+            print(value.to_string())
+            return true
+        }
+        None => {
+            print("not a number")
+            return false
+        }
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() == 0 {
+        print("usage: add <numbers...> | file <path>")
+        return ExitCode.Failure
+    }
+    let command: String = words[0].clone()
+    if command == "add" {
+        if report(total: sum_words(words: ref words, start: 1)) {
+            return ExitCode.Success
+        }
+        return ExitCode.Failure
+    }
+    if command == "first" {
+        if words.length() < 2 {
+            print("no arguments")
+            return ExitCode.Failure
+        }
+        print(words[1].clone())
+        return ExitCode.Success
+    }
+    if command == "count" {
+        if words.length() == 1 {
+            print("none")
+            return ExitCode.Success
+        }
+        let count: Int64 = words.length() - 1
+        print(count.to_string())
+        return ExitCode.Success
+    }
+    if command == "file" {
+        if words.length() != 2 {
+            print("usage: file <path>")
+            return ExitCode.Failure
+        }
+        let loaded: Result<String, IoError> = read_text_file(words[1].clone())
+        match move loaded {
+            Ok(text) => {
+                if report(total: sum_lines(text: ref text)) {
+                    return ExitCode.Success
+                }
+                return ExitCode.Failure
+            }
+            Error(_) => {
+                print("cannot read file")
+                return ExitCode.Failure
+            }
+        }
+    }
+    print("unknown command ".concat(command.clone()))
+    return ExitCode.Failure
+}

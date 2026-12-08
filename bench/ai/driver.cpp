@@ -136,12 +136,6 @@ std::string failure_block(const Case& expected, const CaseResult& actual) {
 
 // ---- workspace and hidden cases ----
 
-std::string key_dir(std::string_view key) {
-    std::string dir(key);
-    std::replace(dir.begin(), dir.end(), '/', '_');
-    return dir;
-}
-
 // One word for /bin/sh: single-quoted, with `'` written as '\''.
 std::string shell_word(const fs::path& path) {
     std::string text = path_utf8(path);
@@ -167,17 +161,21 @@ std::string test_script(const fs::path& bench, Lang lang, const Toolchain& tools
 }
 
 // The workspace holds only the base file (brownfield), visible.json and test.sh.
+// A step of a chain unit (`reuse`) finds the unit's workspace with the program of
+// the step before it: only visible.json and test.sh are written again.
 std::optional<std::string> prepare_workspace(const Corpus& corpus, const Task& task, Lang lang,
                                              const fs::path& workspace,
-                                             const RunSettings& settings) {
+                                             const RunSettings& settings, bool reuse) {
     std::error_code ignored;
-    fs::remove_all(workspace, ignored);
+    if (!reuse) {
+        fs::remove_all(workspace, ignored);
+    }
     std::error_code error;
     fs::create_directories(workspace, error);
     if (error) {
         return "cannot create the workspace " + path_utf8(workspace) + ": " + error.message();
     }
-    if (const std::optional<std::string> base = base_source(corpus, task, lang)) {
+    if (const std::optional<std::string> base = reuse ? std::nullopt : base_source(corpus, task, lang)) {
         if (!write_file(workspace / utf8_path(source_name(lang)), *base)) {
             return "cannot write the base file into the workspace";
         }
@@ -471,41 +469,6 @@ RunRecord new_record(const Task& task, const Planned& planned, const RunSettings
     return record;
 }
 
-// ---- record ----
-
-std::string fixed(double value, int decimals) {
-    std::array<char, 64> buffer{};
-    const int length =
-        std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value < 0.0 ? 0.0 : value);
-    return std::string(buffer.data(), length > 0 ? static_cast<std::size_t>(length) : 0U);
-}
-
-Json count_json(std::size_t value) {
-    return Json::make_int(static_cast<std::int64_t>(value));
-}
-
-Json round_json(const RoundRecord& round) {
-    Json failed = Json::make_array();
-    for (const std::string& name : round.failed) {
-        failed.push_back(Json::make_string(name));
-    }
-    Json out = Json::make_object();
-    out.set("round", count_json(round.round));
-    out.set("input", Json::make_int(round.usage.input));
-    out.set("cache_creation", Json::make_int(round.usage.cache_creation));
-    out.set("cache_read", Json::make_int(round.usage.cache_read));
-    out.set("output", Json::make_int(round.usage.output));
-    out.set("turns", Json::make_int(round.usage.turns));
-    out.set("seconds", Json::make_number_text(fixed(round.seconds, 3)));
-    out.set("build_ok", Json::make_bool(round.build_ok));
-    out.set("passed", count_json(round.passed));
-    out.set("total", count_json(round.total));
-    out.set("failed", std::move(failed));
-    out.set("self_tests", Json::make_int(round.self_tests));
-    out.set("denials", Json::make_int(round.denials));
-    return out;
-}
-
 }  // namespace
 
 std::vector<std::string> claude_argv(const fs::path& claude, std::string_view model, Arm arm,
@@ -663,6 +626,39 @@ std::vector<Planned> schedule(const std::vector<std::string>& models, const std:
     return runs;
 }
 
+namespace {
+
+bool flag_of(const Json* value) {
+    return value != nullptr && value->as_bool().value_or(false);
+}
+
+// A chain step's record: filed under its unit `<model>/<arm>/<chain>`. A record
+// without the chain fields is left alone.
+void note_chain_step(const Json& record, RecordedRuns& recorded) {
+    const Json* chain = record.find("chain");
+    const Json* step = record.find("step");
+    const Json* model = record.find("model");
+    const Json* arm = record.find("arm");
+    const Json* status = record.find("status");
+    const std::optional<std::int64_t> number =
+        step == nullptr ? std::optional<std::int64_t>() : step->as_int64();
+    if (chain == nullptr || !chain->is_string() || !number || *number < 1 || model == nullptr ||
+        arm == nullptr) {
+        return;
+    }
+    RecordedStep item;
+    item.step = static_cast<std::size_t>(*number);
+    item.green = flag_of(record.find("green")) &&
+                 (status == nullptr || status->as_string().value_or("ok") == "ok");
+    item.after_reset = flag_of(record.find("after_reset"));
+    const std::string unit = std::string(model->as_string().value_or("")) + "/" +
+                             std::string(arm->as_string().value_or("")) + "/" +
+                             std::string(*chain->as_string());
+    recorded.chain_steps[unit].push_back(item);
+}
+
+}  // namespace
+
 RecordedRuns read_recorded(std::string_view text) {
     RecordedRuns recorded;
     const ParsedRecords parsed = parse_records(text);
@@ -673,6 +669,11 @@ RecordedRuns read_recorded(std::string_view text) {
         if (key != nullptr && key->is_string()) {
             recorded.keys.emplace(*key->as_string());
         }
+        note_chain_step(record, recorded);
+    }
+    for (auto& [unit, steps] : recorded.chain_steps) {
+        std::sort(steps.begin(), steps.end(),
+                  [](const RecordedStep& a, const RecordedStep& b) { return a.step < b.step; });
     }
     const std::size_t last_lf = text.rfind('\n');
     recorded.keep_bytes = last_lf == std::string_view::npos ? 0 : last_lf + 1;
@@ -707,55 +708,24 @@ RunTotals run_totals(const RunRecord& record) {
     return totals;
 }
 
-std::string record_json(const RunRecord& record) {
-    const RunTotals totals = run_totals(record);
-    Json rounds = Json::make_array();
-    for (const RoundRecord& round : record.rounds) {
-        rounds.push_back(round_json(round));
-    }
-    Json diagnostics = Json::make_object();
-    for (const auto& [code, count] : record.diagnostics) {
-        diagnostics.set(code, Json::make_int(count));
-    }
-    Json out = Json::make_object();
-    out.set("key", Json::make_string(record.key));
-    out.set("label", Json::make_string(record.label));
-    out.set("task", Json::make_string(record.task));
-    out.set("kind", Json::make_string(record.kind));
-    out.set("category", Json::make_string(record.category));
-    out.set("project", record.project ? Json::make_string(*record.project) : Json::make_null());
-    out.set("arm", Json::make_string(std::string(arm_name(record.arm))));
-    out.set("model", Json::make_string(record.model));
-    out.set("seed", Json::make_number_text(std::to_string(record.seed)));
-    out.set("order", count_json(record.order));
-    out.set("started", Json::make_string(record.started));
-    out.set("status", Json::make_string(record.status));
-    out.set("error", Json::make_string(record.error));
-    out.set("reference_bytes",
-            record.reference_bytes ? count_json(*record.reference_bytes) : Json::make_null());
-    out.set("rounds", std::move(rounds));
-    out.set("first_pass", Json::make_bool(totals.first_pass));
-    out.set("first_build_ok", Json::make_bool(totals.first_build_ok));
-    out.set("green", Json::make_bool(totals.green));
-    out.set("repair_rounds", count_json(totals.repair_rounds));
-    out.set("tokens_input", Json::make_int(totals.tokens_input));
-    out.set("tokens_output", Json::make_int(totals.tokens_output));
-    out.set("tokens_total", Json::make_int(totals.tokens_total));
-    out.set("seconds", Json::make_number_text(fixed(record.seconds, 3)));
-    out.set("diagnostics", std::move(diagnostics));
-    return to_json(out);
+std::string key_dir(std::string_view key) {
+    std::string dir(key);
+    std::replace(dir.begin(), dir.end(), '/', '_');
+    return dir;
 }
 
 RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned,
-                  const RunSettings& settings) {
+                  const RunSettings& settings, const fs::path* unit_workspace) {
     const Clock::time_point start = Clock::now();
     RunRecord record = new_record(task, planned, settings);
     const std::string dir = key_dir(planned.key);
-    const RunPaths paths{settings.work / utf8_path(dir), settings.work / utf8_path(dir + ".eval"),
+    const RunPaths paths{unit_workspace != nullptr ? *unit_workspace : settings.work / utf8_path(dir),
+                         settings.work / utf8_path(dir + ".eval"),
                          settings.transcripts / utf8_path(dir + ".jsonl")};
     try {
         std::optional<std::string> failure =
-            prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings);
+            prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings,
+                              unit_workspace != nullptr);
         if (!failure && !settings.opencode.empty()) {
             failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
         }
@@ -772,7 +742,7 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
         fail_run(record, std::string("harness failure: ") + exception.what());
     }
     std::error_code ignored;
-    if (!settings.keep) {
+    if (!settings.keep && unit_workspace == nullptr) {
         fs::remove_all(paths.workspace, ignored);
     }
     fs::remove_all(paths.eval_dir, ignored);

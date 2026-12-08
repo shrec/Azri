@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -29,11 +30,29 @@ constexpr std::string_view result_event =
     R"("usage":{"input_tokens":10,"cache_creation_input_tokens":20,)"
     R"("cache_read_input_tokens":30,"output_tokens":5}})";
 
-void copy_round(const char* fake_dir, std::size_t round) {
-    if (fake_dir == nullptr || *fake_dir == '\0') {
+// With AZRI_AI_FAKE_STEPS set, the fake is the claude of one step of a chain unit:
+// every step is a new process in the same workspace, so the fake counts its
+// processes in a file of its cwd and reads $AZRI_AI_FAKE_DIR/step<k>/round<n>/
+// for the k-th one. Without it the files are $AZRI_AI_FAKE_DIR/round<n>/.
+std::size_t process_number() {
+    std::error_code error;
+    const fs::path marker = fs::current_path(error) / ".fake_claude_processes";
+    std::size_t count = 0;
+    {
+        std::ifstream in(marker);
+        in >> count;
+    }
+    ++count;
+    std::ofstream out(marker, std::ios::trunc);
+    out << count << '\n';
+    return count;
+}
+
+void copy_round(const fs::path& base, std::size_t round) {
+    if (base.empty()) {
         return;
     }
-    const fs::path source = fs::path(fake_dir) / ("round" + std::to_string(round));
+    const fs::path source = base / ("round" + std::to_string(round));
     std::error_code error;
     if (!fs::is_directory(source, error)) {
         return;
@@ -57,6 +76,11 @@ int main() {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     const char* const fake_dir = std::getenv("AZRI_AI_FAKE_DIR");
+    const char* const steps = std::getenv("AZRI_AI_FAKE_STEPS");
+    fs::path base = fake_dir == nullptr ? fs::path() : fs::path(fake_dir);
+    if (!base.empty() && steps != nullptr && *steps != '\0') {
+        base /= "step" + std::to_string(process_number());
+    }
     std::string line;
     std::size_t round = 0;
     while (std::getline(std::cin, line)) {
@@ -64,7 +88,7 @@ int main() {
             continue;
         }
         ++round;
-        copy_round(fake_dir, round);
+        copy_round(base, round);
         std::cout << result_event << '\n' << std::flush;
     }
     return 0;

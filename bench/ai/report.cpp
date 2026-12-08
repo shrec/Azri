@@ -14,13 +14,19 @@
 #include <system_error>
 #include <utility>
 
+#include "report_chains.hpp"
+#include "report_format.hpp"
+
 namespace azri::ai {
 
 namespace {
 
-constexpr double z_value = 1.959963984540054;
-// A rate over fewer runs than this is not reported.
-constexpr std::int64_t min_reported = 20;
+// The cells shared with the chain section (report_format.hpp).
+using report_text::count_text;
+using report_text::fraction_cell;
+using report_text::min_reported;
+using report_text::number;
+using report_text::rate_cell;
 
 constexpr std::array<std::string_view, 5> arm_names{"python", "cpp", "azri-text", "azri-mcp",
                                                     "azri-skel"};
@@ -53,6 +59,11 @@ struct Run {
     std::int64_t round1_passed = 0;
     std::int64_t round1_total = 0;
     std::optional<std::int64_t> round1_self_tests;  // absent in pilot-1, pilot-2 and calib-1
+    // A chain step (`run --chains`) only; read by the chain section.
+    std::optional<std::string> chain;
+    std::int64_t step = 0;
+    bool regression = false;  // carried_failed is not empty
+    std::string status = "ok";
 };
 
 bool field_error(std::string& error, std::string_view key, std::string_view wanted) {
@@ -148,6 +159,42 @@ void read_round1(const Json& record, Run& run) {
     }
 }
 
+// The fields of a chain step's record: `chain`, `step`, `after_reset` and
+// `carried_failed`. A record without `chain` is no chain step and stays valid; one
+// with it must carry all four, well typed. `status` is read for chain steps only.
+bool read_chain(const Json& record, Run& run, std::string& error) {
+    const Json* chain = record.find("chain");
+    if (chain == nullptr) {
+        return true;
+    }
+    std::string name;
+    std::int64_t step = 0;
+    bool after_reset = false;
+    if (!get_string(record, "chain", name, error) || !get_count(record, "step", step, error) ||
+        !get_bool(record, "after_reset", after_reset, error)) {
+        return false;
+    }
+    const Json* carried = record.find("carried_failed");
+    if (name.empty() || step < 1 || carried == nullptr || !carried->is_array()) {
+        error = "chain fields must be a non-empty chain, a step of 1 or more and carried_failed an array";
+        return false;
+    }
+    for (const Json& item : carried->items()) {
+        if (!item.is_string()) {
+            error = "field 'carried_failed' must be an array of strings";
+            return false;
+        }
+    }
+    const Json* status = record.find("status");
+    if (status != nullptr && status->is_string()) {
+        run.status = std::string(*status->as_string());
+    }
+    run.chain = std::move(name);
+    run.step = step;
+    run.regression = !carried->items().empty();
+    return true;
+}
+
 // Reads the fields of `record` into `run`; false with the reason in `error`.
 bool read_run(const Json& record, Run& run, std::string& error) {
     if (!record.is_object()) {
@@ -178,7 +225,7 @@ bool read_run(const Json& record, Run& run, std::string& error) {
         return false;
     }
     read_round1(record, run);
-    return true;
+    return read_chain(record, run, error);
 }
 
 struct Collected {
@@ -205,12 +252,6 @@ Collected collect(const std::vector<Json>& records) {
 
 // ---- formatting ----
 
-std::string number(double value, int decimals) {
-    std::array<char, 64> buffer{};
-    const int length = std::snprintf(buffer.data(), buffer.size(), "%.*f", decimals, value);
-    return std::string(buffer.data(), length > 0 ? static_cast<std::size_t>(length) : 0U);
-}
-
 // At most one decimal, without a trailing `.0`.
 std::string compact(double value) {
     std::string text = number(value, 1);
@@ -218,25 +259,6 @@ std::string compact(double value) {
         text.resize(text.size() - 2);
     }
     return text;
-}
-
-std::string count_text(std::int64_t value) {
-    return std::to_string(value);
-}
-
-std::string not_reported(std::int64_t n) {
-    return "n=" + count_text(n) + " (< 20, not reported)";
-}
-
-// `k/n = rate [low, high]`, or the not-reported text when n < 20.
-std::string rate_cell(std::int64_t k, std::int64_t n) {
-    if (n < min_reported) {
-        return not_reported(n);
-    }
-    const Interval interval = wilson(k, n);
-    return count_text(k) + "/" + count_text(n) + " = " +
-           number(static_cast<double>(k) / static_cast<double>(n), 4) + " [" +
-           number(interval.low, 4) + ", " + number(interval.high, 4) + "]";
 }
 
 std::string quartile_cell(const std::vector<double>& values) {
@@ -336,11 +358,6 @@ std::string tokens_per_green(const RunList& runs) {
         total += run->tokens_total;
     }
     return count_text((2 * total + green) / (2 * green));
-}
-
-// `k/n`, or `-` when n is 0.
-std::string fraction_cell(std::int64_t k, std::int64_t n) {
-    return n == 0 ? std::string("-") : count_text(k) + "/" + count_text(n);
 }
 
 // Hidden cases passed over cases run, in round 1 of the runs that have a round 1.
@@ -660,36 +677,29 @@ std::string render_invalid(const std::vector<RecordError>& errors) {
     return out + "\n";
 }
 
+// The chain steps among the usable runs, for the chain section.
+std::vector<ChainStepRun> chain_runs(const std::vector<Run>& runs) {
+    std::vector<ChainStepRun> rows;
+    for (const Run& run : runs) {
+        if (!run.chain) {
+            continue;
+        }
+        ChainStepRun row;
+        row.model = run.model;
+        row.arm = run.arm;
+        row.chain = *run.chain;
+        row.arm_rank = arm_index(run.arm);
+        row.step = run.step;
+        row.first_pass = run.first_pass;
+        row.green = run.green && run.status == "ok";
+        row.regression = run.regression;
+        row.tokens_total = run.tokens_total;
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
 }  // namespace
-
-Interval wilson(std::int64_t k, std::int64_t n) {
-    if (n <= 0 || k < 0 || k > n) {
-        return {0.0, 1.0};
-    }
-    const double count = static_cast<double>(n);
-    const double p = static_cast<double>(k) / count;
-    const double z_squared = z_value * z_value;
-    const double scale = 1.0 + z_squared / count;
-    const double center = (p + z_squared / (2.0 * count)) / scale;
-    const double half =
-        z_value * std::sqrt(p * (1.0 - p) / count + z_squared / (4.0 * count * count)) / scale;
-    return {std::clamp(center - half, 0.0, 1.0), std::clamp(center + half, 0.0, 1.0)};
-}
-
-Quartiles quartiles(std::vector<double> values) {
-    Quartiles result;
-    if (values.empty()) {
-        return result;
-    }
-    std::sort(values.begin(), values.end());
-    const std::size_t count = values.size();
-    // The 1-based nearest rank ceil(q * count) for q = 1/4 and 3/4, in integers.
-    result.q1 = values[std::max<std::size_t>(1, (count + 3) / 4) - 1];
-    result.q3 = values[std::max<std::size_t>(1, (3 * count + 3) / 4) - 1];
-    const std::size_t middle = count / 2;
-    result.median = count % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2.0;
-    return result;
-}
 
 std::vector<RecordError> record_errors(const std::vector<Json>& records) {
     std::vector<RecordError> errors;
@@ -769,6 +779,7 @@ std::string render_report(const std::vector<Json>& records) {
     out += render_table("Greenfield tasks", Scope::greenfield, models);
     out += render_pairs(models);
     out += render_diagnostics(models);
+    out += render_chains(chain_runs(data.runs));  // "" without chain records
     out += render_gate(models);
     return out;
 }

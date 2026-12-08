@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <set>
@@ -92,6 +93,14 @@ struct Planned {
 std::vector<Planned> schedule(const std::vector<std::string>& models, const std::vector<Arm>& arms,
                               const std::vector<std::string>& tasks, std::uint64_t seed);
 
+// A recorded chain step: what resume needs of it. `green` is status `ok` and
+// `green` true, the same test that decides carry and reset.
+struct RecordedStep {
+    std::size_t step = 0;  // 1-based
+    bool green = false;
+    bool after_reset = false;
+};
+
 // The keys a runs.jsonl text already records (parse_records of report.hpp). A
 // last line without a final LF is torn: ignored, and `keep_bytes` (the bytes up
 // to the last LF) is what stays before the next append.
@@ -100,6 +109,8 @@ struct RecordedRuns {
     std::vector<std::string> errors;  // `line <n>: <reason>` of every unusable line
     std::optional<std::size_t> torn_line;
     std::size_t keep_bytes = 0;
+    // The chain steps recorded, by unit `<model>/<arm>/<chain>`, in step order.
+    std::map<std::string, std::vector<RecordedStep>, std::less<>> chain_steps;
 };
 RecordedRuns read_recorded(std::string_view text);
 
@@ -145,6 +156,17 @@ struct RoundRecord {
     std::int64_t denials = 0;         // permission_denied system events
 };
 
+// The fields a chain step adds to its record (Docs/measurements/2026-12-07-p3.md,
+// section Protocol, "Chains"): the chain id, the 1-based step, whether an earlier
+// step of the unit ended without green, and the names (in hidden order) of the
+// failing hidden cases of the last round that are cases of carried_k.
+struct ChainFields {
+    std::string chain;
+    std::size_t step = 0;
+    bool after_reset = false;
+    std::vector<std::string> carried_failed;
+};
+
 struct RunRecord {
     std::string key, label, task, kind, category;
     std::optional<std::string> project;
@@ -159,6 +181,7 @@ struct RunRecord {
     std::vector<RoundRecord> rounds;
     DiagnosticCounts diagnostics;
     double seconds = 0;
+    std::optional<ChainFields> chain;  // a chain step only; written after `diagnostics`
 };
 
 // The derived fields of a run record.
@@ -193,7 +216,13 @@ struct RunSettings {
 
 // One run: workspace, claude, up to 4 rounds judged on the hidden cases, then
 // the record. Never throws for a run-level failure; that is status `error`.
+// `unit_workspace` is the workspace of a chain unit (bench/ai/chain_run.hpp), one
+// for all its steps: the run keeps its program, writes visible.json and test.sh
+// into it, and leaves it in place. Without it the run makes and removes its own.
 RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned,
-                  const RunSettings& settings);
+                  const RunSettings& settings, const std::filesystem::path* unit_workspace = nullptr);
+
+// <key with every / replaced by _>: the name of a workspace, a transcript or a saved program.
+std::string key_dir(std::string_view key);
 
 }  // namespace azri::ai

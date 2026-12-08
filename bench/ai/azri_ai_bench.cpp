@@ -26,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+#include "chain_run.hpp"
+#include "chains.hpp"
 #include "commands.hpp"
 #include "driver.hpp"
 #include "lang.hpp"
@@ -47,9 +49,10 @@ constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
-    "                         [--arms <a,...>] [--tasks <t,...>] [--seed 1] [--jobs 1]\n"
-    "                         [--results <file>] [--transcripts <dir>] [--work <dir>] [--keep]\n"
-    "                         [--root bench/ai]   (--opencode needs --models <provider/model,...>)\n"
+    "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all] [--seed 1]\n"
+    "                         [--jobs 1] [--results <file>] [--transcripts <dir>] [--work <dir>]\n"
+    "                         [--keep] [--root bench/ai]\n"
+    "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl>\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
@@ -270,6 +273,7 @@ struct RunRequest {
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
+    std::vector<std::string> chains;  // --chains: chain ids or `all`; empty: run tasks
     std::size_t jobs = 1;
     azri::ai::RunSettings settings;
 };
@@ -277,9 +281,9 @@ struct RunRequest {
 // `--keep` is a flag; every other option is a `--name value` pair.
 std::optional<std::string> run_options(std::span<const std::string_view> args,
                                        RunRequest& request, Options& options) {
-    constexpr std::array<std::string_view, 12> allowed{
+    constexpr std::array<std::string_view, 13> allowed{
         "--label", "--claude",  "--opencode",    "--models", "--arms", "--tasks", "--seed",
-        "--jobs",  "--results", "--transcripts", "--work",   "--root"};
+        "--jobs",  "--results", "--transcripts", "--work",   "--root", "--chains"};
     std::vector<std::string_view> pairs;
     for (std::size_t index = 0; index < args.size(); ++index) {
         if (args[index] == "--keep") {
@@ -300,7 +304,8 @@ std::optional<std::string> run_options(std::span<const std::string_view> args,
 // --models, --arms, --tasks, --seed and --jobs.
 std::optional<std::string> run_lists(const Options& options, RunRequest& request) {
     for (const auto& [name, list] : {std::pair{std::string_view("--models"), &request.models},
-                                     std::pair{std::string_view("--tasks"), &request.tasks}}) {
+                                     std::pair{std::string_view("--tasks"), &request.tasks},
+                                     std::pair{std::string_view("--chains"), &request.chains}}) {
         if (const std::optional<std::string> text = option(options, name)) {
             std::optional<std::vector<std::string>> items = split_list(*text);
             if (!items) {
@@ -370,6 +375,9 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     if (const std::optional<std::string> reason = run_lists(options, request)) {
         return reason;
     }
+    if (options.contains("--chains") && options.contains("--tasks")) {
+        return "--chains and --tasks cannot be combined: chains run chain steps, not tasks";
+    }
     if (opencode && request.models.empty()) {  // the claude defaults are not opencode ids
         return "run --opencode needs --models <provider/model,...>";
     }
@@ -414,10 +422,10 @@ std::optional<std::vector<std::string>> select_tasks(const azri::ai::Corpus& cor
     return ids;
 }
 
-// The runs still to do. A torn last line is cut off, so the next append starts
-// on a fresh line; nullopt (with the reason on stderr) when runs.jsonl is unusable.
-std::optional<std::vector<azri::ai::Planned>> resume(const std::filesystem::path& results,
-                                                     const std::vector<azri::ai::Planned>& planned) {
+// What runs.jsonl already records (the keys, and the steps of chain units). A torn
+// last line is cut off, so the next append starts on a fresh line; nullopt (with the
+// reason on stderr) when runs.jsonl is unusable.
+std::optional<azri::ai::RecordedRuns> read_results(const std::filesystem::path& results) {
     const std::string shown = azri::ai::display_path(results);
     std::error_code error;
     std::string text;
@@ -429,7 +437,7 @@ std::optional<std::vector<azri::ai::Planned>> resume(const std::filesystem::path
         }
         text = *bytes;
     }
-    const azri::ai::RecordedRuns recorded = azri::ai::read_recorded(text);
+    azri::ai::RecordedRuns recorded = azri::ai::read_recorded(text);
     for (const std::string& line : recorded.errors) {
         std::cerr << "invalid " << shown << ": " << line << '\n';
     }
@@ -449,7 +457,7 @@ std::optional<std::vector<azri::ai::Planned>> resume(const std::filesystem::path
     if (results.has_parent_path()) {
         std::filesystem::create_directories(results.parent_path(), error);
     }
-    return azri::ai::pending_runs(planned, recorded);
+    return recorded;
 }
 
 std::string progress_line(const azri::ai::RunRecord& record) {
@@ -464,10 +472,16 @@ std::string progress_line(const azri::ai::RunRecord& record) {
            std::string(seconds.data(), length > 0 ? static_cast<std::size_t>(length) : 0U) + "s\n";
 }
 
-// Runs `pending` on `jobs` threads; the appends and the progress lines are serialized.
-bool run_all(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned>& pending,
-             const azri::ai::RunSettings& settings, const std::filesystem::path& results,
-             std::size_t jobs) {
+// Every record a unit finishes goes to `emit`: appended to runs.jsonl at once and
+// announced by its progress line, so a unit with several steps is recorded step by step.
+using Emit = std::function<void(const azri::ai::RunRecord&)>;
+// Does unit `index`; the reason it stopped early (printed as an `invalid` line and
+// the exit code 1), or nullopt.
+using UnitWork = std::function<std::optional<std::string>(std::size_t index, const Emit& emit)>;
+
+// Runs `count` units on `jobs` threads; the appends and the progress lines are serialized.
+bool run_all(std::size_t count, const std::filesystem::path& results, std::size_t jobs,
+             const UnitWork& unit) {
     std::ofstream file(results, std::ios::binary | std::ios::app);
     if (!file) {
         std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot open for appending\n";
@@ -476,26 +490,29 @@ bool run_all(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned
     std::mutex mutex;
     bool ok = true;
     std::atomic<std::size_t> next{0};
+    const Emit emit = [&](const azri::ai::RunRecord& record) {
+        const std::string line = azri::ai::record_json(record) + "\n";
+        const std::lock_guard<std::mutex> lock(mutex);
+        file.write(line.data(), static_cast<std::streamsize>(line.size()));
+        file.flush();
+        if (!file) {
+            ok = false;
+            std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot append "
+                      << record.key << '\n';
+        }
+        std::cout << progress_line(record) << std::flush;
+    };
     const auto work = [&] {
-        for (std::size_t index = next.fetch_add(1); index < pending.size();
-             index = next.fetch_add(1)) {
-            const azri::ai::Planned& run = pending[index];
-            const azri::ai::RunRecord record =
-                azri::ai::run_one(corpus, *find_task(corpus, run.task), run, settings);
-            const std::string line = azri::ai::record_json(record) + "\n";
-            const std::lock_guard<std::mutex> lock(mutex);
-            file.write(line.data(), static_cast<std::streamsize>(line.size()));
-            file.flush();
-            if (!file) {
+        for (std::size_t index = next.fetch_add(1); index < count; index = next.fetch_add(1)) {
+            if (const std::optional<std::string> reason = unit(index, emit)) {
+                const std::lock_guard<std::mutex> lock(mutex);
                 ok = false;
-                std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot append "
-                          << run.key << '\n';
+                std::cerr << "invalid " << *reason << '\n';
             }
-            std::cout << progress_line(record) << std::flush;
         }
     };
     {
-        const std::size_t threads = std::min(jobs, pending.size());
+        const std::size_t threads = std::min(jobs, count);
         std::vector<std::jthread> helpers;
         for (std::size_t helper = 1; helper < threads; ++helper) {
             helpers.emplace_back(work);
@@ -503,6 +520,39 @@ bool run_all(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned
         work();
     }  // the helpers join here
     return ok;
+}
+
+// One run per pending (model, arm, task).
+bool run_tasks(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned>& pending,
+               const RunRequest& request) {
+    return run_all(pending.size(), request.results, request.jobs,
+                   [&](std::size_t index, const Emit& emit) -> std::optional<std::string> {
+                       const azri::ai::Planned& run = pending[index];
+                       emit(azri::ai::run_one(corpus, *find_task(corpus, run.task), run,
+                                              request.settings));
+                       return std::nullopt;
+                   });
+}
+
+// One unit per pending (model, arm, chain): its steps run in order on one thread,
+// each through run_one in the unit's workspace.
+bool run_chains(const azri::ai::Corpus& corpus, const std::vector<azri::ai::PendingChain>& pending,
+                const RunRequest& request) {
+    const azri::ai::StepRunner run_step = [&](const azri::ai::Task& task,
+                                              const azri::ai::Planned& step,
+                                              const std::filesystem::path& workspace) {
+        return azri::ai::run_one(corpus, task, step, request.settings, &workspace);
+    };
+    return run_all(pending.size(), request.results, request.jobs,
+                   [&](std::size_t index, const Emit& emit) -> std::optional<std::string> {
+                       const azri::ai::PendingChain& unit = pending[index];
+                       const std::optional<std::string> reason =
+                           azri::ai::run_chain_unit(unit, request.settings, run_step, emit);
+                       if (!reason) {
+                           return std::nullopt;
+                       }
+                       return unit.unit.key + ": " + *reason;
+                   });
 }
 
 // A path with a directory part becomes absolute (claude runs in the workspace);
@@ -514,8 +564,43 @@ void make_absolute(std::filesystem::path& path) {
     }
 }
 
+// The chains of `--chains` (`all`: every chain of the corpus), loaded and checked;
+// their ids go to `ids` in directory order. 0 when ready, else the exit code: 1 for
+// a chain that breaks a static rule, 2 for an unknown chain (a usage error).
+int load_chain_selection(const azri::ai::Corpus& corpus, const RunRequest& request,
+                         std::vector<azri::ai::Chain>& chains, std::vector<std::string>& ids) {
+    std::vector<std::string> errors;
+    chains = azri::ai::load_chains(request.root, corpus, &errors);
+    for (const std::string& error : errors) {
+        std::cerr << "invalid " << error << '\n';
+    }
+    if (!errors.empty()) {
+        return 1;
+    }
+    const auto has = [](const std::vector<std::string>& names, std::string_view name) {
+        return std::find(names.begin(), names.end(), name) != names.end();
+    };
+    std::vector<std::string> known;
+    for (const azri::ai::Chain& chain : chains) {
+        known.push_back(chain.id);
+    }
+    for (const std::string& wanted : request.chains) {
+        if (wanted != "all" && !has(known, wanted)) {
+            return usage_error("unknown chain '" + wanted + "'");
+        }
+    }
+    const bool all = has(request.chains, "all");
+    for (const std::string& id : known) {
+        if (all || has(request.chains, id)) {
+            ids.push_back(id);
+        }
+    }
+    return 0;
+}
+
 // `run`: exit 0 when every scheduled run has a record; 1 when the corpus, the
 // reference or runs.jsonl is unusable or an append failed; 2 for a usage error.
+// With `--chains` the scheduled runs are chain units (bench/ai/chain_run.hpp).
 int run(std::span<const std::string_view> args) {
     RunRequest request;
     if (const std::optional<std::string> reason = parse_run(args, request)) {
@@ -534,9 +619,19 @@ int run(std::span<const std::string_view> args) {
     if (!errors.empty()) {
         return 1;
     }
-    const std::optional<std::vector<std::string>> tasks = select_tasks(*corpus, request.tasks);
-    if (!tasks) {
-        return 2;
+    const bool chain_mode = !request.chains.empty();
+    std::vector<azri::ai::Chain> chains;
+    std::vector<std::string> names;  // the task ids, or with --chains the chain ids
+    if (chain_mode) {
+        if (const int code = load_chain_selection(*corpus, request, chains, names); code != 0) {
+            return code;
+        }
+    } else {
+        const std::optional<std::vector<std::string>> tasks = select_tasks(*corpus, request.tasks);
+        if (!tasks) {
+            return 2;
+        }
+        names = *tasks;
     }
     std::vector<azri::ai::Arm> arms = request.arms;
     if (arms.empty()) {
@@ -561,9 +656,10 @@ int run(std::span<const std::string_view> args) {
           &settings.tools.python, &settings.work, &settings.transcripts}) {
         make_absolute(*path);
     }
-    const std::optional<std::vector<azri::ai::Planned>> pending =
-        resume(request.results, azri::ai::schedule(models, arms, *tasks, settings.seed));
-    if (!pending) {
+    const std::vector<azri::ai::Planned> planned =
+        azri::ai::schedule(models, arms, names, settings.seed);
+    const std::optional<azri::ai::RecordedRuns> recorded = read_results(request.results);
+    if (!recorded) {
         return 1;
     }
     std::error_code ignored;
@@ -578,7 +674,12 @@ int run(std::span<const std::string_view> args) {
             return 1;
         }
     }
-    return run_all(*corpus, *pending, settings, request.results, request.jobs) ? 0 : 1;
+    if (chain_mode) {
+        return run_chains(*corpus, azri::ai::pending_chains(planned, chains, *recorded), request)
+                   ? 0
+                   : 1;
+    }
+    return run_tasks(*corpus, azri::ai::pending_runs(planned, *recorded), request) ? 0 : 1;
 }
 
 }  // namespace
