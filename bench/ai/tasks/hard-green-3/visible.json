@@ -1,0 +1,3 @@
+[
+  {"name": "basic", "args": ["add-days", "2024-02-27", "3"], "files": {}, "stdout": "2024-03-01\n", "exit": 0}
+]

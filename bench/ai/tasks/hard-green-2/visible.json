@@ -1,0 +1,3 @@
+[
+  {"name": "basic", "args": ["2 * (3 + 4) - 5"], "files": {}, "stdout": "9\n", "exit": 0}
+]

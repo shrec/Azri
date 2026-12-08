@@ -1,0 +1,203 @@
+module Main
+
+struct Parser { pos: Int64, evaluate: Bool, failed: Bool, message: String, number: Int64 }
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn fail(parser: Mut<Parser>, prefix: String, column: Int64) -> Unit
+effects: none
+{
+    parser.failed = true
+    parser.message = prefix.concat(column.to_string())
+}
+
+fn peek_byte(text: Ref<String>, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    while (parser.pos < text.length()) && (text.byte_at(parser.pos) == 32) {
+        parser.pos = parser.pos + 1
+    }
+    if parser.pos < text.length() {
+        return text.byte_at(parser.pos)
+    }
+    return -1
+}
+
+fn apply(op: Int64, left: Int64, right: Int64, column: Int64, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    if !parser.evaluate {
+        return 0
+    }
+    if ((op == 47) || (op == 37)) && (right == 0) {
+        fail(parser: mut parser, prefix: "division by zero at column ", column: column)
+        return 0
+    }
+    if (op == 37) && (right == -1) {
+        return 0
+    }
+    let mut outcome: Option<Int64> = None
+    if op == 43 {
+        outcome = checked_add(left, right)
+    } else if op == 45 {
+        outcome = checked_sub(left, right)
+    } else if op == 42 {
+        outcome = checked_mul(left, right)
+    } else if op == 47 {
+        outcome = checked_div(left, right)
+    } else if op == 37 {
+        outcome = checked_rem(left, right)
+    } else {
+        outcome = checked_neg(right)
+    }
+    match outcome {
+        Some(value) => return value
+        None => {
+            fail(parser: mut parser, prefix: "overflow at column ", column: column)
+            return 0
+        }
+    }
+}
+
+fn parse_number(text: Ref<String>, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    let start: Int64 = parser.pos
+    while (parser.pos < text.length()) && is_digit(byte: text.byte_at(parser.pos)) {
+        parser.pos = parser.pos + 1
+    }
+    let digits: String = text.slice(start, parser.pos)
+    let parsed: Option<Int64> = digits.to_int64()
+    match parsed {
+        Some(value) => return value
+        None => {
+            fail(parser: mut parser, prefix: "overflow at column ", column: start + 1)
+            return 0
+        }
+    }
+}
+
+fn parse_unary(text: Ref<String>, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    let byte: Int64 = peek_byte(text: text, parser: mut parser)
+    let column: Int64 = parser.pos + 1
+    if byte == 45 {
+        parser.pos = parser.pos + 1
+        let operand: Int64 = parse_unary(text: text, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        return apply(op: 0, left: 0, right: operand, column: column, parser: mut parser)
+    }
+    if byte == 40 {
+        parser.pos = parser.pos + 1
+        let inner: Int64 = parse_expression(text: text, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        let closing: Int64 = peek_byte(text: text, parser: mut parser)
+        if closing != 41 {
+            let closing_column: Int64 = parser.pos + 1
+            fail(parser: mut parser, prefix: "unexpected token at column ", column: closing_column)
+            return 0
+        }
+        parser.pos = parser.pos + 1
+        return inner
+    }
+    if is_digit(byte: byte) {
+        return parse_number(text: text, parser: mut parser)
+    }
+    fail(parser: mut parser, prefix: "unexpected token at column ", column: column)
+    return 0
+}
+
+fn parse_term(text: Ref<String>, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    let mut total: Int64 = parse_unary(text: text, parser: mut parser)
+    if parser.failed {
+        return 0
+    }
+    let mut op: Int64 = peek_byte(text: text, parser: mut parser)
+    while (op == 42) || (op == 47) || (op == 37) {
+        let column: Int64 = parser.pos + 1
+        parser.pos = parser.pos + 1
+        let right: Int64 = parse_unary(text: text, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        total = apply(op: op, left: total, right: right, column: column, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        op = peek_byte(text: text, parser: mut parser)
+    }
+    return total
+}
+
+fn parse_expression(text: Ref<String>, parser: Mut<Parser>) -> Int64
+effects: none
+{
+    let mut total: Int64 = parse_term(text: text, parser: mut parser)
+    if parser.failed {
+        return 0
+    }
+    let mut op: Int64 = peek_byte(text: text, parser: mut parser)
+    while (op == 43) || (op == 45) {
+        let column: Int64 = parser.pos + 1
+        parser.pos = parser.pos + 1
+        let right: Int64 = parse_term(text: text, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        total = apply(op: op, left: total, right: right, column: column, parser: mut parser)
+        if parser.failed {
+            return 0
+        }
+        op = peek_byte(text: text, parser: mut parser)
+    }
+    return total
+}
+
+fn evaluate_text(text: Ref<String>, evaluate: Bool) -> Parser
+effects: none
+{
+    let mut parser: Parser = Parser { pos: 0, evaluate: evaluate, failed: false, message: "", number: 0 }
+    let number: Int64 = parse_expression(text: text, parser: mut parser)
+    if !parser.failed {
+        let next: Int64 = peek_byte(text: text, parser: mut parser)
+        if next != -1 {
+            let column: Int64 = parser.pos + 1
+            fail(parser: mut parser, prefix: "unexpected token at column ", column: column)
+        }
+    }
+    parser.number = number
+    return parser
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 1 {
+        print("usage: calc <expression>")
+        return ExitCode.Failure
+    }
+    let checked: Parser = evaluate_text(text: ref words[0], evaluate: false)
+    if checked.failed {
+        print("error: ".concat(checked.message.clone()))
+        return ExitCode.Failure
+    }
+    let evaluated: Parser = evaluate_text(text: ref words[0], evaluate: true)
+    if evaluated.failed {
+        print("error: ".concat(evaluated.message.clone()))
+        return ExitCode.Failure
+    }
+    print(evaluated.number.to_string())
+    return ExitCode.Success
+}

@@ -1,0 +1,326 @@
+module Main
+
+struct Lot { symbol: String, qty: Int64, cost: Int64 }
+
+struct Trade { valid: Bool, sell: Bool, symbol: String, qty: Int64, price: Int64, fee: Int64 }
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn all_digits(text: Ref<String>, start: Int64, end: Int64) -> Bool
+effects: none
+{
+    let mut valid: Bool = true
+    let mut index: Int64 = start
+    while index < end {
+        if !is_digit(byte: text.byte_at(index)) {
+            valid = false
+        }
+        index = index + 1
+    }
+    return valid
+}
+
+fn digits_value(text: Ref<String>, start: Int64, end: Int64) -> Int64
+effects: none
+{
+    let mut value: Int64 = 0
+    let mut index: Int64 = start
+    while index < end {
+        value = value * 10 + text.byte_at(index) - 48
+        index = index + 1
+    }
+    return value
+}
+
+fn parse_qty(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 1) || (length > 5) {
+        return -1
+    }
+    if !all_digits(text: text, start: 0, end: length) {
+        return -1
+    }
+    let value: Int64 = digits_value(text: text, start: 0, end: length)
+    if value < 1 {
+        return -1
+    }
+    return value
+}
+
+fn parse_amount(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 4) || (length > 9) {
+        return -1
+    }
+    let point: Int64 = length - 3
+    if text.byte_at(point) != 46 {
+        return -1
+    }
+    if (!all_digits(text: text, start: 0, end: point)) || (!all_digits(text: text, start: point + 1, end: length)) {
+        return -1
+    }
+    return (digits_value(text: text, start: 0, end: point) * 100) + digits_value(text: text, start: point + 1, end: length)
+}
+
+fn is_symbol(text: Ref<String>) -> Bool
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 1) || (length > 8) {
+        return false
+    }
+    let mut index: Int64 = 0
+    while index < length {
+        let byte: Int64 = text.byte_at(index)
+        if (byte < 65) || (byte > 90) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn split_at(text: Ref<String>, separator: Int64) -> Vector<String>
+effects: none
+{
+    let mut parts: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == separator {
+            parts.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    parts.push(text.slice(start, length))
+    return parts
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = split_at(text: text, separator: 10)
+    let last: Int64 = lines.length() - 1
+    if lines[last].length() == 0 {
+        let _: Option<String> = lines.pop()
+    }
+    return lines
+}
+
+fn parse_trade(line: Ref<String>) -> Trade
+effects: none
+{
+    let fields: Vector<String> = split_at(text: line, separator: 32)
+    if fields.length() != 5 {
+        return Trade { valid: false, sell: false, symbol: "", qty: 0, price: 0, fee: 0 }
+    }
+    let known: Bool = (fields[0] == "buy") || (fields[0] == "sell")
+    let qty: Int64 = parse_qty(text: ref fields[2])
+    let price: Int64 = parse_amount(text: ref fields[3])
+    let fee: Int64 = parse_amount(text: ref fields[4])
+    let valid: Bool = known && is_symbol(text: ref fields[1]) && (qty >= 0) && (price >= 0) && (fee >= 0)
+    return Trade { valid: valid, sell: fields[0] == "sell", symbol: fields[1].clone(), qty: qty, price: price, fee: fee }
+}
+
+fn round_half_even(numerator: Int64, denominator: Int64) -> Int64
+effects: none
+{
+    let quotient: Int64 = numerator / denominator
+    let remainder: Int64 = numerator % denominator
+    let twice: Int64 = remainder * 2
+    if twice > denominator {
+        return quotient + 1
+    }
+    if (twice == denominator) && ((quotient % 2) == 1) {
+        return quotient + 1
+    }
+    return quotient
+}
+
+fn format_amount(cents: Int64) -> String
+effects: none
+{
+    let mut magnitude: Int64 = cents
+    let mut sign: String = ""
+    if cents < 0 {
+        magnitude = 0 - cents
+        sign = "-"
+    }
+    let whole: Int64 = magnitude / 100
+    let fraction: Int64 = magnitude % 100
+    let mut text: String = sign.concat(whole.to_string()).concat(".")
+    if fraction < 10 {
+        text = text.concat("0")
+    }
+    return text.concat(fraction.to_string())
+}
+
+fn held_units(lots: Ref<Vector<Lot>>, symbol: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for lot: Ref<Lot> in lots {
+        if lot.symbol == symbol.value {
+            total = total + lot.qty
+        }
+    }
+    return total
+}
+
+fn held_cost(lots: Ref<Vector<Lot>>, symbol: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for lot: Ref<Lot> in lots {
+        if lot.symbol == symbol.value {
+            total = total + lot.cost
+        }
+    }
+    return total
+}
+
+fn consume(lots: Mut<Vector<Lot>>, symbol: Ref<String>, qty: Int64) -> Int64
+effects: none
+{
+    let mut left: Int64 = qty
+    let mut basis: Int64 = 0
+    let mut index: Int64 = 0
+    while (index < lots.length()) && (left > 0) {
+        let units: Int64 = lots[index].qty
+        let cost: Int64 = lots[index].cost
+        if (lots[index].symbol == symbol.value) && (units > 0) {
+            if units <= left {
+                basis = basis + cost
+                left = left - units
+                lots[index] = Lot { symbol: symbol.clone(), qty: 0, cost: 0 }
+            } else {
+                let part: Int64 = round_half_even(numerator: cost * left, denominator: units)
+                basis = basis + part
+                lots[index] = Lot { symbol: symbol.clone(), qty: units - left, cost: cost - part }
+                left = 0
+            }
+        }
+        index = index + 1
+    }
+    return basis
+}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+effects: none
+{
+    let mut index: Int64 = 0
+    while (index < names.length()) && (names[index] < name) {
+        index = index + 1
+    }
+    if (index < names.length()) && (names[index] == name) {
+        return
+    }
+    names.push(name.clone())
+    let mut position: Int64 = names.length() - 1
+    while position > index {
+        names[position] = names[position - 1].clone()
+        position = position - 1
+    }
+    names[index] = name.clone()
+}
+
+fn append_holds(lots: Ref<Vector<Lot>>, output: Mut<Vector<String>>) -> Unit
+effects: none
+{
+    let mut names: Vector<String> = Vector<String>.empty()
+    for lot: Ref<Lot> in lots {
+        if lot.qty > 0 {
+            insert_sorted(names: mut names, name: lot.symbol.clone())
+        }
+    }
+    for name: Ref<String> in names {
+        let units: Int64 = held_units(lots: lots, symbol: name)
+        let cost: Int64 = held_cost(lots: lots, symbol: name)
+        output.push("hold ".concat(name.clone()).concat(" ").concat(units.to_string()).concat(" cost ").concat(format_amount(cents: cost)))
+    }
+}
+
+fn sell_line(trade: Ref<Trade>, proceeds: Int64, basis: Int64) -> String
+effects: none
+{
+    let gain: Int64 = proceeds - basis
+    return "sell ".concat(trade.symbol.clone()).concat(" ").concat(trade.qty.to_string()).concat(" proceeds ").concat(format_amount(cents: proceeds)).concat(" basis ").concat(format_amount(cents: basis)).concat(" gain ").concat(format_amount(cents: gain))
+}
+
+fn run_trades(text: Ref<String>, output: Mut<Vector<String>>) -> String
+effects: none
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut lots: Vector<Lot> = Vector<Lot>.empty()
+    let mut total: Int64 = 0
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        let number: Int64 = index + 1
+        let prefix: String = "error: line ".concat(number.to_string()).concat(": ")
+        if lines[index].length() > 0 {
+            let trade: Trade = parse_trade(line: ref lines[index])
+            if !trade.valid {
+                return prefix.concat("malformed")
+            }
+            if trade.sell {
+                let units: Int64 = held_units(lots: ref lots, symbol: ref trade.symbol)
+                if units < trade.qty {
+                    return prefix.concat("oversell ").concat(trade.symbol.clone())
+                }
+                let basis: Int64 = consume(lots: mut lots, symbol: ref trade.symbol, qty: trade.qty)
+                let proceeds: Int64 = (trade.qty * trade.price) - trade.fee
+                total = total + proceeds - basis
+                output.push(sell_line(trade: ref trade, proceeds: proceeds, basis: basis))
+            } else {
+                lots.push(Lot { symbol: trade.symbol.clone(), qty: trade.qty, cost: (trade.qty * trade.price) + trade.fee })
+            }
+        }
+        index = index + 1
+    }
+    append_holds(lots: ref lots, output: mut output)
+    output.push("total gain ".concat(format_amount(cents: total)))
+    return ""
+}
+
+fn report(text: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let mut output: Vector<String> = Vector<String>.empty()
+    let message: String = run_trades(text: text, output: mut output)
+    if message != "" {
+        print(message.clone())
+        return ExitCode.Failure
+    }
+    for line: Ref<String> in output {
+        print(line.clone())
+    }
+    return ExitCode.Success
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 1 {
+        print("usage: fifo <file>")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    match ref loaded {
+        Ok(text) => return report(text: text)
+        Error(_) => {
+            print("error: cannot read file")
+            return ExitCode.Failure
+        }
+    }
+}
