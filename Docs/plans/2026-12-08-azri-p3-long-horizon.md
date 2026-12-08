@@ -33,9 +33,13 @@ bench/ai/chains/<c>/<c>-<k>/retire.json       optional: names of carried cases t
 
 7. `chain.json` is valid as above, and every step's `task.json` is a valid brownfield task of the chain's project with `id` equal to its directory name.
 8. Per step: gate 3 (visible within hidden, at least 2 more hidden cases), and the carried-case rule above.
-9. Per chain and language, for k = 1..n: `state_{k-1}` fails at least one hidden case of step k, and `state_k` builds and passes every hidden case of step k.
+9. Per chain and language, for k = 1..n: `state_{k-1}` fails at least one hidden case of step k, and `state_k` builds and passes every hidden case of step k. Every `state_k` has at most 2000 lines in every language and at most 760 lines in `main.azr` (the line budget under Rules for the steps); otherwise the step's edits path gets `invalid <step edits path>: state_<k> main.azr has <N> lines, more than 760` (for the other languages `state_<k> main.<ext> has <N> lines, more than 2000`). The state is still built and run.
 
-A failing chain prints `invalid <path>: <reason>` lines like the other gates, one per step and language. Success prints `<n> projects, <m> tasks, <c> chains valid`. Gate 9 runs on the validate worker pool: one unit per chain and language (the steps of one unit are sequential, because each needs the state before it).
+A failing chain prints `invalid <path>: <reason>` lines like the other gates, one per step and language. Success prints `<n> projects, <m> tasks, <c> chains valid`.
+
+Gate 9 runs on the validate worker pool, per state and not per chain: per chain and language only the state texts `state_1..state_n` are computed one after the other (each is the one before it with a step's edits applied: cheap, no build, and an edit block that does not apply ends that chain and language at that step). Then every `state_k` is built as a job of its own (`state_0` is the project base that gate 1 built), and, after all builds, each step's no-op check and its reference check run as jobs of their own, each in its own cases directory because `state_k` is run by step k and by step k+1. The report lines, their texts and their order do not depend on the worker count. The cases of one job stay sequential.
+
+`validate --part tasks` runs gates 1-6 and prints `<n> projects, <m> tasks valid`; `--part chains` runs gates 1 and 7-9, does not apply `--min-tasks`, and prints `<n> projects, <c> chains valid`; without `--part` all gates run as before. Any other value is a usage error (exit 2). ctest `azri_ai_validate` runs `--part tasks` and `azri_ai_validate_chains` runs `--part chains`, so each stays within AIWorkHub's 300 s limit per check.
 
 ## Protocol (`run --chains`)
 
@@ -66,7 +70,7 @@ Rules for the steps:
 - Every step from 2 on changes or extends code that an earlier step of the chain introduced (named in the step's design note in its card), so a model must work with code it or another session wrote.
 - Categories across a chain: at least two `feature`, one `refactor` (behaviour unchanged, hidden = carried) and one `bugfix` of a defect present in `state_{k-1}`.
 - Each step has 1 visible case and at least 12 hidden cases beyond the carried ones; at least 3 of them combine the step's rule with a rule of an earlier step.
-- `state_n` stays within the 2000-line project limit in every language and within the AZRI limits: 80 statements per body, and at most 760 lines in `main.azr`, which leaves 40 lines below AZ-E0704's 800 for a model's own style. The AZRI projects measure 690 (ledger), 651 (stackvm) and 559 (stock) lines, so the ledger chain grows by at most 70 lines over six steps and the stackvm chain by at most 109: refactors that remove duplication pay for features. A model program that crosses 800 lines fails its build with AZ-E0704; that is a measured limit of the MVP's single-file programs, reported, not avoided.
+- `state_n` stays within the 2000-line project limit in every language and within the AZRI limits: 80 statements per body, and at most 760 lines in `main.azr`, which leaves 40 lines below AZ-E0704's 800 for a model's own style. The AZRI projects measure 690 (ledger), 651 (stackvm) and 559 (stock) lines, so the ledger chain grows by at most 70 lines over six steps and the stackvm chain by at most 109: refactors that remove duplication pay for features. A model program that crosses 800 lines fails its build with AZ-E0704; that is a measured limit of the MVP's single-file programs, reported, not avoided. Gate 9 enforces the line limits on every `state_k` (not only `state_n`), against the step's edits path.
 
 ## Cards
 

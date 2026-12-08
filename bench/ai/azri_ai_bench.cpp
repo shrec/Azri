@@ -47,6 +47,7 @@ using Options = std::map<std::string, std::string, std::less<>>;
 
 constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
+    "                              [--part tasks|chains]\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
     "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all] [--seed 1]\n"
@@ -119,12 +120,20 @@ std::optional<std::size_t> parse_count(std::string_view text) {
 }
 
 int validate(std::span<const std::string_view> args) {
-    constexpr std::array<std::string_view, 3> allowed{"--root", "--min-lines", "--min-tasks"};
+    constexpr std::array<std::string_view, 4> allowed{"--root", "--min-lines", "--min-tasks",
+                                                       "--part"};
     Options options;
     if (const std::optional<std::string> reason = parse_options(args, allowed, options)) {
         return usage_error(*reason);
     }
     azri::ai::ValidateOptions settings;
+    if (const std::optional<std::string> text = option(options, "--part")) {
+        const std::optional<azri::ai::ValidatePart> part = azri::ai::parse_validate_part(*text);
+        if (!part) {
+            return usage_error("--part needs tasks or chains");
+        }
+        settings.part = *part;
+    }
     settings.tools = toolchain(options);
     settings.scratch = azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai-bench-validate");
     if (const std::optional<std::string> root = option(options, "--root")) {

@@ -35,10 +35,22 @@ target_compile_definitions(azri_ai_bench PRIVATE
   AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   AZRI_AI_BENCH_EXE="$<TARGET_FILE:azri_ai_bench>")
 
-# Every gate over the tracked corpus; `0 projects, 0 tasks valid` until the data
-# cards land. Without Python it still runs and fails with `python3 not found`.
+# The task gates (1-6) over the tracked corpus. Without Python it still runs and
+# fails with `python3 not found`.
 add_test(NAME azri_ai_validate
-  COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai")
+  COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai" --part tasks)
+
+# The chain gates (1 and 7-9) over the tracked corpus: a separate test so each
+# stays within AIWorkHub's 300 s per-check limit and ctest can run them side by side.
+add_test(NAME azri_ai_validate_chains
+  COMMAND azri_ai_bench validate --root "${PROJECT_SOURCE_DIR}/bench/ai" --part chains)
+
+# `validate --part` takes tasks or chains and nothing else (exit 2 with the usage
+# text; PASS_REGULAR_EXPRESSION matches the output, it does not check the exit code).
+add_test(NAME azri_ai_validate_bad_part
+  COMMAND azri_ai_bench validate --part everything)
+set_tests_properties(azri_ai_validate_bad_part PROPERTIES
+  PASS_REGULAR_EXPRESSION "--part needs tasks or chains[^$]*usage: azri_ai_bench validate")
 
 # A stand-in for the claude CLI (fake_claude/fake_claude.cpp): for its k-th stdin
 # message it copies $AZRI_AI_FAKE_DIR/round<k>/* into its cwd and prints one

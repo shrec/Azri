@@ -164,11 +164,35 @@ struct TaskUnit {
     Report report;
 };
 
-// A phase 3 unit: one chain in one language (its steps run in order inside it).
+// What phase 3 learns about state_k (k = index + 1) and step k of a chain in one
+// language. The slot after the last state belongs to a step whose edits do not
+// apply: it only carries that step's no-op check.
+struct StepCheck {
+    fs::path dir;                         // where state_k is built
+    std::optional<std::string> size;      // state_k is over its line limit
+    bool built = false;                   // state_k built
+    std::string build_reason;             // the first build line when it did not
+    std::optional<std::string> no_op;     // state_{k-1} already passes step k's hidden cases
+    std::optional<std::string> failing;   // the failing hidden cases of state_k
+};
+
+// A phase 3 unit: one chain in one language. Its texts are computed in order; its
+// builds and case runs are jobs of their own (check_chains).
 struct ChainUnit {
     const Chain* chain = nullptr;
     Lang lang = Lang::azri;
-    Report report;
+    Report report;                         // only a program that cannot be read
+    std::vector<std::string> texts;        // state_1..state_m, m <= the step count
+    std::optional<std::string> apply_error;  // the edits of step m + 1 do not apply
+    std::vector<StepCheck> steps;          // m slots, one more with an apply_error
+};
+
+// One job of phase 3: a build of state_{step+1}, or a no-op check or a reference
+// check of step step + 1. Addressed by index, so the vectors never move under it.
+struct ChainJob {
+    std::size_t unit = 0;
+    std::size_t step = 0;
+    bool no_op = false;
 };
 
 // Where a unit runs its cases: next to its own build directory, never shared.
@@ -188,7 +212,10 @@ private:
     BuildResult prepare(Lang lang, std::string_view source, const fs::path& dir) const;
     void check_program(ProjectUnit& unit) const;
     void check_task(const Corpus& corpus, TaskUnit& unit) const;
-    void check_chain(ChainUnit& unit) const;
+    void compute_states(ChainUnit& unit) const;
+    void build_state(ChainUnit& unit, std::size_t step) const;
+    void check_no_op(ChainUnit& unit, std::size_t step) const;
+    void check_state(ChainUnit& unit, std::size_t step) const;
     void check_base(const Task& task, Lang lang, const fs::path& cases, Report& report) const;
     void check_reference(const Corpus& corpus, const Task& task, Lang lang, const fs::path& cases,
                          Report& report) const;
@@ -382,71 +409,141 @@ std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
     return valid_tasks;
 }
 
-// Gate 9 for one chain in one language. The steps run in order, each on the state
-// the one before it left; `before` is the built state_{k-1}, empty when it did not
-// build (reported with the step that made it). A step whose edit blocks do not
-// apply has no state_k, so the steps after it are not checked in this language.
-void Validator::check_chain(ChainUnit& unit) const {
+// The gate 9 line of a state that is over its line limit: the AZRI limit
+// (ValidateOptions::max_azri_lines) first, then the project limit of every language.
+std::optional<std::string> state_size_reason(Lang lang, std::size_t step, std::string_view text,
+                                             std::size_t azri_limit) {
+    const std::size_t lines = count_lines(text);
+    const std::size_t limit = lang == Lang::azri && lines > azri_limit ? azri_limit : max_program_lines;
+    if (lines <= limit) {
+        return std::nullopt;
+    }
+    return "state_" + std::to_string(step + 1) + " " + std::string(source_name(lang)) + " has " +
+           std::to_string(lines) + " lines, more than " + std::to_string(limit);
+}
+
+// Every job has its own cases directory: state_k is run by the reference job of
+// step k and by the no-op job of step k + 1, possibly at the same time.
+fs::path step_cases(const fs::path& home, Lang lang, std::size_t step, std::string_view job) {
+    return home / ("cases-" + lang_dir(lang) + "-" + std::to_string(step + 1) + "-" +
+                   std::string(job));
+}
+
+// Phase 3a for one chain in one language: the texts state_1..state_m, in order,
+// because each is the one before it with a step's edits applied (cheap, no build).
+// A step whose edit blocks do not apply has no state, so the steps after it are not
+// checked in this language; the failing step keeps a slot for its no-op check.
+void Validator::compute_states(ChainUnit& unit) const {
     const Chain& chain = *unit.chain;
-    const Lang lang = unit.lang;
-    const fs::path home = chain_home(chain);
-    const fs::path cases = cases_dir(home, lang);
-    const fs::path program = chain.project_dir / std::string(source_name(lang));
+    const fs::path program = chain.project_dir / std::string(source_name(unit.lang));
     std::optional<std::string> source = read_corpus_text(program);
     if (!source) {
         unit.report.add(program, "cannot read");
         return;
     }
-    std::optional<fs::path> before;  // the built state_{k-1}
-    bool owned = false;              // a build of this unit, not the shared project base
-    const auto base = built_bases_.find(chain.project + "/" + lang_dir(lang));
-    if (base != built_bases_.end()) {
-        before = base->second;
-    }
-    const auto discard = [&before, &owned] {
-        std::error_code ignored;
-        if (owned && before) {
-            fs::remove_all(*before, ignored);
-        }
-        before.reset();
-        owned = false;
-    };
-    for (std::size_t index = 0; index < chain.steps.size(); ++index) {
-        const ChainStep& step = chain.steps[index];
-        if (before && all_passed(run(lang, *before, step.task.hidden, cases))) {
-            unit.report.add(step.task.dir, "the step is a no-op: the " + lang_dir(lang) +
-                                               " state before it already passes every hidden case");
-        }
-        discard();
-        const fs::path edits = step.task.dir / "ref" / (std::string(source_name(lang)) + ".edits");
+    for (const ChainStep& step : chain.steps) {
         std::string reason;
-        std::optional<std::string> next = apply_step(*source, step, lang, &reason);
+        std::optional<std::string> next = apply_step(*source, step, unit.lang, &reason);
         if (!next) {
-            unit.report.add(edits, reason);
-            return;
+            unit.apply_error = reason;
+            break;
         }
         source = std::move(next);
-        const fs::path dir = home / (lang_dir(lang) + "-" + std::to_string(index + 1));
-        const BuildResult built = prepare(lang, *source, dir);
-        if (!built.ok) {
-            unit.report.add(edits, "the reference does not build: " + first_line(built.output));
-            std::error_code ignored;
-            fs::remove_all(dir, ignored);
-            continue;
-        }
-        const std::vector<CaseResult> results = run(lang, dir, step.task.hidden, cases);
-        if (!all_passed(results)) {
-            unit.report.add(edits, "the reference fails hidden cases: " + failed_names(results));
-        }
-        before = dir;
-        owned = true;
+        unit.texts.push_back(*source);
     }
-    discard();
+    unit.steps.resize(unit.texts.size() + (unit.apply_error ? 1 : 0));
+    for (std::size_t index = 0; index < unit.texts.size(); ++index) {
+        unit.steps[index].dir =
+            chain_home(chain) / (lang_dir(unit.lang) + "-" + std::to_string(index + 1));
+        unit.steps[index].size =
+            state_size_reason(unit.lang, index, unit.texts[index], options_.max_azri_lines);
+    }
 }
 
-// Phase 3, gate 9: one unit per chain and language, after the phases that build
-// the project bases. The steps of one unit are sequential, because each needs the
-// state before it. Returns the number of chains that no unit reported on.
+// Phase 3b: builds state_{step+1} in its own directory.
+void Validator::build_state(ChainUnit& unit, std::size_t step) const {
+    StepCheck& check = unit.steps[step];
+    const BuildResult built = prepare(unit.lang, unit.texts[step], check.dir);
+    check.built = built.ok;
+    if (!built.ok) {
+        check.build_reason = first_line(built.output);
+        std::error_code ignored;
+        fs::remove_all(check.dir, ignored);
+    }
+}
+
+// Phase 3c, the no-op check of step `step` + 1: state_{step} (the project base for
+// the first step), when it built, fails at least one hidden case of the step.
+void Validator::check_no_op(ChainUnit& unit, std::size_t step) const {
+    std::optional<fs::path> before;
+    if (step == 0) {
+        const auto base = built_bases_.find(unit.chain->project + "/" + lang_dir(unit.lang));
+        if (base != built_bases_.end()) {
+            before = base->second;
+        }
+    } else if (unit.steps[step - 1].built) {
+        before = unit.steps[step - 1].dir;
+    }
+    if (!before) {
+        return;  // a state that does not build is reported with the step that made it
+    }
+    const std::vector<Case>& hidden = unit.chain->steps[step].task.hidden;
+    const fs::path cases = step_cases(chain_home(*unit.chain), unit.lang, step, "noop");
+    if (all_passed(run(unit.lang, *before, hidden, cases))) {
+        unit.steps[step].no_op = "the step is a no-op: the " + lang_dir(unit.lang) +
+                                 " state before it already passes every hidden case";
+    }
+}
+
+// Phase 3c, the reference check of step `step` + 1: state_{step + 1}, when it
+// built, passes every hidden case of the step.
+void Validator::check_state(ChainUnit& unit, std::size_t step) const {
+    StepCheck& check = unit.steps[step];
+    if (!check.built) {
+        return;
+    }
+    const std::vector<Case>& hidden = unit.chain->steps[step].task.hidden;
+    const fs::path cases = step_cases(chain_home(*unit.chain), unit.lang, step, "ref");
+    const std::vector<CaseResult> results = run(unit.lang, check.dir, hidden, cases);
+    if (!all_passed(results)) {
+        check.failing = failed_names(results);
+    }
+}
+
+// The lines of one unit, per step in order: the no-op line, then the edit reason
+// (the end of the unit) or the size line, then the build or the cases line.
+void collect_chain_report(ChainUnit& unit) {
+    for (std::size_t index = 0; index < unit.steps.size(); ++index) {
+        const ChainStep& step = unit.chain->steps[index];
+        const StepCheck& check = unit.steps[index];
+        const fs::path edits = step.task.dir / "ref" / (std::string(source_name(unit.lang)) + ".edits");
+        if (check.no_op) {
+            unit.report.add(step.task.dir, *check.no_op);
+        }
+        if (index == unit.texts.size()) {
+            unit.report.add(edits, *unit.apply_error);
+            return;
+        }
+        if (check.size) {
+            unit.report.add(edits, *check.size);
+        }
+        if (!check.built) {
+            unit.report.add(edits, "the reference does not build: " + check.build_reason);
+        } else if (check.failing) {
+            unit.report.add(edits, "the reference fails hidden cases: " + *check.failing);
+        }
+    }
+}
+
+// Phase 3, gate 9, after the phases that build the project bases. Per chain and
+// language the texts state_1..state_n are computed one after the other, because
+// each is the one before it with a step's edits applied; that is cheap and builds
+// nothing. Everything else is independent and runs on the worker pool: one build
+// job per state_k, then, once all builds are done, one no-op job and one
+// reference job per step (state_k is run by two jobs, so each job has its own
+// cases directory). The lines are collected after the pool, per unit and step in
+// the order of the sequential loop, so they do not depend on the worker count.
+// Returns the number of chains that no unit reported on.
 std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& out) const {
     std::vector<ChainUnit> units;
     units.reserve(chains.size() * all_langs.size());
@@ -457,15 +554,41 @@ std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& ou
             ChainUnit unit;
             unit.chain = &chain;
             unit.lang = lang;
+            compute_states(unit);
             units.push_back(std::move(unit));
         }
     }
-    run_parallel(units.size(), jobs_,
-                 [this, &units](std::size_t index) { check_chain(units[index]); });
+    std::vector<ChainJob> builds;
+    std::vector<ChainJob> cases;
+    for (std::size_t unit = 0; unit < units.size(); ++unit) {
+        for (std::size_t step = 0; step < units[unit].steps.size(); ++step) {
+            cases.push_back({unit, step, true});
+            if (step < units[unit].texts.size()) {
+                builds.push_back({unit, step, false});
+                cases.push_back({unit, step, false});
+            }
+        }
+    }
+    run_parallel(builds.size(), jobs_, [this, &units, &builds](std::size_t index) {
+        build_state(units[builds[index].unit], builds[index].step);
+    });
+    run_parallel(cases.size(), jobs_, [this, &units, &cases](std::size_t index) {
+        const ChainJob& job = cases[index];
+        if (job.no_op) {
+            check_no_op(units[job.unit], job.step);
+        } else {
+            check_state(units[job.unit], job.step);
+        }
+    });
     std::size_t valid_chains = 0;
     for (std::size_t first = 0; first < units.size(); first += all_langs.size()) {
         bool valid = true;
         for (std::size_t index = first; index < first + all_langs.size(); ++index) {
+            for (const StepCheck& check : units[index].steps) {
+                std::error_code ignored;
+                fs::remove_all(check.dir, ignored);
+            }
+            collect_chain_report(units[index]);
             out.append(units[index].report);
             valid = valid && units[index].report.empty();
         }
@@ -485,22 +608,37 @@ void print_block(std::ostream& out, std::string_view text, std::size_t limit) {
 
 }  // namespace
 
+std::optional<ValidatePart> parse_validate_part(std::string_view text) {
+    if (text == "tasks") {
+        return ValidatePart::tasks;
+    }
+    if (text == "chains") {
+        return ValidatePart::chains;
+    }
+    return std::nullopt;
+}
+
 // Every line is collected per unit and printed after all phases, in the order of
 // the sequential loop (load errors of the corpus and of the chains, projects x
 // languages, tasks x languages, chains x languages, base before reference), so
-// the output is the same for every worker count.
+// the output is the same for every worker count. `--part tasks` runs phases 1
+// and 2 (gates 1-6) and never loads the chains; `--part chains` runs phases 1 and
+// 3 (gates 1 and 7-9) and does not apply --min-tasks. The errors of load_corpus
+// are reported in every part: they belong to gates 1-3.
 int validate_command(const ValidateOptions& options, std::ostream& out) {
     if (options.tools.python.empty()) {
         out << "python3 not found\n";
         return 1;
     }
+    const bool with_tasks = options.part != ValidatePart::chains;
+    const bool with_chains = options.part != ValidatePart::tasks;
     std::error_code ignored;
     fs::remove_all(options.scratch, ignored);
     Report report;
     std::vector<std::string> errors;
     const std::optional<Corpus> corpus = load_corpus(options.root, &errors);
     std::vector<Chain> chains;
-    if (corpus) {
+    if (corpus && with_chains) {
         chains = load_chains(options.root, *corpus, &errors);
     }
     for (const std::string& error : errors) {
@@ -511,9 +649,13 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
     if (corpus) {
         Validator validator(options, options.jobs == 0 ? derived_validate_jobs() : options.jobs);
         validator.check_projects(*corpus, report);
-        valid_tasks = validator.check_tasks(*corpus, report);
-        valid_chains = validator.check_chains(chains, report);
-        if (valid_tasks < options.min_tasks) {
+        if (with_tasks) {
+            valid_tasks = validator.check_tasks(*corpus, report);
+        }
+        if (with_chains) {
+            valid_chains = validator.check_chains(chains, report);
+        }
+        if (with_tasks && valid_tasks < options.min_tasks) {
             report.add(options.root / "tasks", std::to_string(valid_tasks) +
                                                    " valid tasks, fewer than --min-tasks " +
                                                    std::to_string(options.min_tasks));
@@ -524,8 +666,17 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
     if (!corpus || !report.empty()) {
         return 1;
     }
-    out << corpus->projects.size() << " projects, " << valid_tasks << " tasks, " << valid_chains
-        << " chains valid\n";
+    out << corpus->projects.size() << " projects, ";
+    if (with_tasks) {
+        out << valid_tasks << " tasks";
+    }
+    if (with_tasks && with_chains) {
+        out << ", ";
+    }
+    if (with_chains) {
+        out << valid_chains << " chains";
+    }
+    out << " valid\n";
     return 0;
 }
 

@@ -59,11 +59,14 @@ struct Outcome {
 
 // `jobs` 0 is the core-derived default the other tests and the ctest use.
 Outcome validate(const Scratch& scratch, const fs::path& root, std::size_t min_tasks = 0,
-                 std::size_t jobs = 0) {
+                 std::size_t jobs = 0, azri::ai::ValidatePart part = azri::ai::ValidatePart::all,
+                 std::size_t max_azri_lines = azri::ai::max_azri_state_lines) {
     azri::ai::ValidateOptions options;
     options.root = root;
     options.min_lines = 1;
     options.min_tasks = min_tasks;
+    options.max_azri_lines = max_azri_lines;
+    options.part = part;
     options.tools = azri::ai::default_toolchain();
     options.scratch = scratch.directory() / "build";
     options.jobs = jobs;
@@ -373,6 +376,134 @@ TEST_CASE("validate reports each chain gate failure, the same on one worker and 
     CHECK(four.out == one.out);
     CHECK(four.code == one.code);
     CHECK_FALSE(fs::exists(scratch.directory() / "build"));
+}
+
+namespace {
+
+// The edits file of step `k` of the chain sum-chain in the language of `source`.
+fs::path step_edits(const fs::path& root, std::size_t k, const std::string& source) {
+    return root / "chains/sum-chain" / ("sum-chain-" + std::to_string(k)) / "ref" /
+           (source + ".edits");
+}
+
+// state_1.. of the only chain of `root` in `lang`, up to the first step whose edit
+// blocks do not apply (then `error` is the reason).
+std::vector<std::string> chain_states(const fs::path& root, Lang lang, std::string& error) {
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(root, *corpus, &errors);
+    REQUIRE(chains.size() == 1);
+    std::optional<std::string> state =
+        azri::ai::base_source(*corpus, chains.front().steps.front().task, lang);
+    REQUIRE(state.has_value());
+    std::vector<std::string> states;
+    for (const azri::ai::ChainStep& step : chains.front().steps) {
+        state = azri::ai::apply_step(*state, step, lang, &error);
+        if (!state) {
+            break;
+        }
+        states.push_back(*state);
+    }
+    return states;
+}
+
+const std::vector<std::pair<Lang, std::string>> chain_languages{
+    {Lang::azri, "main.azr"}, {Lang::python, "main.py"}, {Lang::cpp, "main.cpp"}};
+
+}  // namespace
+
+TEST_CASE("validate ends a chain at the step whose edits do not apply") {
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(scratch, "apply", {"sum-chain"});
+    std::string expected;
+    for (const auto& [lang, source] : chain_languages) {
+        REQUIRE(azri::ai::write_file(step_edits(corpus, 2, source),
+                                     "<<<<<<< FIND\nno such text\n=======\nx\n>>>>>>> REPLACE\n"));
+        std::string reason;
+        CHECK(chain_states(corpus, lang, reason).size() == 1);
+        expected += invalid_line(step_edits(corpus, 2, source), reason);
+    }
+    const Outcome outcome = validate(scratch, corpus);
+    CHECK(outcome.out == expected);
+    CHECK(outcome.code == 1);
+}
+
+TEST_CASE("validate reports a state that does not build at every step it reaches") {
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(scratch, "broken", {"sum-chain"});
+    for (const auto& [lang, source] : chain_languages) {
+        const fs::path path = step_edits(corpus, 1, source);
+        std::string text = azri::ai::read_corpus_text(path).value_or("");
+        const std::size_t end = text.rfind(">>>>>>> REPLACE");
+        REQUIRE(end != std::string::npos);
+        text.insert(end, "@@ not code @@\n");
+        REQUIRE(azri::ai::write_file(path, text));
+    }
+    const Outcome outcome = validate(scratch, corpus);
+    CHECK(outcome.code == 1);
+    // Per language, steps 1-3 in order: the edits still apply, no state builds, and
+    // no step has a no-op line because no state before it built.
+    const std::vector<std::string> lines = lines_of(outcome.out);
+    REQUIRE(lines.size() == 9);
+    for (std::size_t index = 0; index < lines.size(); ++index) {
+        const std::string prefix =
+            invalid_line(step_edits(corpus, index % 3 + 1, chain_languages[index / 3].second),
+                         "the reference does not build: ");
+        CAPTURE(lines[index]);
+        CHECK(lines[index].starts_with(prefix.substr(0, prefix.size() - 1)));
+    }
+}
+
+TEST_CASE("validate reports a state over the AZRI line limit against the step's edits path") {
+    const Scratch scratch;
+    const fs::path corpus = chain_corpus(scratch, "lines", {"sum-chain"});
+    std::string reason;
+    const std::vector<std::string> states = chain_states(corpus, Lang::azri, reason);
+    REQUIRE(states.size() == 3);
+    std::string expected;
+    for (std::size_t k = 1; k <= states.size(); ++k) {
+        expected += invalid_line(step_edits(corpus, k, "main.azr"),
+                                 "state_" + std::to_string(k) + " main.azr has " +
+                                     std::to_string(azri::ai::count_lines(states[k - 1])) +
+                                     " lines, more than 1");
+    }
+    const Outcome limited = validate(scratch, corpus, 0, 0, azri::ai::ValidatePart::all, 1);
+    CHECK(limited.out == expected);
+    CHECK(limited.code == 1);
+}
+
+TEST_CASE("validate --part runs the gates of its part and prints its own success line") {
+    using azri::ai::ValidatePart;
+    const Scratch scratch;
+    // One task and the chain: `tasks` does not check the chain, `chains` does not
+    // count the task.
+    const fs::path corpus = chain_corpus(scratch, "parts", {"sum-chain"});
+    fs::copy(fixtures() / "tasks/sum-count", corpus / "tasks/sum-count", fs::copy_options::recursive);
+    const Outcome tasks = validate(scratch, corpus, 0, 0, ValidatePart::tasks);
+    CHECK(tasks.out == "1 projects, 1 tasks valid\n");
+    CHECK(tasks.code == 0);
+    // --min-tasks belongs to the tasks part only.
+    const Outcome chains = validate(scratch, corpus, 5, 0, ValidatePart::chains);
+    CHECK(chains.out == "1 projects, 1 chains valid\n");
+    CHECK(chains.code == 0);
+
+    // A broken chain is not the tasks part's business, and is the chains part's only.
+    const fs::path broken = chain_corpus(scratch, "parts-bad", {"bad-chain-json"});
+    fs::copy(fixtures() / "tasks/sum-count", broken / "tasks/sum-count", fs::copy_options::recursive);
+    CHECK(validate(scratch, broken, 0, 0, ValidatePart::tasks).out == "1 projects, 1 tasks valid\n");
+    const Outcome bad = validate(scratch, broken, 0, 0, ValidatePart::chains);
+    CHECK(bad.out == invalid_line(broken / "chains/bad-chain-json/chain.json",
+                                  "project must name an existing valid project"));
+    CHECK(bad.code == 1);
+}
+
+TEST_CASE("parse_validate_part accepts tasks and chains only") {
+    CHECK(azri::ai::parse_validate_part("tasks") == azri::ai::ValidatePart::tasks);
+    CHECK(azri::ai::parse_validate_part("chains") == azri::ai::ValidatePart::chains);
+    for (const char* other : {"", "all", "task", "Tasks", "tasks,chains", "everything"}) {
+        CHECK_FALSE(azri::ai::parse_validate_part(other).has_value());
+    }
 }
 
 TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {
