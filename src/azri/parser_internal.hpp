@@ -68,6 +68,8 @@ public:
     // right after this slot, means the name is missing: it gets AZ-E0006, is
     // not consumed, and the returned name is empty.
     ast::Identifier expect_name(std::string_view expected, std::optional<TokenKind> follow = std::nullopt);
+    // `expect_name` for a slot where `result` is forbidden (§1.3): AZ-E0006.
+    ast::Identifier expect_decl_name(std::string_view expected);
     bool at_name() const;
     void expect_line_end();
     std::string_view text(Span span) const;
@@ -140,6 +142,7 @@ public:
     // Context flags (§2 disambiguation rules).
     bool in_case_ = false;            // inside a test case body: AZ-E0110
     bool no_struct_literal_ = false;  // the expr right after if/while/match/for-in
+    bool in_contract_ = false;        // inside a requires/ensures expression: `result` is the return value
 
 private:
     const SourceFile& file_;

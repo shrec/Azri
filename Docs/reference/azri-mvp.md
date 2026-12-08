@@ -1,10 +1,10 @@
 # AZRI MVP Language Reference
 
-Status: normative target of phase P1 (RM-2026-00002), dated 2026-12-07; a card changing behavior updates this file in the same card. §7.4, §7.5 and §8 are in `Docs/reference/azri-toolchain.md`, equally normative.
+Status: normative target of phase P1 (RM-2026-00002), dated 2026-12-07; a card changing behavior updates this file in that card. §7.4, §7.5 and §8 are in `Docs/reference/azri-toolchain.md`, equally normative.
 
-Sources: `Docs/specs/2026-12-07-azri-v0.2-design.md` ("the spec") and `Docs/AZRI_MANIFESTO.md`, whose examples are conceptual; where this file fixes an exact form, it is the contract.
+Sources: `Docs/specs/2026-12-07-azri-v0.2-design.md` ("the spec") and `Docs/AZRI_MANIFESTO.md`, whose examples are conceptual; where this file fixes an exact form, it governs.
 
-Tags: `[spec]` marks a rule from the spec or the manifesto; any other rule is [proposal], the stricter option where the spec leaves a choice open, which the owner may change. Mandatory `let` types and effects, operator families, the local reference rule and canonical text are spec hypotheses P3 measures; their alternative arms are later checker toggles, outside this MVP.
+Tags: `[spec]` marks a rule from the spec or the manifesto; any other rule is [proposal], the stricter option where the spec leaves a choice open, changeable by the owner. Mandatory `let` types and effects, operator families, the local reference rule and canonical text are spec hypotheses P3 measures; their alternative arms are later checker toggles, not in this MVP.
 
 Files: sources use `.azr` [spec]. The human annotation sidecar of `name.azr` is `name.azrn`, never read during check, run or test; its syntax belongs to P2b [spec].
 
@@ -23,18 +23,18 @@ Files: sources use `.azr` [spec]. The human annotation sidecar of `name.azr` is 
 
 ### 1.3 Keywords and reserved names
 
-Keywords (28), never identifiers:
+Keywords (27), never identifiers:
 
 ```text
 module fn entry struct enum type semantic test case expect let mut ref move
-if else while for in match return try requires ensures effects true false result
+if else while for in match return try requires ensures effects true false
 ```
 
-- Reserved, with no MVP meaning: `break continue loop hole unsafe interface impl async await as pub use import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006.
+- Reserved, with no MVP meaning: `break continue loop hole unsafe interface impl async await as pub use import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 16 free functions of §4.6 (`checked_*`, `wrapping_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
-- No other built-in name is a value: methods (`x.name(...)` rows of §4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) are looked up only after a `.` on their receiver or type, so they never collide with a declared name: `let length: Int64 = text.length()` is legal.
+- No other built-in name is a value: methods (`x.name(...)` rows of §4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) are looked up only after a `.`, so they never collide with a declared name: `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
 
@@ -57,7 +57,7 @@ Literal typing [spec: no implicit conversion]: a literal never converts a typed 
 - `true`/`false` are `Bool`, a STRING `String`, `()` `Unit`, a FLOAT `Float64`.
 - An INT literal takes its expected type (§5.2), which must be `Int32`, `Int64` or `UInt64`: expected `Float64` is AZ-E0307 (fix for a decimal literal: append `.0`; none for hex or binary), another type AZ-E0301, none AZ-E0306.
 - The value must fit (two's complement for `Int32`/`Int64`, 0..2^64-1 for `UInt64`; hex and binary are non-negative), else AZ-E0305, as is a negative `UInt64` constant or a FLOAT literal rounding to infinity. A prefix `-` whose whole operand is a bare INT literal without postfix forms one negative constant: `-2147483648` fits `Int32`.
-- Postfix binds tighter than prefix (§3.2 rule 6): `-5.to_string()` is `-(5.to_string())`, a unary `-` on a `String`, AZ-E0303 with the fix `(-5).to_string()`. Also, a method receiver gets no expected type, so the receiver `5` is AZ-E0306 in either spelling, though `to_string()` still has type `String` and checking continues outside it; bind the value to a typed local first.
+- Postfix binds tighter than prefix (§3.2 rule 6): `-5.to_string()` is `-(5.to_string())`, a unary `-` on a `String`, AZ-E0303 with the fix `(-5).to_string()`. A method receiver gets no expected type, so the receiver `5` is AZ-E0306 in either spelling (`to_string()` still has type `String`, and checking continues outside it); bind the value to a typed local first.
 - `Some(x)`, `None`, `Ok(x)`, `Error(x)` take their full type from the expected type likewise; without one, AZ-E0306.
 
 ```azri
@@ -201,7 +201,7 @@ All [spec]: arithmetic (binary multiplicative `*` `/` `%`, additive `+` `-`; una
 A chain is the `operand { binop operand }` sequence at one parenthesis level; a parenthesized expression is one operand [spec].
 
 1. A chain's operators belong to one family; mixing families without parentheses is AZ-E0401, never a silent reading [spec].
-2. Arithmetic: the chain splits at `+`/`-` into multiplicative runs, so multiplicative binds tighter [spec]; both levels associate left. In a multiplicative run any operator after a `/` is AZ-E0402 [spec], as is any after a `%`.
+2. Arithmetic: the chain splits at `+`/`-` into multiplicative runs, so multiplicative binds tighter [spec]; both levels associate left. In a multiplicative run any operator after `/` is AZ-E0402 [spec], as is any after `%`.
 3. Shift: at most one shift operator per chain, else AZ-E0403.
 4. Comparison: at most one comparison operator per chain, else AZ-E0403.
 5. Bitwise and logic: a chain's operators are all the same one, associating left; `&`, `^`, `|` are mutually incomparable, as are `&&`, `||`: mixing is AZ-E0404.
@@ -240,7 +240,7 @@ x << 1 << 2  AZ-E0403  fix: (x << 1) << 2
 (b != 0) && (a > 1)  accepted
 ```
 
-The fix for AZ-E0401, AZ-E0402, AZ-E0404 and AZ-E0405 (two above are the spec's own examples [spec]) parenthesizes the chain by the conventional binding order, tightest first: prefix, multiplicative, additive, shift, `&`, `^`, `|`, comparison, `&&`, `||`; equal levels associate left. Applying it is an explicit edit, so the reading is still chosen visibly. AZ-E0403 on a comparison chain has no fix.
+The fix for AZ-E0401, AZ-E0402, AZ-E0404 and AZ-E0405 (two above are the spec's own examples [spec]) parenthesizes the chain by the conventional binding order, tightest first: prefix, multiplicative, additive, shift, `&`, `^`, `|`, comparison, `&&`, `||`; equal levels associate left. Applying it is an explicit edit. AZ-E0403 on a comparison chain has no fix.
 
 ## 4. Types
 
@@ -267,7 +267,7 @@ All are [spec] except the `Vector<T>` API and `IoError`.
 | `ExitCode` | built-in enum `{ Success, Failure }` |
 | `IoError` | built-in enum `{ NotFound, PermissionDenied, InvalidUtf8, Other }` |
 
-An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type. `Option`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result` 2. A wrong arity, an unknown type, or a broken argument restriction is AZ-E0317.
+An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type. `Option`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
 
 ### 4.2 Identity, assignability, equality
 
@@ -401,7 +401,7 @@ effects: none
 ### 5.4 Contracts
 
 - `requires: e` and `ensures: e` take `Bool` expressions checked at runtime in every mode (§6.4); an unproven precondition is never assumed true [spec]. They may read parameters and call only functions and built-ins with effects `none`, else AZ-E0504.
-- In `ensures`, the keyword `result` is the return value; `result` elsewhere, or in a `Unit` function, is AZ-E0320.
+- In `ensures`, `result` is the return value; in `requires`, or in `ensures` of a `Unit` function, it is AZ-E0320.
 
 ### 5.5 Ownership and moves
 

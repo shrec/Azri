@@ -401,6 +401,40 @@ TEST_CASE("AZ-E0006 a keyword type name before `in` gets exactly one code") {
     only(in_function({"for x: in in xs {", "}"}), "AZ-E0006");
 }
 
+TEST_CASE("`result` names locals and fields; only a clause expression reads the return value") {
+    CHECK(codes(parse_text(in_function({"let result: Int64 = 1", "let mut other: Int64 = result",
+                                        "for result: Int64 in xs {", "}",
+                                        "match r {", "    Ok(result) => g(a: result)",
+                                        "    Error(e) => g(a: e)", "}"})))
+              .empty());
+    CHECK(codes(parse_text("module Test\n\nstruct S { result: Int64 }\n")).empty());
+    CHECK(codes(parse_text(in_function({"let s: S = S { result: 1 }", "let v: Int64 = s.result"})))
+              .empty());
+    const Parsed body = parse_text(in_function({"let v: Int64 = result"}));
+    const auto& let = stmt_as<ast::LetStmt>(*item_as<ast::FnDecl>(body, 0).body.stmts[0]);
+    CHECK(std::holds_alternative<ast::NameExpr>(let.value->node));
+    const Parsed clause = parse_text(
+        "module Test\n\nfn f(a: Int64) -> Int64\nensures: result > a\neffects: none\n{\n"
+        "    let result: Int64 = a\n    return result\n}\n");
+    CHECK(codes(clause).empty());
+    const auto& condition = *item_as<ast::FnDecl>(clause, 0).clauses.ensures_clauses[0].condition;
+    const auto* compare = std::get_if<ast::BinaryExpr>(&condition.node);
+    REQUIRE(compare != nullptr);
+    CHECK(std::holds_alternative<ast::ResultExpr>(compare->lhs->node));
+}
+
+TEST_CASE("AZ-E0006 a declaration other than a local or field named `result`") {
+    only("module Test\n\nfn f(result: Int64) -> Unit\neffects: none\n{\n}\n", "AZ-E0006");
+    only("module Test\n\nfn result() -> Unit\neffects: none\n{\n}\n", "AZ-E0006");
+    only("module Test\n\nentry result() -> ExitCode\neffects: none\n{\n}\n", "AZ-E0006");
+    only("module Test\n\nstruct result { a: Int64 }\n", "AZ-E0006");
+    only("module Test\n\nenum result { A, B }\n", "AZ-E0006");
+    only("module Test\n\nenum E { result, B }\n", "AZ-E0006");
+    only("module Test\n\ntype result = semantic Int64\n", "AZ-E0006");
+    only("module Test\n\ntest result {\n}\n", "AZ-E0006");
+    only("module result\n", "AZ-E0006");
+}
+
 TEST_CASE("AZ-E0106 module line missing or not matching the file stem") {
     const std::string missing = "fn f() -> Unit\neffects: none\n{\n}\n";
     const azri::Diagnostic inserted = only(missing, "AZ-E0106");

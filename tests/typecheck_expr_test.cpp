@@ -239,7 +239,7 @@ TEST_CASE("AZ-E0319 invalid converter or converter reference") {
                              "let s: Result<Int64, Outer> = inner().map_error(wrap)"})));
 }
 
-TEST_CASE("AZ-E0320 result outside ensures, or in a Unit function") {
+TEST_CASE("AZ-E0320 result in requires, or in ensures of a Unit function") {
     only("module Test\n\nfn g(a: Int64) -> Int64\nrequires: result > 0\neffects: none\n{\n"
          "    return a\n}\n",
          "AZ-E0320");
@@ -247,6 +247,9 @@ TEST_CASE("AZ-E0320 result outside ensures, or in a Unit function") {
          "AZ-E0320");
     CHECK(clean("module Test\n\nfn g(a: Int64) -> Int64\nensures: result > a\neffects: none\n{\n"
                 "    return a + 1\n}\n"));
+    // A local named `result` does not change what the clause means.
+    CHECK(clean("module Test\n\nfn g(a: Int64) -> Int64\nensures: result > a\neffects: none\n{\n"
+                "    let result: Int64 = a + 1\n    return result\n}\n"));
 }
 
 TEST_CASE("AZ-E0107 positional arguments where named ones are required, or the reverse") {

@@ -32,7 +32,7 @@ constexpr WordEntry kKeywords[] = {
     {"return", TokenKind::kw_return},     {"try", TokenKind::kw_try},
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
-    {"false", TokenKind::kw_false},       {"result", TokenKind::kw_result},
+    {"false", TokenKind::kw_false},
 };
 
 // Reference §1.3: reserved words, which have no MVP meaning (AZ-E0006).

@@ -458,9 +458,6 @@ ast::ExprPtr Parser::parse_primary() {
     case TokenKind::kw_false:
         advance();
         return make_expr(token.span, ast::BoolLiteral{token.kind == TokenKind::kw_true});
-    case TokenKind::kw_result:
-        advance();
-        return make_expr(token.span, ast::ResultExpr{});
     case TokenKind::lparen: {
         advance();
         if (accept(TokenKind::rparen)) {
@@ -473,6 +470,11 @@ ast::ExprPtr Parser::parse_primary() {
     }
     case TokenKind::identifier:
     case TokenKind::reserved_word:
+        // §1.3: in a `requires:` or `ensures:` expression `result` is the return value.
+        if (in_contract_ && kind(1) != TokenKind::lparen && text(token.span) == "result") {
+            advance();
+            return make_expr(token.span, ast::ResultExpr{});
+        }
         return starts_with_capital(text(token.span)) ? parse_type_led(start) : parse_value_led(start);
     default:
         fail_unexpected("an expression");
@@ -588,7 +590,6 @@ bool Parser::starts_operand_unit(std::size_t ahead) const {
     case TokenKind::string_literal:
     case TokenKind::kw_true:
     case TokenKind::kw_false:
-    case TokenKind::kw_result:
     case TokenKind::lparen:
     case TokenKind::identifier:
     case TokenKind::reserved_word:

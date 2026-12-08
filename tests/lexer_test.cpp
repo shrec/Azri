@@ -155,7 +155,7 @@ const Word kKeywordTable[] = {
     {"return", TokenKind::kw_return},     {"try", TokenKind::kw_try},
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
-    {"false", TokenKind::kw_false},       {"result", TokenKind::kw_result},
+    {"false", TokenKind::kw_false},
 };
 
 const char* const kReservedTable[] = {"break", "continue", "loop",  "hole",   "unsafe",
@@ -197,8 +197,14 @@ std::string without_cr(const std::string& text) {
 
 }  // namespace
 
+TEST_CASE("`result` is an identifier, not a keyword (§1.3)") {
+    const Lexed lexed = lex_text("result\n");
+    CHECK(lexed.diagnostics.empty());
+    expect_kinds("result\n", {TokenKind::identifier, TokenKind::newline, TokenKind::end_of_file});
+}
+
 TEST_CASE("every keyword lexes to its own kind") {
-    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 28);
+    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 27);
     for (const Word& word : kKeywordTable) {
         const std::string spelling(word.text);
         CAPTURE(spelling);

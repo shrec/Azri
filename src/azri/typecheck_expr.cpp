@@ -117,10 +117,11 @@ Type Checker::node(const ast::NameExpr&, const ast::Expr& e, const Type*) {
     return error_;
 }
 
-// §5.4: `result` is the return value inside `ensures` of a non-Unit function.
+// §5.4: the parser makes `result` a ResultExpr only inside `requires`/`ensures`;
+// it is the return value in `ensures` of a non-Unit function.
 Type Checker::node(const ast::ResultExpr&, const ast::Expr& e, const Type*) {
     if (!in_ensures_ || !return_type_ || return_type_->tag == TypeTag::unit) {
-        report("AZ-E0320", "`result` outside `ensures`, or in a `Unit` function", e.span);
+        report("AZ-E0320", "`result` in `requires`, or in `ensures` of a `Unit` function", e.span);
         return error_;
     }
     return *return_type_;

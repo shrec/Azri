@@ -15,7 +15,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0003 | unterminated string literal | none |
 | AZ-E0004 | invalid escape sequence | none |
 | AZ-E0005 | malformed numeric literal | none |
-| AZ-E0006 | keyword or reserved word used as an identifier | none |
+| AZ-E0006 | keyword or reserved word used as an identifier, or a non-local, non-field declaration named `result` | none |
 | AZ-E0007 | layout differs from the canonical formatter output | replace the file with the formatter output |
 | AZ-E0101 | unexpected token, used only when no more specific code applies (§2); the message lists the expected tokens | `--` followed by an operand: replace it with `- -` (§1.6); otherwise none |
 | AZ-E0102 | missing `effects:` clause | insert `effects:` with the computed set |
@@ -52,7 +52,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | none |
 | AZ-E0318 | equality or ordering on a type that lacks it | none |
 | AZ-E0319 | invalid converter or converter reference | none |
-| AZ-E0320 | `result` outside `ensures`, or in a `Unit` function | none |
+| AZ-E0320 | `result` in `requires`, or in `ensures` of a `Unit` function | none |
 | AZ-E0321 | `for` collection is a place whose type is not `Vector<T>`, `Ref<Vector<T>>` or `Mut<Vector<T>>` (a non-place there is AZ-E0101) | none |
 | AZ-E0401 | operators of different families mixed without parentheses | parenthesize per §3.3 |
 | AZ-E0402 | `*`, `/` or `%` after `/` or `%` without parentheses | parenthesize the left part |

@@ -1,0 +1,15 @@
+// expect: AZ-E0006
+module E0006ResultParam
+
+fn doubled(result: Int64) -> Int64
+effects: none
+{
+    return result * 2
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let v: Int64 = doubled(result: 1)
+    return ExitCode.Success
+}

@@ -90,8 +90,8 @@ void Parser::parse_module_line(ast::File& out) {
     const std::size_t start = position();
     const Token keyword = advance();
     try {
-        const bool keyword_name = is_keyword(kind());
-        ast::Identifier name = expect_name("a module name");
+        const bool keyword_name = is_keyword(kind()) || (at(TokenKind::identifier) && text(peek().span) == "result");
+        ast::Identifier name = expect_decl_name("a module name");
         if (!keyword_name && name.name != expected) {
             std::optional<Fix> fix;
             if (fixable) {
@@ -142,7 +142,7 @@ ast::Item Parser::parse_item() {
 ast::FnDecl Parser::parse_fn() {
     ast::FnDecl decl;
     const std::uint32_t start = advance().span.start;
-    decl.name = expect_name("a function name");
+    decl.name = expect_decl_name("a function name");
     expect(TokenKind::lparen, "`(`");
     if (!at(TokenKind::rparen)) {
         do {
@@ -162,6 +162,10 @@ ast::FnDecl Parser::parse_fn() {
 ast::EntryDecl Parser::parse_entry() {
     ast::EntryDecl decl;
     const std::uint32_t start = advance().span.start;
+    if (at(TokenKind::identifier) && text(peek().span) == "result") {
+        report("AZ-E0006", "`result` names only locals and fields", peek().span);
+        fail_silently();
+    }
     if (!at(TokenKind::identifier) || text(peek().span) != "main") {
         fail_unexpected("`main`");
     }
@@ -184,7 +188,7 @@ ast::EntryDecl Parser::parse_entry() {
 ast::Param Parser::parse_param() {
     ast::Param param;
     const std::uint32_t start = start_offset();
-    param.name = expect_name("a parameter name");
+    param.name = expect_decl_name("a parameter name");
     expect(TokenKind::colon, "`:`");
     param.type = parse_type();
     param.span = span_from(start);
@@ -215,7 +219,10 @@ ast::Clauses Parser::parse_clauses() {
                 }
             } else {
                 ast::ContractClause clause;
-                clause.condition = parse_expr();
+                {
+                    const FlagScope contract(in_contract_, true);
+                    clause.condition = parse_expr();
+                }
                 clause.span = span_from(keyword.span.start);
                 clause.line_span = Span{keyword.span.start, start_offset()};
                 auto& target = keyword.kind == TokenKind::kw_requires ? out.requires_clauses
@@ -263,7 +270,7 @@ ast::EffectsClause Parser::parse_effects_clause() {
 ast::StructDecl Parser::parse_struct() {
     ast::StructDecl decl;
     advance();
-    decl.name = expect_name("a struct name");
+    decl.name = expect_decl_name("a struct name");
     expect(TokenKind::lbrace, "`{`");
     if (!at(TokenKind::rbrace)) {
         do {
@@ -283,12 +290,12 @@ ast::StructDecl Parser::parse_struct() {
 ast::EnumDecl Parser::parse_enum() {
     ast::EnumDecl decl;
     advance();
-    decl.name = expect_name("an enum name");
+    decl.name = expect_decl_name("an enum name");
     expect(TokenKind::lbrace, "`{`");
     do {
         ast::VariantDecl variant;
         const std::uint32_t start = start_offset();
-        variant.name = expect_name("a variant name");
+        variant.name = expect_decl_name("a variant name");
         if (accept(TokenKind::lparen)) {
             variant.payload = parse_type();
             expect(TokenKind::rparen, "`)`");
@@ -303,7 +310,7 @@ ast::EnumDecl Parser::parse_enum() {
 ast::TypeDecl Parser::parse_type_decl() {
     ast::TypeDecl decl;
     advance();
-    decl.name = expect_name("a type name");
+    decl.name = expect_decl_name("a type name");
     expect(TokenKind::assign, "`=`");
     expect(TokenKind::kw_semantic, "`semantic`");
     decl.base = parse_type();
@@ -313,7 +320,7 @@ ast::TypeDecl Parser::parse_type_decl() {
 ast::TestDecl Parser::parse_test() {
     ast::TestDecl decl;
     advance();
-    decl.target = expect_name("a function name");
+    decl.target = expect_decl_name("a function name");
     expect(TokenKind::lbrace, "`{`");
     expect(TokenKind::newline, "end of line");
     while (true) {

@@ -376,3 +376,12 @@ TEST_CASE("an empty body keeps `{` and `}` on their own lines") {
     const std::string program = empty_body_program();
     CHECK(format_text(program) == program);
 }
+
+TEST_CASE("`result` as a local, a field and a clause name round-trips") {
+    const std::string program =
+        "module Test\n\nstruct Outcome { result: Int64 }\n\n"
+        "fn g(a: Int64) -> Int64\nensures: result > a\neffects: none\n{\n"
+        "    let result: Int64 = a + 1\n    let outcome: Outcome = Outcome { result: result }\n"
+        "    return outcome.result\n}\n";
+    CHECK(format_text(program) == program);
+}

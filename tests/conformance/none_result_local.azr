@@ -1,0 +1,66 @@
+// expect: none
+module NoneResultLocal
+
+struct Outcome { result: Int64 }
+
+fn plain() -> Int64
+effects: none
+{
+    let result: Int64 = 1
+    return result
+}
+
+fn assigned() -> Int64
+effects: none
+{
+    let mut result: Int64 = 1
+    result = result + 1
+    return result
+}
+
+fn guarded(a: Int64) -> Int64
+ensures: result > a
+effects: none
+{
+    let result: Int64 = a + 1
+    return result
+}
+
+fn make(value: Int64) -> Outcome
+effects: none
+{
+    return Outcome { result: value }
+}
+
+fn field_value(outcome: Ref<Outcome>) -> Int64
+effects: none
+{
+    return outcome.result
+}
+
+fn unwrap_or_zero(outcome: Result<Int64, Int64>) -> Int64
+effects: none
+{
+    match outcome {
+        Ok(result) => return result
+        Error(code) => return code
+    }
+}
+
+entry main() -> ExitCode
+effects: none
+{
+    let a: Int64 = plain()
+    let b: Int64 = assigned()
+    let c: Int64 = guarded(a: b)
+    let outcome: Outcome = make(value: c)
+    let d: Int64 = field_value(outcome: ref outcome)
+    let e: Int64 = unwrap_or_zero(outcome: Ok(d))
+    let mut values: Vector<Int64> = Vector<Int64>.empty()
+    values.push(e)
+    let mut total: Int64 = a
+    for result: Ref<Int64> in values {
+        total = total + result.value
+    }
+    return ExitCode.Success
+}

@@ -337,6 +337,31 @@ TEST_CASE("AZ-E0204 naming shape") {
     }
 }
 
+TEST_CASE("`result` is an ordinary name outside clauses (§1.3)") {
+    SUBCASE("locals, loop variables, binders and fields resolve") {
+        const std::string items = "struct S { result: Int64 }\n\n";
+        CHECK(resolver_codes(in_function(items, {"let result: Int64 = 1", "let mut r: Int64 = result",
+                                                 "let s: S = S { result: r }",
+                                                 "let v: Int64 = s.result"}))
+                  .empty());
+        CHECK(resolver_codes(in_function("", {"for result: Int64 in xs {", "}"}, "xs: Vector<Int64>"))
+                  .empty());
+    }
+    SUBCASE("an undeclared use is the undeclared-name code, not AZ-E0320") {
+        const azri::Diagnostic diagnostic = only(in_function("", {"let a: Int64 = result"}), "AZ-E0201");
+        CHECK_FALSE(diagnostic.fix.has_value());
+    }
+    SUBCASE("a type named result gets AZ-E0006 from the parser and no AZ-E0204") {
+        const Run result = run("module Test\n\nstruct result { a: Int64 }\n");
+        CHECK(codes_of(result.parse_diagnostics) == Codes{"AZ-E0006"});
+        CHECK(result.diagnostics.empty());
+    }
+    SUBCASE("no rename fix produces `result`") {
+        const std::string text = in_function("", {"let _result: Int64 = 1"});
+        CHECK_FALSE(only(text, "AZ-E0204").fix.has_value());
+    }
+}
+
 TEST_CASE("AZ-E0205 unqualified user variant") {
     const std::string enum_item = "enum Color { Red, Green }\n\n";
     SUBCASE("in an expression") {

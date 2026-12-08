@@ -36,7 +36,7 @@ bool starts_with_capital(std::string_view name) {
 bool is_keyword(TokenKind kind) {
     const auto value = static_cast<unsigned>(kind);
     return value >= static_cast<unsigned>(TokenKind::kw_module) &&
-           value <= static_cast<unsigned>(TokenKind::kw_result);
+           value <= static_cast<unsigned>(TokenKind::kw_false);
 }
 
 Parser::Parser(const SourceFile& file, std::span<const Token> tokens, DiagnosticSink& sink)
@@ -98,6 +98,17 @@ ast::Identifier Parser::expect_name(std::string_view expected, std::optional<Tok
     }
     advance();
     return ast::Identifier{std::string(text(token.span)), token.span};
+}
+
+// §1.3: `result` names only locals and fields, so a declaration slot that
+// clauses can read (module, function, parameter, type, variant, test target)
+// reports AZ-E0006 and keeps the name, which leaves later stages one code.
+ast::Identifier Parser::expect_decl_name(std::string_view expected) {
+    ast::Identifier name = expect_name(expected);
+    if (name.name == "result") {
+        report("AZ-E0006", "`result` names only locals and fields", name.span);
+    }
+    return name;
 }
 
 void Parser::expect_line_end() {

@@ -29,11 +29,11 @@ constexpr std::array<std::string_view, 16> builtin_functions{
     "wrapping_mul",  "wrapping_neg",   "print",           "print_error",
     "read_text_file", "write_text_file", "args",          "panic"};
 
-constexpr std::array<std::string_view, 28> keywords{
+constexpr std::array<std::string_view, 27> keywords{
     "module", "fn",    "entry",    "struct",  "enum",  "type",   "semantic",
     "test",   "case",  "expect",   "let",     "mut",   "ref",    "move",
     "if",     "else",  "while",    "for",     "in",    "match",  "return",
-    "try",    "requires", "ensures", "effects", "true", "false",  "result"};
+    "try",    "requires", "ensures", "effects", "true", "false"};
 
 constexpr std::array<std::string_view, 17> reserved_words{
     "break", "continue", "loop",  "hole",   "unsafe", "interface", "impl",   "async", "await",
@@ -74,8 +74,10 @@ const Local* local_at(const ResolvedProgram& program, const void* node) {
     return found == program.declared_locals.end() ? nullptr : &program.locals[found->second];
 }
 
+// `result` is no keyword, yet no rename fix may produce it: only locals and
+// fields may carry that name (§1.3).
 bool is_keyword_or_reserved(std::string_view word) {
-    return contains(keywords, word) || contains(reserved_words, word);
+    return contains(keywords, word) || contains(reserved_words, word) || word == "result";
 }
 
 bool is_lower(char c) { return c >= 'a' && c <= 'z'; }
@@ -516,6 +518,10 @@ void Resolver::note_name(const ast::Identifier& name, bool as_type) {
 
 void Resolver::report_names() {
     for (const auto& [spelling, use] : names_) {
+        // `struct result` and the like already got AZ-E0006 from the parser (§1.3).
+        if (use.as_type && !use.as_value && spelling == "result") {
+            continue;
+        }
         const bool wrong = (use.as_type && !is_type_shape(spelling)) ||
                            (use.as_value && !is_value_shape(spelling));
         if (wrong) {
