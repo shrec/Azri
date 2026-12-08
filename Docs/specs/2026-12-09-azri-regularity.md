@@ -77,6 +77,13 @@ Each runs only after its own spec states hypothesis, arms and decision rule.
 - **G2, labels only where roles could be confused:** names required only when two parameters share a type.
 - **G3, effects as modifiers (P5):** `async` composes with `try` as a prefix, like `try` does today; no `async_`/`try_async_` name variants in the library. Measured when concurrency lands.
 
+From Georgian numerals, where one root derives a closed set of regular forms: სამი (count), მესამე (position), მესამედი (fraction), სამჯერ (repetition), სამმაგი (multiple), გასამმაგდა (the state change x = 3x). These two wait for the chains-1 bug-surface table: each runs only if that table shows its bug class in AZRI runs; otherwise it is recorded as having no measured need.
+
+- **N1, numeric roles:** a count, a position and a ratio are distinct forms of one integer, the way a number's role is part of its word. Hypothesis: off-by-one and scale errors (B2, B4) move from the hidden cases to the check stage.
+- **N2, counted repetition:** a loop that runs a computed number of times without a hand-kept counter (today: `while` with a counter, since `for` takes only a `Vector`). Hypothesis: fewer boundary errors in loops (B4, B5).
+
+Considered and not run: base-20 number words. AZRI writes numbers as decimal digits, so there is nothing for a model to derive, and decimal is the more regular system by this spec's own criterion.
+
 ## 7. As measured
 
 Not yet run.
