@@ -1,0 +1,170 @@
+<<<<<<< FIND
+    std::int64_t cents = 0;
+    std::string category;
+};
+=======
+    std::int64_t cents = 0;
+    std::string category;
+    std::string peer;
+};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// Adds the transaction of one statement line; returns the problem, if any.
+=======
+// Reads a transfer line into made; returns the problem, if any.
+std::optional<Problem> parse_transfer(const std::vector<std::string>& fields, std::int64_t number,
+                                      Transaction& made) {
+    if (fields[2] != "->") {
+        return Problem{number, "bad transfer"};
+    }
+    const std::optional<std::int64_t> amount = parse_cents(fields[4]);
+    if (!amount || *amount <= 0) {
+        return Problem{number, "bad amount"};
+    }
+    if (fields[1] == fields[3]) {
+        return Problem{number, "bad transfer"};
+    }
+    made = Transaction{fields[0], fields[1], *amount, "transfer", fields[3]};
+    return std::nullopt;
+}
+
+// Adds the transaction of one statement line; returns the problem, if any.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (fields.size() != 4) {
+=======
+    if (fields.size() != 4 && fields.size() != 5) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> amount = parse_cents(fields[2]);
+=======
+    if (fields.size() == 5) {
+        Transaction made;
+        const std::optional<Problem> bad = parse_transfer(fields, number, made);
+        if (bad) {
+            return bad;
+        }
+        transactions.push_back(made);
+        return std::nullopt;
+    }
+    const std::optional<std::int64_t> amount = parse_cents(fields[2]);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    transactions.push_back(Transaction{fields[0], fields[1], *amount, fields[3]});
+=======
+    transactions.push_back(Transaction{fields[0], fields[1], *amount, fields[3], ""});
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        insert_sorted(names, transaction.account);
+=======
+        insert_sorted(names, transaction.account);
+        if (!transaction.peer.empty()) {
+            insert_sorted(names, transaction.peer);
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.account == account) {
+            total = total + transaction.cents;
+        }
+=======
+        if (transaction.account == account) {
+            if (transaction.peer.empty()) {
+                total = total + transaction.cents;
+            } else {
+                total = total - transaction.cents;
+            }
+        }
+        if (transaction.peer == account) {
+            total = total + transaction.cents;
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category == category) {
+=======
+        if (transaction.category == category && transaction.peer.empty()) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// Command check: reports how many transactions the statement holds.
+=======
+// The number of transfer lines.
+std::int64_t count_transfers(const std::vector<Transaction>& transactions) {
+    std::int64_t count = 0;
+    for (const Transaction& transaction : transactions) {
+        if (!transaction.peer.empty()) {
+            count = count + 1;
+        }
+    }
+    return count;
+}
+
+// Command check: reports how many transactions the statement holds.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "ok " << transactions.size() << " transactions\n";
+=======
+    const std::int64_t transfers = count_transfers(transactions);
+    const std::int64_t ordinary = static_cast<std::int64_t>(transactions.size()) - transfers;
+    std::cout << "ok " << ordinary << " transactions";
+    if (transfers > 0) {
+        std::cout << ", " << transfers << " transfers";
+    }
+    std::cout << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.account == account) {
+            running = running + transaction.cents;
+=======
+        if (transaction.peer == account) {
+            running = running + transaction.cents;
+            found = true;
+            std::cout << transaction.date << " from:" << transaction.account << " "
+                      << format_cents(transaction.cents) << " " << format_cents(running) << "\n";
+        }
+        if (transaction.account == account && !transaction.peer.empty()) {
+            running = running - transaction.cents;
+            found = true;
+            std::cout << transaction.date << " to:" << transaction.peer << " "
+                      << format_cents(0 - transaction.cents) << " " << format_cents(running) << "\n";
+        }
+        if (transaction.account == account && transaction.peer.empty()) {
+            running = running + transaction.cents;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (contains(transaction.account, part) || contains(transaction.category, part)) {
+=======
+        if (!transaction.peer.empty()) {
+            if (contains(transaction.account, part) || contains(transaction.peer, part)) {
+                std::cout << transaction.date << " " << transaction.account << " -> "
+                          << transaction.peer << " " << format_cents(transaction.cents) << "\n";
+                found = found + 1;
+            }
+        } else if (contains(transaction.account, part) || contains(transaction.category, part)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "transactions " << transactions.size() << "\n";
+=======
+    const std::int64_t transfers = count_transfers(transactions);
+    const std::int64_t ordinary = static_cast<std::int64_t>(transactions.size()) - transfers;
+    std::cout << "transactions " << ordinary << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "expenses " << format_cents(expenses) << "\n";
+=======
+    std::cout << "expenses " << format_cents(expenses) << "\n";
+    if (transfers > 0) {
+        std::cout << "transfers " << transfers << "\n";
+    }
+>>>>>>> REPLACE

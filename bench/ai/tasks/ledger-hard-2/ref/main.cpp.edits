@@ -1,0 +1,52 @@
+<<<<<<< FIND
+    const std::int64_t whole = cents / 100;
+    std::int64_t fraction = cents % 100;
+    if (fraction < 0) {
+        fraction = 0 - fraction;
+    }
+    std::string text = std::to_string(whole) + ".";
+    if (fraction < 10) {
+        text = text + "0";
+    }
+    return text + std::to_string(fraction);
+=======
+    const std::int64_t magnitude = cents < 0 ? 0 - cents : cents;
+    const std::int64_t whole = magnitude / 1000;
+    const std::int64_t fraction = magnitude % 1000;
+    std::string text = std::to_string(whole) + ".";
+    if (fraction < 100) {
+        text = text + "0";
+    }
+    if (fraction < 10) {
+        text = text + "0";
+    }
+    text = text + std::to_string(fraction);
+    if (cents < 0) {
+        text = "-" + text;
+    }
+    return text;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            if (index - fraction_start < 2) {
+=======
+            if (index - fraction_start < 3) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (fraction_digits == 0 || fraction_digits > 2) {
+=======
+        if (fraction_digits == 1) {
+            fraction = fraction * 100;
+        }
+        if (fraction_digits == 2) {
+            fraction = fraction * 10;
+        }
+        if (fraction_digits == 0 || fraction_digits > 3) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::int64_t cents = whole * 100 + fraction;
+=======
+    const std::int64_t cents = whole * 1000 + fraction;
+>>>>>>> REPLACE

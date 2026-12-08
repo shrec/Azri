@@ -1,0 +1,163 @@
+<<<<<<< FIND
+struct Transaction { date: String, account: String, cents: Int64, category: String }
+=======
+struct Transaction { date: String, account: String, cents: Int64, category: String, peer: String }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transaction>>) -> Result<Unit, Problem>
+=======
+fn parse_transfer(fields: Ref<Vector<String>>, number: Int64) -> Result<Transaction, Problem>
+effects: none
+{
+    if fields[2] != "->" {
+        return Error(Problem { line: number, reason: "bad transfer" })
+    }
+    let amount: Option<Int64> = parse_cents(text: ref fields[4])
+    match amount {
+        Some(cents) => {
+            if cents <= 0 {
+                return Error(Problem { line: number, reason: "bad amount" })
+            }
+            if fields[1] == fields[3] {
+                return Error(Problem { line: number, reason: "bad transfer" })
+            }
+            return Ok(Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: "transfer", peer: fields[3].clone() })
+        }
+        None => return Error(Problem { line: number, reason: "bad amount" })
+    }
+}
+
+fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transaction>>) -> Result<Unit, Problem>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if fields.length() != 4 {
+=======
+    if (fields.length() != 4) && (fields.length() != 5) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let amount: Option<Int64> = parse_cents(text: ref fields[2])
+=======
+    if fields.length() == 5 {
+        let made: Transaction = try parse_transfer(fields: ref fields, number: number)
+        transactions.push(move made)
+        return Ok(())
+    }
+    let amount: Option<Int64> = parse_cents(text: ref fields[2])
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            transactions.push(Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
+=======
+            transactions.push(Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone(), peer: "" })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        insert_sorted(names: mut names, name: transaction.account.clone())
+=======
+        insert_sorted(names: mut names, name: transaction.account.clone())
+        if transaction.peer != "" {
+            insert_sorted(names: mut names, name: transaction.peer.clone())
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.account == account.value {
+            total = total + transaction.cents
+        }
+=======
+        if transaction.account == account.value {
+            if transaction.peer == "" {
+                total = total + transaction.cents
+            } else {
+                total = total - transaction.cents
+            }
+        }
+        if transaction.peer == account.value {
+            total = total + transaction.cents
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category == category.value {
+=======
+        if (transaction.category == category.value) && (transaction.peer == "") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn run_check(transactions: Ref<Vector<Transaction>>) -> ExitCode
+=======
+fn count_transfers(transactions: Ref<Vector<Transaction>>) -> Int64
+effects: none
+{
+    let mut count: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.peer != "" {
+            count = count + 1
+        }
+    }
+    return count
+}
+
+fn run_check(transactions: Ref<Vector<Transaction>>) -> ExitCode
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("ok ".concat(transactions.length().to_string()).concat(" transactions"))
+=======
+    let transfers: Int64 = count_transfers(transactions: transactions)
+    let ordinary: Int64 = transactions.length() - transfers
+    let mut text: String = "ok ".concat(ordinary.to_string()).concat(" transactions")
+    if transfers > 0 {
+        text = text.concat(", ").concat(transfers.to_string()).concat(" transfers")
+    }
+    print(text.clone())
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.account == account.value {
+            running = running + transaction.cents
+=======
+        if transaction.peer == account.value {
+            running = running + transaction.cents
+            found = true
+            print(transaction.date.concat(" from:").concat(transaction.account.clone()).concat(" ").concat(format_cents(cents: transaction.cents)).concat(" ").concat(format_cents(cents: running)))
+        }
+        if (transaction.account == account.value) && (transaction.peer != "") {
+            running = running - transaction.cents
+            found = true
+            print(transaction.date.concat(" to:").concat(transaction.peer.clone()).concat(" ").concat(format_cents(cents: 0 - transaction.cents)).concat(" ").concat(format_cents(cents: running)))
+        }
+        if (transaction.account == account.value) && (transaction.peer == "") {
+            running = running + transaction.cents
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if contains(text: ref transaction.account, part: part) || contains(text: ref transaction.category, part: part) {
+=======
+        if transaction.peer != "" {
+            if contains(text: ref transaction.account, part: part) || contains(text: ref transaction.peer, part: part) {
+                print(transaction.date.concat(" ").concat(transaction.account.clone()).concat(" -> ").concat(transaction.peer.clone()).concat(" ").concat(format_cents(cents: transaction.cents)))
+                found = found + 1
+            }
+        } else if contains(text: ref transaction.account, part: part) || contains(text: ref transaction.category, part: part) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("transactions ".concat(transactions.length().to_string()))
+=======
+    let transfers: Int64 = count_transfers(transactions: transactions)
+    let ordinary: Int64 = transactions.length() - transfers
+    print("transactions ".concat(ordinary.to_string()))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("expenses ".concat(format_cents(cents: expenses)))
+=======
+    print("expenses ".concat(format_cents(cents: expenses)))
+    if transfers > 0 {
+        print("transfers ".concat(transfers.to_string()))
+    }
+>>>>>>> REPLACE

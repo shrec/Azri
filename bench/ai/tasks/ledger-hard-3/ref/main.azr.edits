@@ -1,0 +1,84 @@
+<<<<<<< FIND
+fn command_arity(command: Ref<String>) -> Int64
+=======
+fn spent_by(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if (transaction.account == account.value) && (transaction.cents < 0) && (transaction.category != "transfer") {
+            total = total - transaction.cents
+        }
+    }
+    return total
+}
+
+fn run_ranking(transactions: Ref<Vector<Transaction>>, count_text: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let parsed: Option<Int64> = parse_count(text: count_text)
+    let mut count: Int64 = 0
+    match parsed {
+        Some(value) => count = value
+        None => {
+            print("error: bad count ".concat(count_text.clone()))
+            return ExitCode.Failure
+        }
+    }
+    let names: Vector<String> = collect_accounts(transactions: transactions)
+    let mut totals: Vector<Int64> = Vector<Int64>.empty()
+    let mut taken: Vector<Bool> = Vector<Bool>.empty()
+    for name: Ref<String> in names {
+        totals.push(spent_by(transactions: transactions, account: name))
+        taken.push(false)
+    }
+    let mut printed: Int64 = 0
+    let mut rank: Int64 = 0
+    let mut previous: Int64 = -1
+    let mut finished: Bool = false
+    while (printed < count) && (!finished) {
+        let mut best: Int64 = -1
+        let mut index: Int64 = 0
+        while index < names.length() {
+            if (!taken[index]) && (totals[index] > 0) {
+                if (best < 0) || (totals[index] > totals[best]) {
+                    best = index
+                }
+            }
+            index = index + 1
+        }
+        if best < 0 {
+            finished = true
+        } else {
+            taken[best] = true
+            if totals[best] != previous {
+                rank = printed + 1
+                previous = totals[best]
+            }
+            print(rank.to_string().concat(" ").concat(pad_right(text: names[best].clone(), width: 12)).concat(" ").concat(format_cents(cents: totals[best])))
+            printed = printed + 1
+        }
+    }
+    if printed == 0 {
+        print("no expenses")
+    }
+    return ExitCode.Success
+}
+
+fn command_arity(command: Ref<String>) -> Int64
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (name == "month") || (name == "register") || (name == "top") || (name == "search") || (name == "budget") {
+=======
+    if (name == "month") || (name == "register") || (name == "top") || (name == "search") || (name == "budget") || (name == "ranking") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return run_budget(transactions: transactions, path: ref words[2])
+=======
+    if command == "ranking" {
+        return run_ranking(transactions: transactions, count_text: ref words[2])
+    }
+    return run_budget(transactions: transactions, path: ref words[2])
+>>>>>>> REPLACE

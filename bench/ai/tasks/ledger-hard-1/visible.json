@@ -1,0 +1,3 @@
+[
+  {"name": "transfer-balance", "args": ["balance", "stmt.txt"], "files": {"stmt.txt": "2026-03-01 checking 1000.00 salary\n2026-03-02 checking -> savings 200.00\n2026-03-05 card -50.00 food\n2026-03-07 savings -> card 75.50\n2026-03-09 checking -120.00 rent\n"}, "stdout": "card         25.50\nchecking     680.00\nsavings      124.50\ntotal        830.00\n", "exit": 0}
+]

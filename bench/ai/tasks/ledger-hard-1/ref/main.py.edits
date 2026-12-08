@@ -1,0 +1,151 @@
+<<<<<<< FIND
+    def __init__(self, date, account, cents, category):
+        self.date = date
+        self.account = account
+        self.cents = cents
+        self.category = category
+=======
+    def __init__(self, date, account, cents, category, peer):
+        self.date = date
+        self.account = account
+        self.cents = cents
+        self.category = category
+        self.peer = peer
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_line(line, number, transactions):
+=======
+def parse_transfer(fields, number):
+    """Reads a transfer line; returns (transaction, None), or (None, problem)."""
+    if fields[2] != "->":
+        return None, Problem(number, "bad transfer")
+    amount = parse_cents(fields[4])
+    if amount is None or amount <= 0:
+        return None, Problem(number, "bad amount")
+    if fields[1] == fields[3]:
+        return None, Problem(number, "bad transfer")
+    return Transaction(fields[0], fields[1], amount, "transfer", fields[3]), None
+
+
+def parse_line(line, number, transactions):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(fields) != 4:
+=======
+    if len(fields) != 4 and len(fields) != 5:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    amount = parse_cents(fields[2])
+=======
+    if len(fields) == 5:
+        made, problem = parse_transfer(fields, number)
+        if problem is not None:
+            return problem
+        transactions.append(made)
+        return None
+    amount = parse_cents(fields[2])
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    transactions.append(Transaction(fields[0], fields[1], amount, fields[3]))
+=======
+    transactions.append(Transaction(fields[0], fields[1], amount, fields[3], ""))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        insert_sorted(names, transaction.account)
+=======
+        insert_sorted(names, transaction.account)
+        if transaction.peer != "":
+            insert_sorted(names, transaction.peer)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.account == account:
+            total = total + transaction.cents
+=======
+        if transaction.account == account:
+            if transaction.peer == "":
+                total = total + transaction.cents
+            else:
+                total = total - transaction.cents
+        if transaction.peer == account:
+            total = total + transaction.cents
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category == category:
+=======
+        if transaction.category == category and transaction.peer == "":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def run_check(transactions):
+=======
+def count_transfers(transactions):
+    """The number of transfer lines."""
+    count = 0
+    for transaction in transactions:
+        if transaction.peer != "":
+            count = count + 1
+    return count
+
+
+def run_check(transactions):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("ok " + str(len(transactions)) + " transactions")
+=======
+    transfers = count_transfers(transactions)
+    ordinary = len(transactions) - transfers
+    text = "ok " + str(ordinary) + " transactions"
+    if transfers > 0:
+        text = text + ", " + str(transfers) + " transfers"
+    print(text)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.account == account:
+            running = running + transaction.cents
+=======
+        if transaction.peer == account:
+            running = running + transaction.cents
+            found = True
+            print(transaction.date + " from:" + transaction.account + " " + format_cents(transaction.cents) + " " + format_cents(running))
+        if transaction.account == account and transaction.peer != "":
+            running = running - transaction.cents
+            found = True
+            print(transaction.date + " to:" + transaction.peer + " " + format_cents(0 - transaction.cents) + " " + format_cents(running))
+        if transaction.account == account and transaction.peer == "":
+            running = running + transaction.cents
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if contains(transaction.account, part) or contains(transaction.category, part):
+=======
+        if transaction.peer != "":
+            if contains(transaction.account, part) or contains(transaction.peer, part):
+                print(transaction.date + " " + transaction.account + " -> " + transaction.peer + " " + format_cents(transaction.cents))
+                found = found + 1
+        elif contains(transaction.account, part) or contains(transaction.category, part):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("transactions " + str(len(transactions)))
+=======
+    transfers = count_transfers(transactions)
+    ordinary = len(transactions) - transfers
+    print("transactions " + str(ordinary))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("expenses " + format_cents(expenses))
+=======
+    print("expenses " + format_cents(expenses))
+    if transfers > 0:
+        print("transfers " + str(transfers))
+>>>>>>> REPLACE

@@ -1,0 +1,47 @@
+<<<<<<< FIND
+    """Formats an amount in cents with two decimals."""
+    whole = abs(cents) // 100
+    if cents < 0:
+        whole = -whole
+    fraction = abs(cents) % 100
+    text = str(whole) + "."
+    if fraction < 10:
+        text = text + "0"
+    return text + str(fraction)
+=======
+    """Formats an amount in thousandths with three decimals."""
+    magnitude = abs(cents)
+    whole = magnitude // 1000
+    fraction = magnitude % 1000
+    text = str(whole) + "."
+    if fraction < 100:
+        text = text + "0"
+    if fraction < 10:
+        text = text + "0"
+    text = text + str(fraction)
+    if cents < 0:
+        text = "-" + text
+    return text
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            if index - fraction_start < 2:
+=======
+            if index - fraction_start < 3:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if fraction_digits == 0 or fraction_digits > 2:
+=======
+        if fraction_digits == 1:
+            fraction = fraction * 100
+        if fraction_digits == 2:
+            fraction = fraction * 10
+        if fraction_digits == 0 or fraction_digits > 3:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    cents = whole * 100 + fraction
+=======
+    cents = whole * 1000 + fraction
+>>>>>>> REPLACE

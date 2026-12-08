@@ -1,0 +1,66 @@
+<<<<<<< FIND
+def command_arity(command):
+=======
+def spent_by(transactions, account):
+    """The sum of the expenses of one account, as a positive amount."""
+    total = 0
+    for transaction in transactions:
+        if transaction.account == account and transaction.cents < 0 and transaction.category != "transfer":
+            total = total - transaction.cents
+    return total
+
+
+def run_ranking(transactions, count_text):
+    """Command ranking: the accounts by total expenses, largest first, ties by name."""
+    count = parse_count(count_text)
+    if count is None:
+        print("error: bad count " + count_text)
+        return 1
+    names = collect_accounts(transactions)
+    totals = []
+    taken = []
+    for name in names:
+        totals.append(spent_by(transactions, name))
+        taken.append(False)
+    printed = 0
+    rank = 0
+    previous = -1
+    finished = False
+    while printed < count and not finished:
+        best = -1
+        index = 0
+        while index < len(names):
+            if not taken[index] and totals[index] > 0:
+                if best < 0 or totals[index] > totals[best]:
+                    best = index
+            index = index + 1
+        if best < 0:
+            finished = True
+        else:
+            taken[best] = True
+            if totals[best] != previous:
+                rank = printed + 1
+                previous = totals[best]
+            print(str(rank) + " " + pad_right(names[best], 12) + " " + format_cents(totals[best]))
+            printed = printed + 1
+    if printed == 0:
+        print("no expenses")
+    return 0
+
+
+def command_arity(command):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if name == "month" or name == "register" or name == "top" or name == "search" or name == "budget":
+=======
+    if name == "month" or name == "register" or name == "top" or name == "search" or name == "budget" or name == "ranking":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return run_budget(transactions, words[2])
+=======
+    if command == "ranking":
+        return run_ranking(transactions, words[2])
+    return run_budget(transactions, words[2])
+>>>>>>> REPLACE

@@ -1,0 +1,83 @@
+<<<<<<< FIND
+// The argument count of a command, the command included; 0 if unknown.
+=======
+// The sum of the expenses of one account, as a positive amount.
+std::int64_t spent_by(const std::vector<Transaction>& transactions, const std::string& account) {
+    std::int64_t total = 0;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.account == account && transaction.cents < 0 &&
+            transaction.category != "transfer") {
+            total = total - transaction.cents;
+        }
+    }
+    return total;
+}
+
+// Command ranking: the accounts by total expenses, largest first, ties by name.
+int run_ranking(const std::vector<Transaction>& transactions, const std::string& count_text) {
+    const std::optional<std::int64_t> parsed = parse_count(count_text);
+    if (!parsed) {
+        std::cout << "error: bad count " << count_text << "\n";
+        return 1;
+    }
+    const std::int64_t count = *parsed;
+    const std::vector<std::string> names = collect_accounts(transactions);
+    std::vector<std::int64_t> totals;
+    std::vector<bool> taken;
+    for (const std::string& name : names) {
+        totals.push_back(spent_by(transactions, name));
+        taken.push_back(false);
+    }
+    std::int64_t printed = 0;
+    std::int64_t rank = 0;
+    std::int64_t previous = -1;
+    bool finished = false;
+    while (printed < count && !finished) {
+        std::int64_t best = -1;
+        std::size_t index = 0;
+        while (index < names.size()) {
+            if (!taken[index] && totals[index] > 0) {
+                if (best < 0 || totals[index] > totals[static_cast<std::size_t>(best)]) {
+                    best = static_cast<std::int64_t>(index);
+                }
+            }
+            index = index + 1;
+        }
+        if (best < 0) {
+            finished = true;
+        } else {
+            const std::size_t chosen = static_cast<std::size_t>(best);
+            taken[chosen] = true;
+            if (totals[chosen] != previous) {
+                rank = printed + 1;
+                previous = totals[chosen];
+            }
+            std::cout << rank << " " << pad_right(names[chosen], 12) << " "
+                      << format_cents(totals[chosen]) << "\n";
+            printed = printed + 1;
+        }
+    }
+    if (printed == 0) {
+        std::cout << "no expenses\n";
+    }
+    return 0;
+}
+
+// The argument count of a command, the command included; 0 if unknown.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (name == "month" || name == "register" || name == "top" || name == "search" || name == "budget") {
+=======
+    if (name == "month" || name == "register" || name == "top" || name == "search" || name == "budget" ||
+        name == "ranking") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return run_budget(transactions, words[2]);
+=======
+    if (command == "ranking") {
+        return run_ranking(transactions, words[2]);
+    }
+    return run_budget(transactions, words[2]);
+>>>>>>> REPLACE
