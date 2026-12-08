@@ -2,9 +2,10 @@
 // plus the `azri mcp` tool schemas fit in 20,000 tokens, because an AI loads
 // them into context. Docs/measurements/2026-12-07-p2a.md measured 0.4126 tokens
 // per byte of Docs/reference/azri-mvp.md on claude-opus-5-5; the reference may
-// use at most 18,500 tokens, about 44,800 bytes, and this guard keeps 43,000
-// bytes for about 4% more margin. CR bytes are not counted, so a CRLF checkout
-// measures the same text as an LF one.
+// use at most 18,500 tokens, about 44,800 bytes. This guard was 43,000 bytes; E2
+// (Docs/specs/2026-12-08-azri-e2-design.md) raised it to 44,500 for the string
+// built-ins and typed holes, still inside G11. CR bytes are not counted, so a
+// CRLF checkout measures the same text as an LF one.
 
 #include <algorithm>
 #include <cstddef>
@@ -21,5 +22,5 @@ TEST_CASE("the language reference azri-mvp.md fits the G11 byte budget") {
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 43000, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; G11 budget 43000"));
+    CHECK_MESSAGE(size <= 44500, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; G11 budget 44500"));
 }
