@@ -84,6 +84,32 @@ From Georgian numerals, where one root derives a closed set of regular forms: �
 
 Considered and not run: base-20 number words. AZRI writes numbers as decimal digits, so there is nothing for a model to derive, and decimal is the more regular system by this spec's own criterion.
 
+- **E1, provenance (from evidentiality: მოვიდა, "came", against მოსულა, "came, as found or reported"):** a value read from input has a different form from one the program has checked, and only the checked form reaches the logic. Hypothesis: fewer error-path bugs (B3: malformed input, bad arguments). Gated on the chains-1 table like N1 and N2.
+
+### Triage of the Georgian-paradigm list (2026-12-09)
+
+Every property of the owner's list of 30 is recorded with what AZRI does about it, so a later idea starts from this record, kept or dropped.
+
+| property (list numbers) | AZRI form | status |
+|---|---|---|
+| roles in the verb, case marks (1, 5) | named arguments; the signature carries the roles | exists; R1 measures the call rule |
+| optional redundancy, error detection (2, 30) | `optional-names`; G1 | running (R1); queued (G1) |
+| many dimensions in one word (3) | the declaration carries types, effects and contracts; call sites stay explicit | not run: the gain is tokens only, which do not decide |
+| free word order (4) | one canonical order; AZ-E0108 reorders | not run: several surface forms widen what a model can emit; G2 covers where labels are needed |
+| derived actions, aspect, mood (6, 11, 12) | `try` as a modifier; `Option`/`Result` for "may not happen" | exists; G3 for `async` |
+| direction, reference frame (8, 9) | the direction of ownership: `move` gives a value away, `Ref` looks, `Mut` changes in place | exists |
+| for whom the action is (10) | `Mut` parameters and `effects:` say whose state changes | exists |
+| delegation, reification, agent nouns (7, 23, 25) | functions as values, interfaces | P5 design input; nothing to measure in the MVP subset |
+| evidentiality (13) | E1 | queued, gated |
+| base-20 numbers (14) | decimal digits | not run (above) |
+| operators from numbers, distribution, units (15, 17, 18) | N1, N2 | queued, gated |
+| abstract nouns, purpose, ability (19, 21, 22) | capabilities derived by rule: copy and `==` of `Option`/`Result` follow from their arguments | exists in part; the rest is P5 (interfaces) |
+| negation as a type (20) | `Option<T>` for absence | exists |
+| state to transformation, change over time (16, 24) | assignment | not run: no bug class |
+| phonemic transparency, no tones (26, 27) | one canonical text (`azri fmt`, AZ-E0007); meaning does not depend on layout | exists |
+| no grammatical gender (28) | mandatory `let` types and `effects:` are checked redundancy, not gender: the checker verifies them | not run: AZ-E0104 and AZ-E0102 are not among the frequent diagnostics the measurements record |
+| no plural after a numeral (29) | none | not applicable |
+
 ## 7. As measured
 
 Not yet run.
