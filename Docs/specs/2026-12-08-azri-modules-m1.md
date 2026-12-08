@@ -24,6 +24,9 @@ M1 adopts what mature module systems already ship and their style guides or tool
 | No wildcard imports | Google Java Style, PEP 8, Go linters (dot imports) | D2, D7 |
 | A module's interface can be read without its bodies | OCaml `.mli`, `go doc`, C# reference assemblies | D8 |
 | A changed interface re-checks its dependents only | OCaml (`.cmi`), GHC (interface hashes) | §5 |
+| Loading a module runs no code | Haskell, Elm | D11 |
+| Compiled modules are kept on disk and reused while their source is unchanged | Python (`__pycache__`), OCaml (`.cmi`, `.cmo`), GHC (`.hi`, `.o`) | D12 |
+| A fast front end keeps a cold start short | LuaJIT (a one-pass parser that emits bytecode with no syntax tree) | §7 |
 
 ## 3. Decisions
 
@@ -83,6 +86,32 @@ D7 to D10 are the AI-friendly additions. Each one makes a name, a dependency or 
 
 - The agent reading the diagnostic does not open or search a second file to find the other side.
 
+D11 and D12 keep a program of many modules as quick to start as a one-file script. In scripting languages the import system is where start-up time goes:
+- every run finds, reads and compiles each module again;
+- an import runs the module's top-level code;
+- a search path costs file-system lookups and lets a local file shadow a library module.
+
+D1 and D7 already remove the search path.
+
+**D11. Loading a module runs nothing.** A module holds only items: `fn`, `struct`, `enum`, `type`, `entry` and `test` (`Docs/reference/azri-mvp.md` §2). There is no top-level statement, global variable or initializer, and M1 adds none.
+
+- The order of the `use` lines never matters, and no module is ever seen half-initialized.
+- At run time a module costs only the loading of its code. D12 makes that cached code.
+
+**D12. `check`, `test` and `run` reuse a hash-keyed module graph.** The first run of a program writes, under `.azri/cache/` in the root's directory:
+
+- a graph file: for each module its path, the hash of its text, the hash of its `pub` interface and its `use` list;
+- one artifact per module: its checked and lowered code.
+
+The cache is keyed by the identity of the `azri` build that wrote it: one id per build, not per release. No other build reads it.
+
+A later run hashes each file of the graph (FNV-1a 64, `src/azri/hash.hpp`) and compares:
+
+- Nothing changed: no module is parsed, checked or lowered. The run loads the artifacts and starts `entry main`.
+- A module's text changed: that module is checked again. Its dependents keep their artifacts while its `pub` interface hash is unchanged, and are checked again when it changed (as in §5).
+- A missing, unreadable or inconsistent cache, or one from another `azri` build, is ignored and the full check runs. The cache changes how fast a run starts, never what it does.
+- The cache is written to a temporary file and renamed into place, so a concurrent run never reads half of one. A directory that cannot be written runs without a cache.
+
 ## 4. Diagnostics
 
 The names group of the catalog (`Docs/reference/azri-toolchain.md`) ends at AZ-E0206. M1 adds:
@@ -118,7 +147,7 @@ AZ-E0210 is an error, not a warning: the stricter default first (decide by measu
 - The limits stay per file: AZ-E0704 (800 lines) and AZ-E0705 (80 statements per body).
 - A panic report and every diagnostic give `file:line`.
 
-**Incremental checking.** A module's result is keyed by its text hash and the hashes of the `pub` interfaces of its dependencies.
+**Incremental checking.** A module's result is keyed by its text hash and the hashes of the `pub` interfaces of its dependencies. The MCP server keeps the results in memory; `check`, `test` and `run` keep them on disk (D12).
 
 - An edit inside a private body re-checks only its module.
 - An edit to a `pub` signature re-checks the module's dependents.
@@ -136,12 +165,14 @@ Each card declares `git diff --check` as its validation. The repository quality 
 | M1-3 | lowering and the VM link every module; `run` and `test` over the program; the CLI and toolchain §8 | a multi-file example in `examples/` runs and tests green on Windows and Linux |
 | M1-4 | MCP: the D6 edit gate, `explain` across files with the dependents of a `pub` item (D9), the interface view (D8), the incremental key | an edit breaking a caller in another file is refused with that caller's diagnostic; `explain` on a `pub` item lists exactly its use sites; the interface view holds no body text; the edit-check benchmark is measured on a multi-module program |
 | M1-5 | `Docs/reference/azri-compact.md`: one module section the AZRI arms read | every example in it checks |
+| M1-6 | the module graph cache of D12 for `check`, `test` and `run`; `Docs/reference/azri-toolchain.md` | a second run of an unchanged program parses and checks no module (a counter the test reads); an edit inside a private body re-checks only its module, an edit to a `pub` signature also its dependents; a corrupt cache, a cache from another `azri` build and a directory that cannot be written each run the full check with the same output; the start-up benchmark of §7 is measured |
 
-M1-2 depends on M1-1; M1-3 and M1-4 depend on M1-2; M1-5 can run beside M1-3.
+M1-2 depends on M1-1; M1-3 and M1-4 depend on M1-2; M1-5 can run beside M1-3; M1-6 depends on M1-3.
 
 ## 7. Measurement
 
 - D2 is a prediction: qualified names cost tokens and buy locality. In `scale-1`, if AZ-E0201 qualification errors plus AZ-E0207 to AZ-E0212 are more than a quarter of the AZRI arms' checker rejections, D2 is revisited with an explicit import form as the alternative.
 - D3 is revisited if private-by-default causes more than a quarter of those rejections (AZ-E0208, AZ-E0211).
 - D8 and D9 are predictions about what an agent reads. `scale-1` reports, per AZRI step, how often the interface view and `explain` are called and the bytes of source read. A tool no arm calls is a candidate for removal, not for a place in the reference.
+- D12 is a prediction about start-up. The benchmark program has 10 modules and about 5,000 lines, with the same program in Python beside it; its `entry main` returns at once. Measured: the time from the command to the return of `main`, for `azri run` cold (no cache), `azri run` warm, and `python main.py` warm (with its `__pycache__`). If warm `azri run` is slower than warm Python, D12 is revisited (what the artifact holds, what a warm run reads) before M1 is closed.
 - None of these thresholds changes H-LH1–6 or their verdict.
