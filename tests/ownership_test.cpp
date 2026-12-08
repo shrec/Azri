@@ -323,6 +323,76 @@ TEST_CASE("AZ-E0612 redundant ref on a Ref variable; the fix deletes `ref `") {
     CHECK(fixed.find("show(s: r)\n") != std::string::npos);
 }
 
+namespace {
+
+const std::string op_items = "struct Op { name: String }\n\n"
+                             "fn take_op(op: Op) -> Unit\neffects: none\n{\n}\n\n"
+                             "fn view(op: Ref<Op>) -> Unit\neffects: none\n{\n}\n\n"
+                             "fn take_n(n: Int64) -> Unit\neffects: none\n{\n}\n\n";
+
+}  // namespace
+
+TEST_CASE("an owned match binder is movable like a `let` local") {
+    clean(in_function(op_items,
+                      {"match move o {", "    Some(op) => {", "        take_op(op: move op)", "    }",
+                       "    None => {", "    }", "}"},
+                      "o: Option<Op>"));
+    // A binder of a match inside a loop body is declared in that body.
+    clean(in_function(op_items, {"let mut i: Int64 = 0", "while i < 3 {",
+                                 "    let o: Option<Op> = Some(Op { name: \"a\" })",
+                                 "    match move o {", "        Some(op) => {",
+                                 "            take_op(op: move op)", "        }", "        None => {",
+                                 "        }", "    }", "    i = i + 1", "}"}));
+    // A bare use of the binder is AZ-E0602, whose fix is now `move `.
+    const std::string bare = in_function(op_items,
+                                         {"match move o {", "    Some(op) => {",
+                                          "        take_op(op: op)", "    }", "    None => {",
+                                          "    }", "}"},
+                                         "o: Option<Op>");
+    const std::string fixed = fixed_clean(bare, only(bare, "AZ-E0602"));
+    CHECK(fixed.find("take_op(op: move op)") != std::string::npos);
+}
+
+TEST_CASE("AZ-E0601 a second use of a moved match binder") {
+    only(in_function(op_items,
+                     {"match move o {", "    Some(op) => {", "        take_op(op: move op)",
+                      "        take_op(op: move op)", "    }", "    None => {", "    }", "}"},
+                     "o: Option<Op>"),
+         "AZ-E0601");
+}
+
+TEST_CASE("`return` of an owned match binder moves it implicitly") {
+    clean("module Test\n\nstruct Op { name: String }\n\n"
+          "fn f(o: Option<Op>, d: Op) -> Op\neffects: none\n{\n"
+          "    match move o {\n        Some(op) => {\n            return op\n        }\n"
+          "        None => {\n            return d\n        }\n    }\n}\n");
+}
+
+TEST_CASE("AZ-E0603 stays for match ref binders (no fix) and copy binders (delete fix)") {
+    const std::string by_ref = in_function(
+        op_items,
+        {"match ref o {", "    Some(op) => {", "        view(op: move op)", "    }", "    None => {",
+         "    }", "}"},
+        "o: Option<Op>");
+    CHECK_FALSE(only(by_ref, "AZ-E0603").fix.has_value());
+    const std::string copy = in_function(
+        op_items,
+        {"match o {", "    Some(n) => {", "        take_n(n: move n)", "    }", "    None => {",
+         "    }", "}"},
+        "o: Option<Int64>");
+    const std::string fixed = fixed_clean(copy, only(copy, "AZ-E0603"));
+    CHECK(fixed.find("take_n(n: n)") != std::string::npos);
+}
+
+TEST_CASE("`match ref r` on a Ref variable is no AZ-E0612; AZ-E0612 stays elsewhere") {
+    const std::string items = "enum Color { Red, Green }\n\n";
+    clean(in_function(items,
+                      {"match ref r {", "    Color.Red => {", "    }", "    Color.Green => {", "    }",
+                       "}"},
+                      "r: Ref<Color>"));
+    only(in_function(items, {"let s: Ref<Color> = ref r"}, "r: Ref<Color>"), "AZ-E0612");
+}
+
 TEST_CASE("the §5.5 example gives exactly the codes the reference states") {
     const std::string items =
         "module Test\n\nstruct Image {}\n\nstruct ImageProcessor { image: Own<Image> }\n\n";

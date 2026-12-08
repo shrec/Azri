@@ -375,7 +375,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - A call supplies exactly the declared parameters, else AZ-E0308.
 - Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
 - An expression statement must have type `Unit`, else AZ-E0314 (fix: `let _: T = expr`, destroying the value at the statement's end).
-- `match` [spec: over enums, `Option` and `Result`]: the scrutinee must be an enum, `Option` or `Result`; a pattern naming another enum, a binder on a payload-less variant, or a missing binder on a payload variant is AZ-E0311. Every variant appears exactly once, with no wildcard arm: missing is AZ-E0309, duplicate AZ-E0310 (fix: delete the later arm). Binders of a copy scrutinee are copies; a non-copy scrutinee must be a temporary, `move x` (binders own the payloads) or `ref x` (each binder is `Ref<P>`), else AZ-E0602.
+- `match` [spec: over enums, `Option` and `Result`]: the scrutinee must be an enum, `Option` or `Result`; a pattern naming another enum, a binder on a payload-less variant or none on a payload variant is AZ-E0311. Every variant appears exactly once, no wildcard arm: missing is AZ-E0309, duplicate AZ-E0310 (fix: delete the later arm). Binders of a copy scrutinee are copies; a non-copy scrutinee must be a temporary, `move x` (binders own) or `ref x` (binders are `Ref<P>`), else AZ-E0602. `match r` on a `Ref<E>`/`Mut<E>` is AZ-E0311 (fix: insert `ref `).
 - `try e` [spec: propagation only when error types match]: `e` is `Result<T, E>` in a function returning `Result<U, E>` with identical `E`, or `Option<T>` in one returning `Option<U>`; its value is `T`, else it returns `Error(err)` or `None` at once. A different `E` is AZ-E0315 (fix: append `.map_error(Enum.Variant)` when exactly one variant of the function's error enum has payload type `E`); a non-`Result`/`Option` operand, or a kind unlike the return type, AZ-E0316.
 
 ```azri
@@ -385,7 +385,7 @@ enum AppError { Lex(LexError), Empty }
 fn parse_all(text: Ref<String>) -> Result<Vector<Token>, AppError>
 effects: none
 {
-    // without .map_error this line is AZ-E0315: LexError is not AppError
+    // without .map_error this line is AZ-E0315
     let tokens: Vector<Token> = try tokenize(text: text).map_error(AppError.Lex)
     return Ok(move tokens)
 }
@@ -408,10 +408,10 @@ effects: none
 No GC, no lifetime annotations, no ownership system beyond these rules [spec §6.4].
 
 - Copy types (§4.3) are duplicated when used by value; all other values move [spec].
-- Consuming positions: a `let` initializer; an assignment's right side; a call argument; a struct literal or `create` field; a variant, `Some`, `Ok` or `Error` payload; a `return` operand; the `push` argument; the receiver of `ok_or` and `map_error`. A non-copy place there is written `move place` [spec], else AZ-E0602, but `return name` of a whole local or by-value parameter moves implicitly [spec]. Temporaries (call results, literals, constructors, struct literals) move without `move`. Fix: insert `move ` if that creates no AZ-E0601, or append `.clone()` for `String` and `Shared<T>`; else none.
+- Consuming positions: a `let` initializer; an assignment's right side; a call argument; a struct literal or `create` field; a variant, `Some`, `Ok` or `Error` payload; a `return` operand; the `push` argument; the receiver of `ok_or` and `map_error`. A non-copy place there is written `move place` [spec], else AZ-E0602, but `return name` of a whole local, by-value parameter or owned binder moves implicitly [spec]. Temporaries (call results, literals, constructors, struct literals) move without `move`. Fix: insert `move ` if that creates no AZ-E0601, or append `.clone()` for `String` and `Shared<T>`; else none.
 - A `Mut<T>` variable is never moved or copied but reborrowed with `mut p`; passing it bare is AZ-E0602 (fix: insert `mut `).
-- `move` needs a whole local or by-value parameter of non-reference type, inside a loop one declared in that innermost loop body, else AZ-E0603, as is `move` of a copy type (fix: delete `move `).
-- Use after move [spec rule 3]: a forward data-flow pass over the control-flow graph marks a variable *maybe moved* after a `move` on any path; joins merge marks, loops iterate to a fixed point. Reading, `ref`, `mut` or `move` of a maybe-moved variable is AZ-E0601. Assigning a `let mut` variable re-initializes it; each execution of a `let`, and each iteration's `for` variable, is fresh, initialized and unmarked.
+- `move` needs a whole local, by-value parameter or owned binder of non-reference type, inside a loop one declared in its innermost body, else AZ-E0603, as is `move` of a `for` variable, a `match ref` binder (no fix) or a copy type (fix: delete `move `).
+- Use after move [spec rule 3]: a forward data-flow pass marks a variable *maybe moved* after a `move` on any path; joins merge marks, loops iterate to a fixed point. Reading, `ref`, `mut` or `move` of a maybe-moved variable is AZ-E0601. Assigning a `let mut` variable re-initializes it; each execution of a `let`, and each iteration's `for` variable, is fresh, initialized and unmarked.
 - Read positions never move: operator operands, receivers of non-consuming methods, the base of a field access or index, `ref`/`mut` operands, conditions, `expect`.
 - Assignment, a mutating method, or `mut place` needs a mutable root: a `let mut` local, a `Mut<T>` variable, or an `Own<T>` in a `let mut` (by-value parameters are immutable), else AZ-E0604 (fix: insert `mut ` after the root's `let`). Writing through `Ref<T>` or `Shared<T>` is AZ-E0605.
 
@@ -429,10 +429,10 @@ effects: none
 ### 5.6 References: the local rule of spec §12.5(a)
 
 - `ref place` gives `Ref<T>`, `mut place` `Mut<T>`, `T` being the place's type [spec]; a non-place operand is AZ-E0611.
-- On a `Mut<U>` variable, `mut p` gives `Mut<U>` and `ref p` `Ref<U>`. `ref p` on a `Ref<U>` variable is AZ-E0612 (`Ref` is copy: write `p`; fix deletes `ref `); `mut` on a `Ref<U>` is AZ-E0605.
+- On a `Mut<U>` variable, `mut p` gives `Mut<U>` and `ref p` `Ref<U>`. `ref p` on a `Ref<U>` variable is AZ-E0612 (`Ref` is copy: write `p`; fix deletes `ref `) except as a `match` scrutinee; `mut` on a `Ref<U>` is AZ-E0605.
 - Placement [spec rule 1]: `Ref<T>`/`Mut<T>` are only parameter, local `let` and `for` variable types; as a struct field, enum payload, return type, or any type argument (including `Ref<Ref<T>>`) they are AZ-E0606.
 - No rebinding [spec §12.5]: assigning a whole `Ref`/`Mut` variable is AZ-E0610 (no fix), as is declaring one `let mut` (fix deletes `mut `).
-- A place's root is its leading variable; when that variable is itself a `Ref` or `Mut`, that variable is locked.
+- A place's root is its leading variable; when it is itself a `Ref` or `Mut`, it is locked.
 - Live range: a `let`-bound `Ref`/`Mut`, from its `let` to the end of the last statement of its block containing a use of it (a use in a nested block or loop extends to the whole containing statement); an unbound reference (argument or receiver), to the end of its statement; a `for`'s `Ref` to its collection, the whole `for`; `match ref x`, the whole `match`.
 - Derived references: a reference derived from a reference variable `r` copies `r` (`let s: Ref<T> = r`) or is `ref`/`mut` of a place rooted at `r` (`mut r`, `ref r`, `ref r.a`, `ref r[i]`). While it is live, so is `r`: for `r`'s live range only, each use of it counts, transitively, as a use of `r` through it, never as AZ-E0607/AZ-E0608 on `r`.
 - Whole-variable lock [spec §12.5(a)]: while a `Ref` rooted at `x` is live, `x` may be read and `ref`'d, but assigning `x` or any part of it, moving it, `mut x`, or a mutating method on it is AZ-E0607. While a `Mut` rooted at `x` is live, any use of `x` not through that `Mut` is AZ-E0608. `ref s.a` locks all of `s`, with no per-field splitting [spec]. A conditional reference locks both sources [spec] (inexpressible in the MVP).

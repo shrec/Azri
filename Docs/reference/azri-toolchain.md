@@ -43,7 +43,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0308 | wrong number of arguments | none |
 | AZ-E0309 | non-exhaustive `match` (the message lists the missing variants) | none |
 | AZ-E0310 | duplicate `match` arm | delete the later arm |
-| AZ-E0311 | invalid pattern or scrutinee type | none |
+| AZ-E0311 | invalid pattern or scrutinee type | `Ref`/`Mut` scrutinee of an enum, `Option` or `Result`: insert `ref `; otherwise none |
 | AZ-E0312 | non-`Unit` function can finish without `return` | none |
 | AZ-E0313 | unreachable statement | delete the unreachable statements |
 | AZ-E0314 | non-`Unit` value discarded | prefix `let _: T = ` |
@@ -65,7 +65,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0504 | contract calls a function that has effects | none |
 | AZ-E0601 | use after move | none (a note shows the move) |
 | AZ-E0602 | non-copy place used by value without `move` (or a bare `Mut`) | insert `move `, `mut `, or `.clone()` (§5.5) |
-| AZ-E0603 | invalid `move` operand | copy type: delete `move `; otherwise none |
+| AZ-E0603 | invalid `move` operand | copy type, except a `match ref` binder: delete `move `; otherwise none |
 | AZ-E0604 | write to an immutable place | insert `mut ` in the root's `let` |
 | AZ-E0605 | write through `Ref` or `Shared` | none |
 | AZ-E0606 | `Ref`/`Mut` in a forbidden position | none |
@@ -74,7 +74,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0609 | `mut x` together with another use of `x` in one call | none |
 | AZ-E0610 | `Ref`/`Mut` variable rebound or declared `let mut` | `let mut`: delete `mut `; otherwise none |
 | AZ-E0611 | `ref`/`mut`/`move` applied to a non-place | none |
-| AZ-E0612 | redundant `ref` on a `Ref` variable | delete `ref ` |
+| AZ-E0612 | redundant `ref` on a `Ref` variable | delete `ref `; not reported on a `match` scrutinee |
 | AZ-E0701 | no `entry main` for `run`, or more than one entry | none |
 | AZ-E0703 | test block without a case, or case without `expect` | none |
 | AZ-E0704 | file longer than 800 lines | none |

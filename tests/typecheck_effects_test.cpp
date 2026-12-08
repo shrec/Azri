@@ -218,6 +218,24 @@ TEST_CASE("AZ-E0311 invalid pattern or scrutinee type") {
                                           "    }", "}"})));
 }
 
+TEST_CASE("AZ-E0311 `match r` on a Ref or Mut enum: the fix inserts `ref `") {
+    for (const char* handle : {"Ref", "Mut"}) {
+        const std::string text = "module Test\n\n" + color_items + "fn f(r: " + handle +
+                                 "<Color>) -> Unit\neffects: none\n{\n    match r {\n"
+                                 "        Color.Red => {\n        }\n        Color.Green => {\n"
+                                 "        }\n    }\n}\n";
+        const azri::Diagnostic diagnostic = only(text, "AZ-E0311");
+        CHECK(diagnostic.message.find("match ref r") != std::string::npos);
+        const std::string fixed = fixed_clean(text, diagnostic);
+        CHECK(fixed.find("match ref r {") != std::string::npos);
+    }
+    // Any other bad scrutinee type has no fix.
+    const std::string other =
+        "module Test\n\nfn f(n: Int32) -> Unit\neffects: none\n{\n    match n {\n"
+        "        Some(v) => {\n        }\n    }\n}\n";
+    CHECK_FALSE(only(other, "AZ-E0311").fix.has_value());
+}
+
 TEST_CASE("AZ-E0312 non-Unit function can finish without return") {
     only("module Test\n\nfn g() -> Int64\neffects: none\n{\n}\n", "AZ-E0312");
     only("module Test\n\nfn g(a: Bool) -> Int64\neffects: none\n{\n    if a {\n        return 1\n"

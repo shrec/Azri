@@ -33,9 +33,13 @@
 //   lowest is reported, as §2 orders grammar codes, and its fix is offered only
 //   when no other code holds there.
 // - "Local" follows §5.1, where locals, parameters and pattern binders are
-//   distinct: `move` needs a `let` local or a by-value parameter, so `move` of
-//   a binder or `for` variable is AZ-E0603, and only `return` of such a local
-//   or parameter moves implicitly.
+//   distinct: `move` needs a `let` local, a by-value parameter or a whole
+//   binder of non-reference type (a binder of `match move x` or of a temporary
+//   owns its payload), so `move` of a `for` variable, of a `match ref` binder
+//   (`Ref<P>`, no fix) or of a copy binder (delete fix) is AZ-E0603, and
+//   `return` of such a local, parameter or owned binder moves implicitly. In
+//   a `match` scrutinee `ref r` on a `Ref<U>` variable selects the match mode
+//   and is not AZ-E0612.
 // - `try p` is evaluated in its statement's slot, so `let x: T = try p`
 //   consumes the place `p`. Writing part of a maybe-moved variable is a use
 //   (AZ-E0601).

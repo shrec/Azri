@@ -90,7 +90,7 @@ private:
     void place_parts(const ast::Expr& place);
     std::uint32_t add_use(const ast::Expr& place, const ast::Expr& operand, UseKind kind,
                           Slot slot);
-    void place_op(const ast::PlaceOpExpr& op, const ast::Expr& e);
+    void place_op(const ast::PlaceOpExpr& op, const ast::Expr& e, Slot slot);
     std::uint32_t new_lock(std::uint32_t root, bool is_mut, Span origin, CallPos owner);
     void acquire_unbound(std::uint32_t lock);
 
@@ -491,7 +491,7 @@ void Builder::expr_node(const ast::Expr& e, Slot slot) {
             }
         }
     } else if (const auto* op = std::get_if<ast::PlaceOpExpr>(&e.node)) {
-        place_op(*op, e);
+        place_op(*op, e, slot);
     } else if (const auto* attempt = std::get_if<ast::TryExpr>(&e.node)) {
         if (attempt->operand) {
             expr(*attempt->operand, slot);
@@ -655,7 +655,7 @@ std::uint32_t Builder::add_use(const ast::Expr& place, const ast::Expr& operand,
     return index;
 }
 
-void Builder::place_op(const ast::PlaceOpExpr& op, const ast::Expr& e) {
+void Builder::place_op(const ast::PlaceOpExpr& op, const ast::Expr& e, Slot slot) {
     if (!op.operand) {
         return;
     }
@@ -668,7 +668,9 @@ void Builder::place_op(const ast::PlaceOpExpr& op, const ast::Expr& e) {
     const UseKind kind = op.kind == ast::PlaceOpKind::move ? UseKind::move
                          : op.kind == ast::PlaceOpKind::ref ? UseKind::ref
                                                              : UseKind::mut;
-    const std::uint32_t use = add_use(place, e, kind, Slot::read);
+    // Only a `match` scrutinee keeps its slot: there `ref` selects the match mode.
+    const std::uint32_t use =
+        add_use(place, e, kind, slot == Slot::scrutinee ? Slot::scrutinee : Slot::read);
     if (use == none || kind == UseKind::move) {
         return;
     }

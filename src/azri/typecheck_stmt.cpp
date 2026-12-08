@@ -260,10 +260,22 @@ void Checker::stmt_node(const ast::MatchStmt& n, const ast::Stmt& s) {
     if (!is_error(scrutinee)) {
         variants = match_variants(out_, scrutinee);
         if (variants.empty()) {
-            report("AZ-E0311",
-                   "invalid pattern or scrutinee type: cannot match on `" + type_text(scrutinee) +
-                       "`",
-                   n.scrutinee ? n.scrutinee->span : s.span);
+            std::string message =
+                "invalid pattern or scrutinee type: cannot match on `" + type_text(scrutinee) + "`";
+            std::optional<Fix> fix;
+            // A `Ref`/`Mut` of an enum, `Option` or `Result` is matched as `match ref r`.
+            const bool named =
+                n.scrutinee && std::holds_alternative<ast::NameExpr>(n.scrutinee->node);
+            const bool handle = named &&
+                                (scrutinee.tag == TypeTag::ref || scrutinee.tag == TypeTag::mut) &&
+                                scrutinee.args.size() == 1 &&
+                                !match_variants(out_, scrutinee.args.front()).empty();
+            if (handle) {
+                const std::uint32_t at = n.scrutinee->span.start;
+                message += "; write `match ref " + text_of(n.scrutinee->span) + "`";
+                fix = Fix{"insert `ref `", {TextEdit{Span{at, at}, "ref "}}};
+            }
+            report("AZ-E0311", message, n.scrutinee ? n.scrutinee->span : s.span, std::move(fix));
         }
     }
     const bool valid = !variants.empty();

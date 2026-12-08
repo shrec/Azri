@@ -246,7 +246,9 @@ bool UseRules::creates_use_after_move(std::uint32_t index) const {
 
 bool UseRules::movable_return(const Use& use) const {
     const LocalKind kind = ctx_.program.locals[use.local].kind;
-    return use.whole && (kind == LocalKind::let || kind == LocalKind::parameter) &&
+    return use.whole &&
+           (kind == LocalKind::let || kind == LocalKind::parameter ||
+            kind == LocalKind::pattern_binder) &&
            !is_reference(ctx_.local_type(use.local));
 }
 
@@ -266,15 +268,19 @@ void UseRules::check_move(const Use& use, Candidates& out) const {
         return;
     }
     std::optional<Fix> fix;
-    if (ctx_.typed.is_copy(*type)) {
+    const bool ref_binder = ctx_.program.locals[use.local].kind == LocalKind::pattern_binder &&
+                            is_reference(ctx_.local_type(use.local));
+    if (ctx_.typed.is_copy(*type) && !ref_binder) {
         fix = delete_fix("delete `move `", keyword_span(use));
     }
     out.push_back(make_candidate("AZ-E0603", use.operand->span, fix));
 }
 
-// §5.6 reborrowing: `ref p` on a whole `Ref<U>` variable is redundant.
+// §5.6 reborrowing: `ref p` on a whole `Ref<U>` variable is redundant, except
+// as a `match` scrutinee, where `ref` selects the match mode.
 void UseRules::check_ref(const Use& use, Candidates& out) const {
-    if (use.whole && is_tag(ctx_.local_type(use.local), TypeTag::ref)) {
+    if (use.whole && use.slot != Slot::scrutinee &&
+        is_tag(ctx_.local_type(use.local), TypeTag::ref)) {
         out.push_back(make_candidate("AZ-E0612", use.operand->span,
                                      delete_fix("delete `ref `", keyword_span(use))));
     }
@@ -387,7 +393,8 @@ bool movable(const Context& ctx, const Unit& unit, const Use& use) {
         return false;
     }
     const LocalKind kind = ctx.program.locals[use.local].kind;
-    if (kind != LocalKind::let && kind != LocalKind::parameter) {
+    if (kind != LocalKind::let && kind != LocalKind::parameter &&
+        kind != LocalKind::pattern_binder) {
         return false;
     }
     const Type* type = ctx.local_type(use.local);
