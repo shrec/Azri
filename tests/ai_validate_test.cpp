@@ -6,8 +6,10 @@
 // fails one). Builds and workspaces live under `.scratch/ai_validate_test/` of
 // the source tree and are removed when the test ends.
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -146,8 +148,8 @@ TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks")
     CHECK(lines.size() == 6);
     CHECK(outcome.out.find("the base python program already passes every hidden case") !=
           std::string::npos);
-    CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: zero") !=
-          std::string::npos);
+    CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: "
+                           "zero (stdout differs)\n") != std::string::npos);
     CHECK_FALSE(fs::exists(Scratch::directory() / "build"));
 }
 
@@ -250,4 +252,100 @@ TEST_CASE("test prints build failed with the build output when the program does 
     const Outcome unreadable = run_test(Lang::python, dir / "absent.json", dir);
     CHECK(unreadable.out.starts_with("invalid "));
     CHECK(unreadable.code == 2);
+}
+
+namespace {
+
+// Runs one case on a python program whose source is `source`. The case gets
+// `args` and expects `want_stdout` and `want_exit`; `timeout` bounds each run.
+// Returns the single result.
+azri::ai::CaseResult run_one(const std::string& source, std::vector<std::string> args,
+                             std::string want_stdout, int want_exit,
+                             std::chrono::milliseconds timeout) {
+    const fs::path dir = Scratch::directory() / "program";
+    fs::create_directories(dir);
+    REQUIRE(azri::ai::write_file(dir / "main.py", source));
+    azri::ai::Case item;
+    item.name = "probe";
+    item.args = std::move(args);
+    item.stdout_text = std::move(want_stdout);
+    item.exit_code = want_exit;
+    const std::vector<azri::ai::CaseResult> results =
+        azri::ai::run_cases(Lang::python, dir, {item}, azri::ai::default_toolchain(),
+                            Scratch::directory() / "cases", timeout);
+    REQUIRE(results.size() == 1);
+    return results.front();
+}
+
+std::size_t line_count(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::size_t count = 0;
+    std::string line;
+    while (std::getline(in, line)) {
+        ++count;
+    }
+    return count;
+}
+
+// Every run appends a line to the file named by argv[1] before doing anything else.
+const char* const logging_prefix =
+    "import sys, time, os\n"
+    "with open(sys.argv[1], 'a') as f:\n"
+    "    f.write('run\\n')\n";
+
+}  // namespace
+
+// The timeout is 5 s because a Python start on a loaded Windows host can take more than 1 s,
+// and the log line is written only after the interpreter has started.
+TEST_CASE("run_cases runs a program that never ends exactly twice and reports timeout") {
+    const Scratch scratch;
+    const fs::path log = Scratch::directory() / "runs.log";
+    const azri::ai::CaseResult result =
+        run_one(std::string(logging_prefix) + "time.sleep(60)\n", {azri::ai::path_utf8(log)}, "",
+                0, std::chrono::milliseconds(5000));
+    CHECK_FALSE(result.passed);
+    CHECK(result.timed_out);
+    CHECK(result.reason == "timeout");
+    CHECK(line_count(log) == 2);
+}
+
+TEST_CASE("run_cases runs a program that exited by itself exactly once") {
+    const Scratch scratch;
+    const fs::path log = Scratch::directory() / "runs.log";
+    const std::string source = std::string(logging_prefix) + "print('hello')\nsys.exit(3)\n";
+    const azri::ai::CaseResult wrong_exit =
+        run_one(source, {azri::ai::path_utf8(log)}, "hello\n", 0, std::chrono::milliseconds(5000));
+    CHECK_FALSE(wrong_exit.passed);
+    CHECK(wrong_exit.reason == "exit 3, want 0");
+    CHECK(line_count(log) == 1);
+
+    fs::remove(log);
+    const azri::ai::CaseResult wrong_text =
+        run_one(source, {azri::ai::path_utf8(log)}, "bye\n", 3, std::chrono::milliseconds(5000));
+    CHECK_FALSE(wrong_text.passed);
+    CHECK(wrong_text.reason == "stdout differs");
+    CHECK(line_count(log) == 1);
+
+    fs::remove(log);
+    const azri::ai::CaseResult exit_first =
+        run_one(source, {azri::ai::path_utf8(log)}, "bye\n", 0, std::chrono::milliseconds(5000));
+    CHECK(exit_first.reason == "exit 3, want 0");
+    CHECK(line_count(log) == 1);
+}
+
+TEST_CASE("run_cases passes a program that times out only on its first run") {
+    const Scratch scratch;
+    const fs::path log = Scratch::directory() / "runs.log";
+    const fs::path marker = Scratch::directory() / "marker";
+    const std::string source = std::string(logging_prefix) +
+                               "if not os.path.exists(sys.argv[2]):\n"
+                               "    open(sys.argv[2], 'w').close()\n"
+                               "    time.sleep(60)\n"
+                               "print('ok')\n";
+    const azri::ai::CaseResult result =
+        run_one(source, {azri::ai::path_utf8(log), azri::ai::path_utf8(marker)}, "ok\n", 0,
+                std::chrono::milliseconds(5000));
+    CHECK(result.passed);
+    CHECK(result.reason.empty());
+    CHECK(line_count(log) == 2);
 }

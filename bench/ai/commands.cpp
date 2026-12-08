@@ -62,12 +62,13 @@ bool all_passed(const std::vector<CaseResult>& results) {
     return true;
 }
 
+// "<name> (<reason>)" for every failed case, in case order, joined by ", ".
 std::string failed_names(const std::vector<CaseResult>& results) {
     std::string names;
     for (const CaseResult& result : results) {
         if (!result.passed) {
             names += names.empty() ? "" : ", ";
-            names += result.name;
+            names += result.name + " (" + result.reason + ")";
         }
     }
     return names;

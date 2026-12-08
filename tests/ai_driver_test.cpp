@@ -242,11 +242,12 @@ TEST_CASE("repair message shows at most 3 failing cases") {
                                    Case{"c5", {"5"}, {}, "five\n", 0}};
     const Evaluation evaluation{true,
                                 "",
-                                {CaseResult{"c1", true, 0, "one\n", false},
-                                 CaseResult{"c2", false, 3, "deux\n", false},
-                                 CaseResult{"c3", false, 0, "", false},
-                                 CaseResult{"c4", false, -1, "", true},
-                                 CaseResult{"c5", false, 0, "five?\n", false}},
+                                {CaseResult{"c1", true, 0, "one\n", false, false, ""},
+                                 CaseResult{"c2", false, 3, "deux\n", false, false, "exit 3, want 0"},
+                                 CaseResult{"c3", false, 0, "", false, false, "stdout differs"},
+                                 CaseResult{"c4", false, -1, "", true, false, "timeout"},
+                                 CaseResult{"c5", false, 0, "five?\n", false, false,
+                                            "stdout differs"}},
                                 1};
     CHECK_FALSE(azri::ai::all_passed(evaluation));
     const std::string expected = "Hidden tests failed on your program:\n"

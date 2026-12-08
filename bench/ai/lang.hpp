@@ -53,14 +53,22 @@ struct CaseResult {
     int exit_code = -1;
     std::string stdout_text;  // with every \r\n replaced by \n
     bool timed_out = false;
+    bool start_failed = false;  // the process could not start (exit -1, no timeout)
+    // Why a failed case failed, empty when it passed: "timeout", "could not
+    // start", "cannot write input file", "exit <got>, want <want>" or
+    // "stdout differs" (an exit mismatch is reported before a stdout mismatch).
+    std::string reason;
 };
 
 // Runs every case on the built program in `dir`. Case k runs in the fresh
 // directory `scratch`/case-k holding its files, which is removed afterwards.
 // A case passes when it did not time out, its exit code equals `exit`, and its
-// normalized stdout equals `stdout` byte for byte.
+// normalized stdout equals `stdout` byte for byte. A run that timed out or could
+// not start is run once more in a fresh empty directory and the second result is
+// final; a run that exited by itself is never repeated. `timeout` is per run.
 std::vector<CaseResult> run_cases(Lang lang, const std::filesystem::path& dir,
                                   const std::vector<Case>& cases, const Toolchain& tools,
-                                  const std::filesystem::path& scratch);
+                                  const std::filesystem::path& scratch,
+                                  std::chrono::milliseconds timeout = case_timeout);
 
 }  // namespace azri::ai

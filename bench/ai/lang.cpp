@@ -56,24 +56,41 @@ std::vector<std::string> run_argv(Lang lang, const fs::path& dir, const Toolchai
     return argv;
 }
 
-// Runs one case in `case_dir`, which exists and is empty.
+// Runs one case once in `case_dir`, which exists and is empty. The caller
+// decides about a retry (run_cases).
 CaseResult run_case(Lang lang, const fs::path& dir, const Case& item, const Toolchain& tools,
-                    const fs::path& case_dir) {
+                    const fs::path& case_dir, std::chrono::milliseconds timeout) {
     CaseResult result;
     result.name = item.name;
     for (const auto& [name, text] : item.files) {
         if (!write_file(case_dir / utf8_path(name), text)) {
             result.stdout_text = "cannot write input file " + name + "\n";
+            result.reason = "cannot write input file";
             return result;
         }
     }
     const ProcessResult run = run_process(run_argv(lang, dir, tools, item.args), case_dir, {},
-                                          case_timeout);
+                                          timeout);
     result.exit_code = run.exit_code;
     result.timed_out = run.timed_out;
+    result.start_failed = !run.timed_out && run.exit_code == -1;
     result.stdout_text = normalize_newlines(run.out);
     result.passed = !run.timed_out && run.exit_code == item.exit_code &&
                     result.stdout_text == item.stdout_text;
+    if (result.passed) {
+        result.start_failed = false;  // a program that really exits with -1 ran fine
+        return result;
+    }
+    if (run.timed_out) {
+        result.reason = "timeout";
+    } else if (result.start_failed) {
+        result.reason = "could not start";
+    } else if (run.exit_code != item.exit_code) {
+        result.reason = "exit " + std::to_string(run.exit_code) + ", want " +
+                        std::to_string(item.exit_code);
+    } else {
+        result.reason = "stdout differs";
+    }
     return result;
 }
 
@@ -146,17 +163,27 @@ BuildResult build(Lang lang, const fs::path& dir, const Toolchain& tools) {
 }
 
 std::vector<CaseResult> run_cases(Lang lang, const fs::path& dir, const std::vector<Case>& cases,
-                                  const Toolchain& tools, const fs::path& scratch) {
+                                  const Toolchain& tools, const fs::path& scratch,
+                                  std::chrono::milliseconds timeout) {
     std::error_code ignored;
     const fs::path program_dir = fs::absolute(dir, ignored);
     std::vector<CaseResult> results;
     for (std::size_t index = 0; index < cases.size(); ++index) {
         const fs::path case_dir =
             fs::absolute(scratch / ("case-" + std::to_string(index + 1)), ignored);
-        fs::remove_all(case_dir, ignored);
-        fs::create_directories(case_dir, ignored);
-        results.push_back(run_case(lang, program_dir, cases[index], tools, case_dir));
-        fs::remove_all(case_dir, ignored);
+        CaseResult result;
+        // A run that timed out or could not start is run once more in a fresh,
+        // empty directory; the second result is final. Any other run counts once.
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            fs::remove_all(case_dir, ignored);
+            fs::create_directories(case_dir, ignored);
+            result = run_case(lang, program_dir, cases[index], tools, case_dir, timeout);
+            fs::remove_all(case_dir, ignored);
+            if (!result.timed_out && !result.start_failed) {
+                break;
+            }
+        }
+        results.push_back(std::move(result));
     }
     fs::remove(scratch, ignored);  // only when it is empty: it may be shared
     return results;
