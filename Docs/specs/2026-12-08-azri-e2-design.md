@@ -25,14 +25,44 @@ Diagnostics in the AZRI transcripts, counted once per run: AZ-E0603 `invalid mov
 
 Helpers the models wrote themselves (once per run, 115 AZRI runs against 62 Python runs): a `split_*` function in about 15 AZRI runs and no Python run; `is_digit` 13 against 2; `contains` 2 against 0; `pad` 2 against 0. AZ-E0602 hits most often where a `String` local goes to a built-in that only reads it (`print(text: x)`, `a.concat(other: b)`).
 
+The source line behind each ownership diagnostic (181 AZRI runs, replayed from the transcripts): most AZ-E0603 hits are `print(move msg)` or `a.concat(move b)` on a `for` variable or `match ref` binder, the second step of the cycle AZ-E0602, add `move`, AZ-E0603 at a built-in that only reads. E2-01 removes that cycle. The rest are `v.push(move x)` and helper calls inside loops (`rows.push(move fields)`, `names.push(move nm)`): structure, which templates fix.
+
+Helpers still missing after E2-01 (181 AZRI runs): an ASCII test on a `byte_at` value, `is_digit(b: Int64) -> Bool` in 16 runs, `is_space` in 5, `is_letter` in 4, and `all_digits`, `is_number`, `digits_value` in 11 more, where Python has `str.isdigit()`. Money formatting (`format_cents` and kin, about 17 AZRI runs and 12 Python runs) is task domain, not library.
+
+Signature shapes with structure around the logic (once per run, user types as `T`): `(Ref<Vector<String>>, Int64) -> Result<T, String>`, one record from its fields and line number, 13 runs; `(Ref<Vector<T>>) -> ExitCode`, a report, 15; `(String) -> ExitCode`, read a file and process it, 11. The most frequent shapes, `(Int64) -> String` 39 and `(Int64) -> Bool` 30, are logic without structure.
+
 ## 3. Decisions
 
 1. **E2-01 string built-ins and read-only built-in arguments.** Add `split`, `join`, `contains`, `starts_with`, `ends_with`, `find` and `trim` (exact rules in the card). A `String` argument that a built-in only reads takes a place without `move` or `clone` and never consumes it. This removes the AZ-E0602 class at built-in calls without weakening any rule: the built-in never keeps the value.
 2. **E2-02 typed holes.** `hole` becomes an expression and a statement. `check` passes with holes and lists each one as a task: its expected type, the names in scope with their types, and the allowed effects. `run` and `test` refuse a program that still has a hole. This is the base the templates need (manifesto §11).
-3. **E2-03 templates.** Designed in its own card after E2-02 lands, keeping the owner's rules of manifesto §11: a template fixes structure and the AI writes only logic; choosing and inserting a template is deterministic (`azri skeleton`), never the AI's job; the catalog stays out of the model's context; a template is ordinary tested AZRI code that the source uses, not copies.
-4. **Reference budget.** The `azri-mvp.md` guard rises from 43,000 to 44,500 bytes, still inside G11 (about 44,800 bytes). E2-01 may add at most 900 bytes and E2-02 at most 600, so neither has to reword existing rules. A rewording that merges sentences with different tags promotes a [proposal] to [spec], which E1-02 showed.
-5. **Measured next lever, not part of this wave.** A compact reference loaded in place of the full one, as its own bench arm, measured against the full reference. It changes no rule, only what the model reads first.
+3. **E2-03 template store and `azri skeleton`**, designed in §4.
+4. **E2-04 templates over MCP.** An `azri mcp` tool `skeleton` with the CLI's arguments and outcomes, returning the new holes with the facts `check` gives; and the AZ-H0001 task of a function whose whole body is `hole` names the templates that match it (`templates` in JSON, `; templates: a, b` in text, absent when none). The model learns of a template only where one fits, so the catalog stays out of its context.
+5. **E2-05 ASCII byte classifiers.** `is_ascii_digit(byte: Int64)`, `is_ascii_letter(byte: Int64)`, `is_ascii_space(byte: Int64)` give `Bool`: `0`-`9`; `A`-`Z` and `a`-`z`; space, tab, CR and LF (the set `trim` removes). Any other value, including one outside 0..255, is `false`; no panic.
+6. **Reference budget.** The `azri-mvp.md` guard rose from 43,000 to 44,500 bytes for E2-01 and E2-02, then to 44,800, the G11 ceiling, for E2-05. E2-01 may add at most 900 bytes, E2-02 600, E2-05 250. The skeleton is documented in `azri-toolchain.md` and `azri-mcp.md`; in `azri-mvp.md` only §9 changes. A rewording that merges sentences with different tags promotes a [proposal] to [spec], which E1-02 showed. Any growth past E2 needs a removal or the compact reference.
+7. **Measured next lever, not part of this wave.** A compact reference loaded in place of the full one, as its own bench arm, measured against the full reference. It changes no rule, only what the model reads first.
 
-## 4. Measuring again
+## 4. E2-03: template store and `azri skeleton`
 
-After E2-01..03: rebuild release, run the AZRI arms on the same tasks and seed, and report first-pass, AZ-E0602/E0603 counts, helper functions written, output tokens and cost per run against first-1. Templates get their own arm (with and without `azri skeleton`), as manifesto §11 asks.
+**Store.** `templates/*.azr` in the repository, one template per file. Each file is an ordinary AZRI module that `azri check` passes with holes only; a test proves it for every file. The build embeds the files in `azri`, which reads no template file at run time. `azri skeleton --list` prints each template's name and shape; `azri skeleton --show NAME` prints its source, so a human can always open a template.
+
+**A template file.** Its first `fn` is the anchor: its signature is the template's shape, its body the structure. Every other `fn` is a part, named `<anchor>_<suffix>`, whose body is exactly `hole`: the logic the AI writes. A template may declare one placeholder type, `struct Item`, standing for one user-declared struct or enum; it is never inserted.
+
+**Matching.** `azri skeleton FILE FN`. FN must be a `fn` of FILE whose body is exactly `hole`, and FILE must check with no errors. A template matches when FN's parameter types in order and its return type equal the anchor's, with `Item` bound to one user type throughout, and FN declares every effect the anchor declares; parameter names do not matter. Exactly one match is inserted. None, or several, is a refusal that lists the candidates: the skeleton never chooses silently (manifesto §11). `--template NAME` names one, which must still match.
+
+**Insertion.** FN's `hole` body becomes the anchor body, with the anchor's parameter names renamed to FN's, `Item` replaced by the bound type, and each part name `<anchor>_<suffix>` renamed `<FN>_<suffix>`. Each part is inserted right after FN with the same renames, FN's effects and its `hole` body. The file is then formatted. A refusal changes nothing: no match, several, a part name already declared, an FN parameter named like a local of the anchor body, or a result that would not check with holes only. Exit codes as for the other commands: 0 inserted, 1 refused, 2 usage.
+
+**Copied, not called.** Manifesto §11's [proposal] keeps a template in a library, with only its call in the source. The MVP has no user generics and no function values beyond the `map_error` converter, so a library function cannot take the user's type or a part as an argument. The skeleton therefore inserts the structure as ordinary visible code (no hidden generated code, as §11 requires) plus the parts with holes; the library call form waits for generics and function values (P5). The [owner] rules hold: the template fixes the structure, the AI writes only the parts, `azri skeleton` chooses and inserts deterministically, and the catalog is not in the model's context.
+
+**Catalog v1**, from the measured shapes of §2:
+
+| name | anchor | structure | part |
+|---|---|---|---|
+| `read_file` | `(path: String) -> ExitCode`, `effects: io.fs, io.stderr` | read the file; on an error print a line naming the path and the error to stderr and return `ExitCode.Failure`; else return the part's result for the text | `read_file_text(text: Ref<String>) -> ExitCode` |
+| `parse_lines` | `(text: Ref<String>) -> Result<Vector<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty; `try` the part on the trimmed line; push the record; return `Ok` of the records | `parse_lines_record(line: Ref<String>, number: Int64) -> Result<Item, String>` |
+| `report` | `(items: Ref<Vector<Item>>) -> ExitCode`, `effects: io.stdout` | print the part's line for each item in order; return `ExitCode.Success` | `report_line(item: Ref<Item>) -> String` |
+
+The catalog grows by measurement: a template is added when its structure recurs in accepted code, and removed when unused or a source of errors.
+
+## 5. Measuring again
+
+After E2-01..05: rebuild release, run the AZRI arms on the same tasks and seed, and report first-pass, AZ-E0602/E0603 counts, helper functions written, output tokens and cost per run against first-1. Templates get their own arm (with and without `azri skeleton`), as manifesto §11 asks.

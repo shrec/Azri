@@ -4,8 +4,9 @@
 // per byte of Docs/reference/azri-mvp.md on claude-opus-5-5; the reference may
 // use at most 18,500 tokens, about 44,800 bytes. This guard was 43,000 bytes; E2
 // (Docs/specs/2026-12-08-azri-e2-design.md) raised it to 44,500 for the string
-// built-ins and typed holes, still inside G11. CR bytes are not counted, so a
-// CRLF checkout measures the same text as an LF one.
+// built-ins and typed holes, then to the G11 ceiling of 44,800 for the ASCII
+// byte classifiers. Further growth needs a removal or the compact reference.
+// CR bytes are not counted, so a CRLF checkout measures the same text as an LF one.
 
 #include <algorithm>
 #include <cstddef>
@@ -22,5 +23,5 @@ TEST_CASE("the language reference azri-mvp.md fits the G11 byte budget") {
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 44500, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; G11 budget 44500"));
+    CHECK_MESSAGE(size <= 44800, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; G11 budget 44800"));
 }
