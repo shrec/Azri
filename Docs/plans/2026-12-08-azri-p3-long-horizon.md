@@ -32,6 +32,17 @@ Token counts and code size are reported but do not decide.
   4. **escaped:** the round's evaluation failed: the delivered code did not build, a hidden case failed, or a carried case failed.
 
   Stages 1–3 come from the transcripts and stage 4 from the records. In the AZRI arms a larger share of failures stops at stage 1, and fewer reach stage 4, than in Python and C++.
+
+  **Stage patterns, fixed before chains-1.** They apply to the text of each Bash tool result in a session. A result is placed at the lowest stage whose pattern it contains:
+
+  | stage | AZRI | C++ | Python |
+  |---|---|---|---|
+  | 1 static | `build failed`; `error[AZ-E` and four digits | `build failed`; `: error:`; `undefined reference` | `build failed`; `SyntaxError`; `IndentationError`; `TabError` |
+  | 2 crash | `AZ-P` and four digits | `terminate called`; `Segmentation fault`; `Assertion failed` | `Traceback (most recent call last)` |
+  | 3 visible | a `fail <case>` line of the visible test runner | the same | the same |
+
+  The visible test runner prints only a failing program's exit code and stdout, so a crash it runs counts as stage 3 in every language alike. Stage 2 counts only crashes the model saw directly.
+- **H-LH6 total cost (the owner's prediction, 2026-12-08).** A unit's cost is the sum of `costUSD` over every session of every step, repairs and resets included. A unit that never finishes counts every session it ran. The owner predicts that the median AZRI unit costs no more than the median Python unit, although one AZRI session cost 3.4x one Python session in e2-1 (Sonnet). It is reported per model and arm beside H-LH1–5 and does not override them.
 - **Reported, not decisive:** per-step first-pass and green, and tokens per green step by step index.
 
 Each is decided by measurement on the same models, seed and arms as first-1; none is assumed.
