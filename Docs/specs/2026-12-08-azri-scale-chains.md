@@ -18,7 +18,7 @@ At that size nothing separates the languages on H-LH1–5, and only AZRI's cost 
 
 **Prerequisites.** A large AZRI program cannot be written today. AZRI caps a file at 800 lines (AZ-E0704, `max_lines` in `src/azri/typecheck.cpp`), and an MVP program is one module with no imports. The cap is part of the design: small files, with every name resolved at compile time. A large program is therefore several files. S1 needs two things first:
 
-- **M1, AZRI modules.** A program is several `.azr` files. A module names the items it uses from another module, and every name still resolves at compile time.
+- **M1, AZRI modules** (`Docs/specs/2026-12-08-azri-modules-m1.md`). A program is several `.azr` files. A module names the modules it uses and qualifies every item it takes from them, and every name still resolves at compile time.
 - **B1, multi-file benchmark projects.** A project, a step's reference edits and a session's program are a set of files, not one `main.<ext>`.
 
 **The project.**
