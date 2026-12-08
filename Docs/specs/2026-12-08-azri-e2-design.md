@@ -58,8 +58,10 @@ Signature shapes with structure around the logic (once per run, user types as `T
 | name | anchor | structure | part |
 |---|---|---|---|
 | `read_file` | `(path: String) -> ExitCode`, `effects: io.fs, io.stderr` | read the file; on an error print a line naming the path and the error to stderr and return `ExitCode.Failure`; else return the part's result for the text | `read_file_text(text: Ref<String>) -> ExitCode` |
-| `parse_lines` | `(text: Ref<String>) -> Result<Vector<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty; `try` the part on the trimmed line; push the record; return `Ok` of the records | `parse_lines_record(line: Ref<String>, number: Int64) -> Result<Item, String>` |
+| `parse_lines` | `(text: Ref<String>) -> Result<Vector<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty; `try` the part on the trimmed line; return `Ok` of the records | `parse_lines_record(records: Mut<Vector<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>`: the part pushes the record itself, so the structure never moves an `Item`, whether or not the bound type is a copy type |
 | `report` | `(items: Ref<Vector<Item>>) -> ExitCode`, `effects: io.stdout` | print the part's line for each item in order; return `ExitCode.Success` | `report_line(item: Ref<Item>) -> String` |
+
+As built (E2-03; the contract is Docs/reference/azri-toolchain.md §8.5): a part keeps FN's effects while its body is `hole`, which suppresses AZ-E0502; filling it means declaring exactly the effects its body uses, and AZ-E0502 names any extra. A catalog entry is a template, not a program, so the module-name rule AZ-E0106 does not apply to it. E2-04 lists the matching templates in the AZ-H0001 task of a whole-body hole and adds the `azri mcp` tool `skeleton`.
 
 The catalog grows by measurement: a template is added when its structure recurs in accepted code, and removed when unused or a source of errors.
 
