@@ -1,0 +1,18 @@
+module Report
+
+struct Item { value: Int64 }
+
+fn report(items: Ref<Vector<Item>>) -> ExitCode
+effects: io.stdout
+{
+    for item: Ref<Item> in items {
+        print(report_line(item: item))
+    }
+    return ExitCode.Success
+}
+
+fn report_line(item: Ref<Item>) -> String
+effects: io.stdout
+{
+    hole
+}

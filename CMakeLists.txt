@@ -26,7 +26,24 @@ add_custom_target(azri_version
 # CONFIGURE_DEPENDS) keeps parallel cards from colliding on one source list.
 file(GLOB AZRI_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/azri/*.cpp")
 list(FILTER AZRI_CORE_SOURCES EXCLUDE REGEX "/main\\.cpp$")
-add_library(azri_core STATIC ${AZRI_CORE_SOURCES})
+# Every templates/*.azr is embedded in azri_core (src/azri/skeleton.hpp) by a
+# generated source, rewritten whenever a template or the script changes. Adding a
+# template file and rebuilding adds a template; azri reads no template file at run time.
+set(AZRI_TEMPLATES_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/azri_templates.cpp")
+file(GLOB AZRI_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/templates/*.azr")
+add_custom_command(
+  OUTPUT "${AZRI_TEMPLATES_CPP}"
+  COMMAND "${CMAKE_COMMAND}"
+    "-DAZRI_TEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/templates"
+    "-DAZRI_TEMPLATES_OUTPUT=${AZRI_TEMPLATES_CPP}"
+    # The file list is part of the command, so removing a template reruns it:
+    # ninja reruns a changed command, but not one that only lost a DEPENDS entry.
+    "-DAZRI_TEMPLATE_FILES=${AZRI_TEMPLATE_FILES}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/azri_embed_templates.cmake"
+  DEPENDS ${AZRI_TEMPLATE_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/azri_embed_templates.cmake"
+  COMMENT "Embedding templates/*.azr"
+  VERBATIM)
+add_library(azri_core STATIC ${AZRI_CORE_SOURCES} "${AZRI_TEMPLATES_CPP}")
 target_include_directories(azri_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${CMAKE_CURRENT_BINARY_DIR}/generated")

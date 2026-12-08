@@ -7,6 +7,7 @@
 #include <ios>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -17,10 +18,12 @@
 #include "azri/driver.hpp"
 #include "azri/format.hpp"
 #include "azri/ir.hpp"
+#include "azri/json.hpp"
 #include "azri/lexer.hpp"
 #include "azri/lower.hpp"
 #include "azri/parser.hpp"
 #include "azri/receipts.hpp"
+#include "azri/skeleton.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
 #include "azri/version.hpp"
@@ -231,6 +234,15 @@ int command_test(const Job& job, const RunHooks& hooks) {
     return failed == 0 && executed > 0 ? exit_ok : exit_failure;
 }
 
+// Replaces the file at `path` with `text`, the one write path of `azri fmt` and
+// `azri skeleton`. False when the file cannot be written.
+bool write_file(const std::string& path, const std::string& text) {
+    std::ofstream file(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
+    file.write(text.data(), static_cast<std::streamsize>(text.size()));
+    file.close();
+    return static_cast<bool>(file);
+}
+
 int command_fmt(const Invocation& invocation, const SourceFile& source, std::ostream& err) {
     DiagnosticSink sink;
     const std::vector<Token> tokens = lex(source, sink);
@@ -244,13 +256,168 @@ int command_fmt(const Invocation& invocation, const SourceFile& source, std::ost
     if (formatted == source.text()) {
         return exit_ok;
     }
-    std::ofstream file(std::filesystem::path(invocation.path),
-                       std::ios::binary | std::ios::trunc);
-    file.write(formatted.data(), static_cast<std::streamsize>(formatted.size()));
-    file.close();
-    if (!file) {
+    if (!write_file(invocation.path, formatted)) {
         return usage_error(err, "cannot write '" + invocation.path + "'");
     }
+    return exit_ok;
+}
+
+constexpr std::string_view skeleton_usage =
+    "usage: azri skeleton [--json] <file.azr> <fn> [--template <name>]\n"
+    "       azri skeleton --list\n"
+    "       azri skeleton --show <name>\n";
+
+// A reason line followed by the skeleton usage text, exit code 2 (the form of
+// `azri mcp`: the main usage lists the file commands only).
+int skeleton_usage_error(std::ostream& err, const std::string& reason) {
+    err << "azri: " << reason << '\n' << skeleton_usage;
+    return exit_usage;
+}
+
+struct SkeletonArgs {
+    bool json = false;
+    std::string path;
+    std::string function;
+    std::optional<std::string> template_name;
+};
+
+// Splits `azri skeleton [--json] <file.azr> <fn> [--template <name>]`. Returns the
+// reason of a usage error.
+std::optional<std::string> parse_skeleton_args(std::span<const std::string_view> args,
+                                               SkeletonArgs& parsed) {
+    std::size_t index = 0;
+    if (index < args.size() && args[index] == "--json") {
+        parsed.json = true;
+        ++index;
+    }
+    if (index < args.size() && args[index].starts_with('-')) {
+        return "unknown option '" + std::string(args[index]) + "'";
+    }
+    if (args.size() - index < 2) {
+        return std::string(index == args.size() ? "missing file argument" : "missing fn argument");
+    }
+    parsed.path = std::string(args[index]);
+    parsed.function = std::string(args[index + 1]);
+    index += 2;
+    if (index < args.size() && args[index] == "--template") {
+        if (index + 1 == args.size()) {
+            return std::string("missing template name");
+        }
+        parsed.template_name = std::string(args[index + 1]);
+        index += 2;
+    }
+    if (index < args.size()) {
+        return "unexpected argument '" + std::string(args[index]) + "'";
+    }
+    if (!parsed.path.ends_with(".azr")) {
+        return "file '" + parsed.path + "' does not end in .azr";
+    }
+    return std::nullopt;
+}
+
+std::string unknown_template_reason(std::string_view name) {
+    return "unknown template '" + std::string(name) + "' (`azri skeleton --list` names the templates)";
+}
+
+// A refusal: the diagnostics behind it, then one `azri: skeleton refused: <cause>`
+// line (one JSON object under --json) and one indented line per candidate.
+void print_skeleton_refusal(const SkeletonOutcome& outcome, const SkeletonArgs& args,
+                            std::ostream& err) {
+    if (!outcome.diagnostics.empty()) {
+        const SourceFile shown(args.path, outcome.diagnostic_text);
+        emit_diagnostics(shown, outcome.diagnostics, args.json, err);
+    }
+    if (args.json) {
+        Json::Array candidates;
+        for (const std::string& line : outcome.candidates) {
+            candidates.push_back(Json::make_string(line));
+        }
+        Json::Object members;
+        members.emplace_back("refused", Json::make_string(outcome.refusal));
+        members.emplace_back("candidates", Json::make_array(std::move(candidates)));
+        err << to_json(Json::make_object(std::move(members))) << '\n';
+        return;
+    }
+    err << "azri: skeleton refused: " << outcome.refusal << '\n';
+    for (const std::string& line : outcome.candidates) {
+        err << "  " << line << '\n';
+    }
+}
+
+// The success line: the template and the new part functions.
+void print_skeleton_success(const SkeletonOutcome& outcome, bool json, std::ostream& out) {
+    if (json) {
+        Json::Array parts;
+        for (const std::string& part : outcome.parts) {
+            parts.push_back(Json::make_string(part));
+        }
+        Json::Object members;
+        members.emplace_back("inserted", Json::make_bool(true));
+        members.emplace_back("template", Json::make_string(outcome.template_name));
+        members.emplace_back("parts", Json::make_array(std::move(parts)));
+        out << to_json(Json::make_object(std::move(members))) << '\n';
+        return;
+    }
+    out << "inserted template " << outcome.template_name << ": ";
+    for (std::size_t index = 0; index < outcome.parts.size(); ++index) {
+        out << (index > 0 ? ", " : "") << outcome.parts[index];
+    }
+    out << '\n';
+}
+
+// `azri skeleton --list`, `--show <name>` and `azri skeleton <file.azr> <fn>`
+// (toolchain reference §8.1): exit 0 inserted or printed, 1 refused with the file
+// untouched, 2 usage error.
+int command_skeleton(std::span<const std::string_view> args, std::ostream& out,
+                     std::ostream& err) {
+    const std::span<const Template> catalog = embedded_templates();
+    if (!args.empty() && (args.front() == "--list" || args.front() == "--show")) {
+        const bool show = args.front() == "--show";
+        if (show && args.size() < 2) {
+            return skeleton_usage_error(err, "missing template name");
+        }
+        if (args.size() > (show ? 2U : 1U)) {
+            return skeleton_usage_error(err, "unexpected argument '" +
+                                                 std::string(args[show ? 2U : 1U]) + "'");
+        }
+        if (!show) {
+            for (const Template& entry : catalog) {
+                out << describe_template(entry) << '\n';
+            }
+            return exit_ok;
+        }
+        const Template* entry = find_template(catalog, args[1]);
+        if (entry == nullptr) {
+            return skeleton_usage_error(err, unknown_template_reason(args[1]));
+        }
+        out << entry->source;
+        return exit_ok;
+    }
+    SkeletonArgs parsed;
+    if (const std::optional<std::string> reason = parse_skeleton_args(args, parsed)) {
+        return skeleton_usage_error(err, *reason);
+    }
+    if (parsed.template_name && find_template(catalog, *parsed.template_name) == nullptr) {
+        return skeleton_usage_error(err, unknown_template_reason(*parsed.template_name));
+    }
+    std::string text;
+    if (const std::optional<std::string> reason = read_file(parsed.path, text)) {
+        return skeleton_usage_error(err, "cannot read '" + parsed.path + "': " + *reason);
+    }
+    const SourceFile source(parsed.path, std::move(text));
+    std::optional<std::string_view> wanted;
+    if (parsed.template_name) {
+        wanted = std::string_view(*parsed.template_name);
+    }
+    const SkeletonOutcome outcome = insert_skeleton(source, parsed.function, wanted, catalog);
+    if (!outcome.inserted) {
+        print_skeleton_refusal(outcome, parsed, err);
+        return exit_failure;
+    }
+    if (!write_file(parsed.path, outcome.text)) {
+        return skeleton_usage_error(err, "cannot write '" + parsed.path + "'");
+    }
+    print_skeleton_success(outcome, parsed.json, out);
     return exit_ok;
 }
 
@@ -275,6 +442,9 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
     if (args.front() == "--version") {
         out << "azri " << version << '\n';
         return exit_ok;
+    }
+    if (args.front() == "skeleton") {
+        return command_skeleton(args.subspan(1), out, err);
     }
     if (!is_command(args.front())) {
         return usage_error(err, "unknown command '" + std::string(args.front()) + "'");

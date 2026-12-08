@@ -116,6 +116,9 @@ azri check [--json] <file.azr>
 azri run   [--json] <file.azr> [program-args...]
 azri test  [--json] <file.azr>
 azri fmt   <file.azr>
+azri skeleton [--json] <file.azr> <fn> [--template <name>]
+azri skeleton --list
+azri skeleton --show <name>
 azri mcp   [<dir>]
 ```
 
@@ -128,6 +131,7 @@ azri mcp   [<dir>]
 - A hole is a task for `check` (AZ-H0001, §7.4) and a refusal for `run` and `test` (AZ-E0111) [proposal]. The hole report is the last stage, after layout, and runs only for a program without errors, so `azri fmt` and `check` never block on a hole.
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
 - The source path must end in `.azr` [spec: owner decision].
+- `skeleton` inserts the structure of a tested template into a function whose body is `hole`, deterministically; §8.5 is its contract [proposal].
 - `mcp` serves the workspace at `<dir>` (default: the current directory) to an MCP host: JSON-RPC 2.0 over stdin and stdout, one message per line, until stdin ends; then it exits 0 [spec §6.2]. Its seven tools (`read`, `edit`, `transaction`, `check`, `test`, `run`, `explain`) are the only way the host changes a program; `Docs/reference/azri-mcp.md` is their contract. stdout carries only protocol messages. A second argument, or a `<dir>` that is not a directory, is a usage error on stderr (`usage: azri mcp [<dir>]`), exit 2, before anything is served. `run` and `test` through `mcp` stop after 100,000,000 VM instructions with AZ-P0010; the commands above have no such limit [proposal].
 - `azri --version` prints `azri <version>` to stdout and exits 0. `<version>` is `<project version>+<commit>`: `<commit>` is the first 12 hex digits of git HEAD of the source tree, captured on every build (not at configure time), with `.dirty` appended when tracked files differ from HEAD; without git or a repository it is `unknown` (`azri 0.0.0+0123456789ab`, `azri 0.0.0+0123456789ab.dirty`, `azri 0.0.0+unknown`). A build where nothing changed rewrites nothing. This lets an agent tell a stale binary from the current source. A missing or unknown command keeps P0's usage error, exit 2; the usage text lists the file commands only [proposal: P0 contract kept].
 
@@ -135,15 +139,15 @@ azri mcp   [<dir>]
 
 | Code | Meaning | Tag |
 |---|---|---|
-| 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version`. mcp: stdin ended | [proposal] |
-| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. mcp: stdout failed | [proposal]; "zero executed is not a pass" [spec §6.8] |
-| 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode | [proposal] |
+| 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version`. mcp: stdin ended. skeleton: inserted, or `--list` or `--show` printed | [proposal] |
+| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. mcp: stdout failed. skeleton: refused, nothing changed | [proposal]; "zero executed is not a pass" [spec §6.8] |
+| 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode; for skeleton also a template name that is not in the catalog | [proposal] |
 | 3 | at least one error diagnostic; nothing was executed | [proposal] |
 | 4 | runtime panic | [proposal] |
 
 ### 8.3 Streams
 
-- stdout carries only program output (`print`), the `test` report and `--version`; stderr carries diagnostics, panic reports, usage errors (a reason line followed by the usage text, as in P0) and `print_error` output [proposal]. Under `azri mcp`, stdout carries only protocol messages: a tool's diagnostics and its program's stdout and stderr travel inside the tool result (`Docs/reference/azri-mcp.md`), and only a usage error before serving goes to stderr.
+- stdout carries only program output (`print`), the `test` report, the `skeleton` result (§8.5) and `--version`; stderr carries diagnostics, panic reports, usage errors (a reason line followed by the usage text, as in P0) and `print_error` output [proposal]. Under `azri mcp`, stdout carries only protocol messages: a tool's diagnostics and its program's stdout and stderr travel inside the tool result (`Docs/reference/azri-mcp.md`), and only a usage error before serving goes to stderr.
 - A text diagnostic with a fix prints, after its `  fix: <title>` line, one line per edit of that fix, in order [proposal]: `    edit <line>:<col>-<line>:<col>: <replacement>`, the span as in the diagnostic line and the replacement as a JSON string literal (quotes, backslashes and control characters escaped, as in `--json`). An empty replacement is a deletion; an empty span is an insertion. A replacement longer than 200 bytes prints as `<N bytes>` instead, so AZ-E0007, which replaces the whole file, stays one short line. `--json` output is unchanged: it always carries the whole replacement. Example, the fix of AZ-E0101 for `Some(v) => expect v == 5` in a test case (the second edit closes the block):
 
 ```text
@@ -192,3 +196,31 @@ pass calculate "precedence"
 pass calculate "division by zero"
 test result: 2 passed, 0 failed, 2 executed
 ```
+
+### 8.5 `azri skeleton`: the template store
+
+```text
+azri skeleton [--json] <file.azr> <fn> [--template <name>]
+azri skeleton --list
+azri skeleton --show <name>
+```
+
+A function whose body is `hole` gets a tested structure, and the AI writes only the logic of the parts [proposal; owner rules of manifesto §11: the template fixes the structure, selection and insertion are deterministic, the catalog stays out of the model's context].
+
+- **The store.** The templates are the files `templates/*.azr` of the source tree, one template per file, named like the file without `.azr`. The build embeds them in `azri` (adding a file and rebuilding adds a template; `azri` reads no template file at run time). A template is an ordinary AZRI module that `azri check` passes with holes only: its first `fn` is the anchor (signature = the template's shape, body = the structure); every other `fn` is a part named `<anchor>_<suffix>` whose body is exactly `hole`, the logic the AI writes; at most one `struct Item` is the placeholder for one user struct or enum and is never inserted.
+- **Matching.** `<fn>` must be a `fn` of the file whose body is exactly `hole` (no other statement, no comment), and the file must check with no errors. A template matches when the parameter types of `<fn>` in order and its return type equal the anchor's, with `Item` standing for one user-declared struct or enum throughout, and `<fn>` declares every effect the anchor declares (it may declare more). Parameter names do not matter. Exactly one match is inserted. None, or several, is a refusal that lists candidates, one `name: shape` line each (all templates when none matches, the matching ones when several do): the command never chooses silently. `--template <name>` names one template, which must still match, else the refusal says why (`its parameter types or return type differ from <shape>`, or `the function does not declare <effects>`).
+- **Insertion.** The `hole` body of `<fn>` becomes the anchor body with the anchor's parameter names renamed to `<fn>`'s, `Item` to the bound type, and each part name `<anchor>_<suffix>` to `<fn>_<suffix>`. Each part is inserted right after `<fn>` (template order) with `<fn>`'s effects, the template's parameter and return types and the body `hole`. The file is then formatted and written through the same path as `azri fmt`. The structure is copied as ordinary visible code, not called: the MVP has no user generics or function values (reference §9). Filling a part means declaring exactly the effects its body uses, so the part's `effects:` line is edited with its body (AZ-E0502 names the extras, with a fix).
+- **Refusals** change nothing: FILE with an error (its diagnostics are printed first), `<fn>` missing or its body not exactly `hole` (so a second run on the same `<fn>` refuses), no template or several matching, `--template` naming a template that does not match, a part name `<fn>_<suffix>` already declared, a parameter of `<fn>` named like a local of the anchor body (`let` names, `for` variables, `match` binders), and a result that would not parse or check with no error.
+- **Output.** Success prints to stdout `inserted template <name>: <part>, <part>` (`{"inserted":true,"template":"<name>","parts":["<part>"]}` under `--json`). A refusal prints to stderr, after any diagnostics, `azri: skeleton refused: <cause>` and one indented candidate line each (`{"refused":"<cause>","candidates":["<name>: <shape>"]}` under `--json`, diagnostics as in §7.3).
+- **Exit codes.** 0 inserted (or `--list`, `--show` printed); 1 refused, the file untouched; 2 usage error, with the reason line and the usage text of the three forms above on stderr: a missing, unknown or extra argument, a file that is missing, unreadable or without `.azr`, or a template name that is not in the catalog (`--template` and `--show`: an unknown name is a wrong argument, not a refusal; a known name that does not match is a refusal, exit 1). The main usage text of §8.1 lists the file commands only, as for `mcp`.
+- **`--list`** prints one line per template in name order: `<name>: (<parameter types>) -> <return type>; effects: <effects>` (`none` when empty), `Item` shown as written. **`--show <name>`** prints that template's source byte for byte, so a human can always open a template.
+
+Catalog v1, from the measured shapes of `Docs/specs/2026-12-08-azri-e2-design.md` §2:
+
+| name | shape | structure | part |
+|---|---|---|---|
+| `parse_lines` | `(Ref<String>) -> Result<Vector<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty (CRLF included); `try` the part on the trimmed line, which pushes the record onto the vector; return `Ok` of the records in order | `<fn>_record(records: Mut<Vector<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>` |
+| `read_file` | `(String) -> ExitCode`, `effects: io.stderr, io.fs` | read the file; on an error print `<path>: <error name>` to stderr and return `ExitCode.Failure`; else return the part's result for the text | `<fn>_text(text: Ref<String>) -> ExitCode` |
+| `report` | `(Ref<Vector<Item>>) -> ExitCode`, `effects: io.stdout` | print the part's line for each item in order; return `ExitCode.Success` | `<fn>_line(item: Ref<Item>) -> String` |
+
+The catalog grows by measurement: a template is added when its structure recurs in accepted code, and removed when unused or a source of errors.
