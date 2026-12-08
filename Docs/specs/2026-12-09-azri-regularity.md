@@ -72,6 +72,8 @@ Either outcome is recorded with its numbers in `Docs/measurements/2026-12-07-p3.
 
 Each runs only after its own spec states hypothesis, arms and decision rule.
 
+**Optimization rule (owner, 2026-12-09).** Every cost is an optimization target: model tokens, and also source bytes and lexer tokens, because a script's source is text and a leaner tokenization means less memory and less parser work on large scripts. Fewer tokens is never a goal in itself. A reduction is adopted only when it keeps the language's core design and correctness, repair rounds and bug surface do not get worse. A compression that confuses the model or widens the bug surface is rejected, whatever it saves.
+
 - **R2, method or function:** one rule for what is called as a method (AZ-E0201 from `checked_add`).
 - **G1, checked agreement:** optional restatements beyond names (an expected type or effect at a call), verified by the checker. Hypothesis: errors move from the test stage to the check stage (the stage-4 table of the chain report).
 - **G2, labels only where roles could be confused:** names required only when two parameters share a type.
@@ -85,7 +87,7 @@ From Georgian numerals, where one root derives a closed set of regular forms: �
 Considered and not run: base-20 number words. AZRI writes numbers as decimal digits, so there is nothing for a model to derive, and decimal is the more regular system by this spec's own criterion.
 
 - **E1, provenance (from evidentiality: მოვიდა, "came", against მოსულა, "came, as found or reported"):** a value read from input has a different form from one the program has checked, and only the checked form reaches the logic. Hypothesis: fewer error-path bugs (B3: malformed input, bad arguments). Gated on the chains-1 table like N1 and N2.
-- **C2, compression (list 3): the model writes only what the checker cannot compute.** Today a `let` carries its type (AZ-E0104) and a function its `effects:` (AZ-E0102), though the checker computes both and its fixes insert them. Arm `azri-inferred`: both may be omitted and are then inferred; when written they are checked, the short and the full form again, as in `optional-names`. A human reader gets them back on demand from the tooling. Fewer tokens is a win when nothing else gets worse (compact-1 was adopted on that basis). **Adopt when, in each model:** first-pass, green and repair rounds are not worse than the control, the median output tokens per run fall by at least 5%, and the median cost per run is not higher. Runs after R1 is decided, on the same 47 tasks with the control in the same measurement.
+- **C2, compression (list 3): the model writes only what the checker cannot compute.** Today a `let` carries its type (AZ-E0104) and a function its `effects:` (AZ-E0102), though the checker computes both and its fixes insert them. Arm `azri-inferred`: both may be omitted and are then inferred; when written they are checked, the short and the full form again, as in `optional-names`. A human reader gets them back on demand from the tooling. **Adopt when, in each model:** first-pass, green and repair rounds are not worse than the control, the median output tokens per run fall by at least 5%, and the median cost per run is not higher. Reported alongside: source bytes and lexer tokens of the green programs, and their parse time. An adopted C2 is re-read against the chains' bug-surface table and reverted if the surface grows. Runs after R1 is decided, on the same 47 tasks with the control in the same measurement.
 
 ### Triage of the Georgian-paradigm list (2026-12-09)
 
