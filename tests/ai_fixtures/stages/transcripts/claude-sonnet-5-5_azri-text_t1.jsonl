@@ -1,0 +1,10 @@
+{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":"build failed\nerror[AZ-E0301]: main.azr:4:5: unknown name 'x'\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","is_error":true,"content":"fail add\n  expected exit 0, got 1\n  expected stdout:\n3\n  actual stdout:\n\n0/1 passed\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu3","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu3","content":"panic[AZ-P0004]: main.azr:9:5: require failed\n  at main main.azr:9:5\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu4","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu4","content":"pass add\n1/1 passed\n"}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":4}

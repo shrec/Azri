@@ -777,7 +777,7 @@ ParsedRecords parse_records(std::string_view text) {
     return out;
 }
 
-std::string render_report(const std::vector<Json>& records) {
+std::string render_report(const std::vector<Json>& records, const TranscriptReader& transcripts) {
     const Collected data = collect(records);
     const Models models = group(data.runs);
     std::string out = "# AZRI AI benchmark report\n\n";
@@ -791,6 +791,7 @@ std::string render_report(const std::vector<Json>& records) {
     out += render_pairs(models);
     out += render_diagnostics(models);
     out += render_chains(chain_runs(data.runs));  // "" without chain records
+    out += render_stages(records, transcripts);   // "" without --transcripts
     out += render_gate(models);
     return out;
 }

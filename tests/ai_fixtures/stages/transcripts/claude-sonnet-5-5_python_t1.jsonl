@@ -1,0 +1,12 @@
+{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":"build failed\n  File \"main.py\", line 3\n    total = (\nSyntaxError: '(' was never closed\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","is_error":true,"content":[{"type":"text","text":"fail zero\n  expected exit 0, got 1\n  expected stdout:\n0\n  actual stdout:\n\n0/1 passed\n"}]}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu3","name":"Read","input":{"file_path":"main.py"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu3","content":"SyntaxError: this is the text of a file, not a Bash result\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu4","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu4","content":"pass zero\n1/1 passed\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu5","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu5","content":"Traceback (most recent call last):\n  File \"main.py\", line 7, in <module>\nZeroDivisionError: division by zero\n"}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":5}

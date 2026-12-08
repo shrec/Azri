@@ -1,0 +1,7 @@
+{"type":"system","subtype":"init","model":"claude-sonnet-5-5"}
+this line is not JSON and is skipped
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","is_error":true,"content":"fail sub\n  expected exit 0, got 1\n  expected stdout:\n1\n  actual stdout:\n\n0/1 passed\n"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"bash test.sh"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","is_error":true,"content":"fail sub\n  expected exit 0, got 1\n  expected stdout:\n1\n  actual stdout:\n\n0/1 passed\n"}]}}
+{"type":"result","subtype":"success","is_error":false,"num_turns":2}

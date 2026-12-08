@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "azri/json.hpp"
+#include "report_stages.hpp"
 
 namespace azri::ai {
 
@@ -56,7 +57,9 @@ struct ParsedRecords {
 ParsedRecords parse_records(std::string_view text);
 
 // The Markdown report. Unusable records are listed in a section of their own and
-// left out of every table.
-std::string render_report(const std::vector<Json>& records);
+// left out of every table. With a `transcripts` reader (`--transcripts <dir>`) the
+// section "## Stages" is added before the stop gate (report_stages.hpp); without one
+// the report is what it was.
+std::string render_report(const std::vector<Json>& records, const TranscriptReader& transcripts = {});
 
 }  // namespace azri::ai

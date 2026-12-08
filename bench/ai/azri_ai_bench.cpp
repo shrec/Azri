@@ -54,7 +54,7 @@ constexpr std::string_view usage =
     "                         [--jobs 1] [--results <file>] [--transcripts <dir>] [--work <dir>]\n"
     "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
-    "       azri_ai_bench report <runs.jsonl>\n"
+    "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
@@ -196,12 +196,14 @@ std::optional<std::string> read_file(const std::filesystem::path& path) {
     return buffer.str();
 }
 
-// `report <runs.jsonl>`: exit 0 with the report on stdout; exit 1 with one line per
-// malformed record on stderr and no report; exit 2 for a usage error or an
-// unreadable file.
+// `report <runs.jsonl> [--transcripts <dir>]`: exit 0 with the report on stdout; exit 1
+// with one line per malformed record on stderr and no report; exit 2 for a usage error
+// or an unreadable file. With --transcripts the report adds the section "## Stages"; a
+// transcript file that cannot be read is counted there, never an error.
 int report(std::span<const std::string_view> args) {
-    if (args.size() != 1) {
-        return usage_error("report needs exactly one argument: <runs.jsonl>");
+    const bool with_transcripts = args.size() == 3 && args[1] == "--transcripts";
+    if (args.size() != 1 && !with_transcripts) {
+        return usage_error("report needs <runs.jsonl> and optionally --transcripts <dir>");
     }
     const std::string name(args.front());
     if (name.starts_with("--")) {
@@ -223,7 +225,14 @@ int report(std::span<const std::string_view> args) {
         }
         return 1;
     }
-    std::cout << azri::ai::render_report(parsed.records);
+    azri::ai::TranscriptReader transcripts;
+    if (with_transcripts) {
+        const std::filesystem::path dir = azri::ai::utf8_path(std::string(args[2]));
+        transcripts = [dir](const std::string& file) {
+            return read_file(dir / azri::ai::utf8_path(file));
+        };
+    }
+    std::cout << azri::ai::render_report(parsed.records, transcripts);
     return 0;
 }
 

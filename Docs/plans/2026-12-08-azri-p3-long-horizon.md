@@ -116,7 +116,7 @@ When chain records are present, `report` adds a chain section per (model, arm), 
 4. Finding a bug (to add): for the steps whose first round failed, the rounds and the summed round `seconds` from the first failed round until green. Reported as a median and a count per value, per arm, with `bugfix` steps also shown separately.
 5. How early (to add):
    - stage 4, from the records: rounds whose build failed, rounds that built but failed a hidden case, and rounds with a failing carried case;
-   - stages 1–3, from the transcripts: failures per stage, and each stage's share of all failures, per arm.
+   - stages 1–3, from the transcripts: failures per stage, and each stage's share of all failures, per arm (implemented, card LH-8: `report <runs.jsonl> --transcripts <dir>` adds the section `## Stages`; its patterns are the table under H-LH5, repeated with their sources in `Docs/measurements/2026-12-07-p3.md`, section Report).
 6. Reported, not decisive (implemented):
    - first-pass and green by step index;
    - mean horizon (steps green in a row from step 1, per unit);
