@@ -1,0 +1,353 @@
+module Main
+
+fn is_name_byte(byte: Int64) -> Bool
+effects: none
+{
+    return ((byte >= 97) && (byte <= 122)) || ((byte >= 48) && (byte <= 57)) || (byte == 45)
+}
+
+fn is_name(text: Ref<String>) -> Bool
+effects: none
+{
+    let length: Int64 = text.length()
+    if length == 0 {
+        return false
+    }
+    let mut index: Int64 = 0
+    while index < length {
+        if !is_name_byte(byte: text.byte_at(index)) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if start < length {
+        lines.push(text.slice(start, length))
+    }
+    return lines
+}
+
+fn split_fields(line: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut fields: Vector<String> = Vector<String>.empty()
+    let length: Int64 = line.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if line.byte_at(index) == 32 {
+            if index > start {
+                fields.push(line.slice(start, index))
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if length > start {
+        fields.push(line.slice(start, length))
+    }
+    return fields
+}
+
+fn find_name(names: Ref<Vector<String>>, name: Ref<String>) -> Int64
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < names.length() {
+        if names[index] == name.value {
+            return index
+        }
+        index = index + 1
+    }
+    return -1
+}
+
+fn parse_line(line: Ref<String>, number: Int64, names: Mut<Vector<String>>, owners: Mut<Vector<Int64>>, dep_names: Mut<Vector<String>>, dep_lines: Mut<Vector<Int64>>) -> String
+effects: none
+{
+    let fields: Vector<String> = split_fields(line: line)
+    if fields.length() == 0 {
+        return ""
+    }
+    let prefix: String = "error: line ".concat(number.to_string())
+    let head_length: Int64 = fields[0].length()
+    if (head_length < 2) || (fields[0].byte_at(head_length - 1) != 58) {
+        return prefix.concat(": bad syntax")
+    }
+    let name: String = fields[0].slice(0, head_length - 1)
+    if !is_name(text: ref name) {
+        return prefix.concat(": bad syntax")
+    }
+    let mut index: Int64 = 1
+    while index < fields.length() {
+        if !is_name(text: ref fields[index]) {
+            return prefix.concat(": bad syntax")
+        }
+        index = index + 1
+    }
+    if find_name(names: ref names, name: ref name) >= 0 {
+        return prefix.concat(": duplicate ").concat(name.clone())
+    }
+    let owner: Int64 = names.length()
+    names.push(name.clone())
+    let mut position: Int64 = 1
+    while position < fields.length() {
+        owners.push(owner)
+        dep_names.push(fields[position].clone())
+        dep_lines.push(number)
+        position = position + 1
+    }
+    return ""
+}
+
+fn parse_file(text: Ref<String>, names: Mut<Vector<String>>, owners: Mut<Vector<Int64>>, dep_names: Mut<Vector<String>>, dep_lines: Mut<Vector<Int64>>) -> String
+effects: none
+{
+    let lines: Vector<String> = split_lines(text: text)
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        let problem: String = parse_line(line: ref lines[index], number: index + 1, names: mut names, owners: mut owners, dep_names: mut dep_names, dep_lines: mut dep_lines)
+        if problem.length() > 0 {
+            return problem
+        }
+        index = index + 1
+    }
+    return ""
+}
+
+fn resolve(names: Ref<Vector<String>>, dep_names: Ref<Vector<String>>, dep_lines: Ref<Vector<Int64>>, targets: Mut<Vector<Int64>>) -> String
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < dep_names.length() {
+        let target: Int64 = find_name(names: names, name: ref dep_names[index])
+        if target < 0 {
+            return "error: line ".concat(dep_lines[index].to_string()).concat(": unknown ").concat(dep_names[index].clone())
+        }
+        targets.push(target)
+        index = index + 1
+    }
+    return ""
+}
+
+fn next_dep(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>, node: Int64, after: Int64) -> Int64
+effects: none
+{
+    let mut best: Int64 = -1
+    let mut index: Int64 = 0
+    while index < owners.length() {
+        let target: Int64 = targets[index]
+        let mut usable: Bool = owners[index] == node
+        if usable && (after >= 0) {
+            usable = names[target] > names[after]
+        }
+        if usable && (best >= 0) {
+            usable = names[target] < names[best]
+        }
+        if usable {
+            best = target
+        }
+        index = index + 1
+    }
+    return best
+}
+
+fn smallest_unvisited(names: Ref<Vector<String>>, visited: Ref<Vector<Bool>>) -> Int64
+effects: none
+{
+    let mut best: Int64 = -1
+    let mut index: Int64 = 0
+    while index < names.length() {
+        if !visited[index] {
+            if (best < 0) || (names[index] < names[best]) {
+                best = index
+            }
+        }
+        index = index + 1
+    }
+    return best
+}
+
+fn cycle_from(path: Ref<Vector<Int64>>, start: Int64) -> Vector<Int64>
+effects: none
+{
+    let mut members: Vector<Int64> = Vector<Int64>.empty()
+    let mut found: Bool = false
+    let mut index: Int64 = 0
+    while index < path.length() {
+        if path[index] == start {
+            found = true
+        }
+        if found {
+            members.push(path[index])
+        }
+        index = index + 1
+    }
+    return members
+}
+
+fn find_cycle(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>) -> Vector<Int64>
+effects: none
+{
+    let mut visited: Vector<Bool> = Vector<Bool>.empty()
+    let mut on_path: Vector<Bool> = Vector<Bool>.empty()
+    let mut index: Int64 = 0
+    while index < names.length() {
+        visited.push(false)
+        on_path.push(false)
+        index = index + 1
+    }
+    let mut path: Vector<Int64> = Vector<Int64>.empty()
+    let mut last: Vector<Int64> = Vector<Int64>.empty()
+    let mut cycle: Vector<Int64> = Vector<Int64>.empty()
+    let mut root: Int64 = smallest_unvisited(names: names, visited: ref visited)
+    while (root >= 0) && (cycle.length() == 0) {
+        visited[root] = true
+        on_path[root] = true
+        path.push(root)
+        last.push(-1)
+        while (path.length() > 0) && (cycle.length() == 0) {
+            let top: Int64 = path.length() - 1
+            let dep: Int64 = next_dep(names: names, owners: owners, targets: targets, node: path[top], after: last[top])
+            if dep < 0 {
+                on_path[path[top]] = false
+                let _: Option<Int64> = path.pop()
+                let _: Option<Int64> = last.pop()
+            } else if on_path[dep] {
+                cycle = cycle_from(path: ref path, start: dep)
+            } else {
+                last[top] = dep
+                if !visited[dep] {
+                    visited[dep] = true
+                    on_path[dep] = true
+                    path.push(dep)
+                    last.push(-1)
+                }
+            }
+        }
+        root = smallest_unvisited(names: names, visited: ref visited)
+    }
+    return cycle
+}
+
+fn describe_cycle(names: Ref<Vector<String>>, cycle: Ref<Vector<Int64>>) -> String
+effects: none
+{
+    let mut start: Int64 = 0
+    let mut index: Int64 = 1
+    while index < cycle.length() {
+        if names[cycle[index]] < names[cycle[start]] {
+            start = index
+        }
+        index = index + 1
+    }
+    let mut line: String = "cycle: "
+    let mut step: Int64 = 0
+    while step < cycle.length() {
+        let position: Int64 = (start + step) % cycle.length()
+        line = line.concat(names[cycle[position]].clone()).concat(" -> ")
+        step = step + 1
+    }
+    return line.concat(names[cycle[start]].clone())
+}
+
+fn is_ready(owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>, printed: Ref<Vector<Bool>>, node: Int64) -> Bool
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < owners.length() {
+        if (owners[index] == node) && (!printed[targets[index]]) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn print_order(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>) -> Unit
+effects: io.stdout
+{
+    let mut printed: Vector<Bool> = Vector<Bool>.empty()
+    let mut index: Int64 = 0
+    while index < names.length() {
+        printed.push(false)
+        index = index + 1
+    }
+    let mut done: Int64 = 0
+    while done < names.length() {
+        let mut best: Int64 = -1
+        let mut candidate: Int64 = 0
+        while candidate < names.length() {
+            if (!printed[candidate]) && is_ready(owners: owners, targets: targets, printed: ref printed, node: candidate) {
+                if (best < 0) || (names[candidate] < names[best]) {
+                    best = candidate
+                }
+            }
+            candidate = candidate + 1
+        }
+        printed[best] = true
+        print(names[best].clone())
+        done = done + 1
+    }
+}
+
+fn run_text(text: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    let mut names: Vector<String> = Vector<String>.empty()
+    let mut owners: Vector<Int64> = Vector<Int64>.empty()
+    let mut dep_names: Vector<String> = Vector<String>.empty()
+    let mut dep_lines: Vector<Int64> = Vector<Int64>.empty()
+    let problem: String = parse_file(text: text, names: mut names, owners: mut owners, dep_names: mut dep_names, dep_lines: mut dep_lines)
+    if problem.length() > 0 {
+        print(problem.clone())
+        return ExitCode.Failure
+    }
+    let mut targets: Vector<Int64> = Vector<Int64>.empty()
+    let unknown: String = resolve(names: ref names, dep_names: ref dep_names, dep_lines: ref dep_lines, targets: mut targets)
+    if unknown.length() > 0 {
+        print(unknown.clone())
+        return ExitCode.Failure
+    }
+    let cycle: Vector<Int64> = find_cycle(names: ref names, owners: ref owners, targets: ref targets)
+    if cycle.length() > 0 {
+        print(describe_cycle(names: ref names, cycle: ref cycle))
+        return ExitCode.Failure
+    }
+    print_order(names: ref names, owners: ref owners, targets: ref targets)
+    return ExitCode.Success
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 1 {
+        print("usage: deporder <file>")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    match move loaded {
+        Ok(text) => return run_text(text: ref text)
+        Error(_) => {
+            print("error: cannot read ".concat(words[0].clone()))
+            return ExitCode.Failure
+        }
+    }
+}

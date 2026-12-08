@@ -1,0 +1,218 @@
+module Main
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn digits_value(text: Ref<String>, start: Int64, end: Int64) -> Int64
+effects: none
+{
+    if start >= end {
+        return -1
+    }
+    let mut value: Int64 = 0
+    let mut index: Int64 = start
+    while index < end {
+        let byte: Int64 = text.byte_at(index)
+        if !is_digit(byte: byte) {
+            return -1
+        }
+        value = (value * 10) + (byte - 48)
+        index = index + 1
+    }
+    return value
+}
+
+fn parse_principal(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    let mut point: Int64 = length
+    if (length >= 3) && (text.byte_at(length - 3) == 46) {
+        point = length - 3
+    }
+    if (point < 1) || (point > 7) {
+        return 0
+    }
+    let whole: Int64 = digits_value(text: text, start: 0, end: point)
+    if whole < 0 {
+        return 0
+    }
+    if point == length {
+        return whole * 100
+    }
+    let fraction: Int64 = digits_value(text: text, start: point + 1, end: length)
+    if fraction < 0 {
+        return 0
+    }
+    return (whole * 100) + fraction
+}
+
+fn parse_rate(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    let mut point: Int64 = length
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 46 {
+            point = index
+        }
+        index = index + 1
+    }
+    if (point < 1) || (point > 3) {
+        return -1
+    }
+    let whole: Int64 = digits_value(text: text, start: 0, end: point)
+    if whole < 0 {
+        return -1
+    }
+    let mut value: Int64 = whole * 100
+    if point < length {
+        let places: Int64 = length - point - 1
+        if places > 2 {
+            return -1
+        }
+        let fraction: Int64 = digits_value(text: text, start: point + 1, end: length)
+        if fraction < 0 {
+            return -1
+        }
+        if places == 1 {
+            value = value + (fraction * 10)
+        } else {
+            value = value + fraction
+        }
+    }
+    if value > 10000 {
+        return -1
+    }
+    return value
+}
+
+fn parse_months(text: Ref<String>) -> Int64
+effects: none
+{
+    if text.length() > 3 {
+        return 0
+    }
+    let value: Int64 = digits_value(text: text, start: 0, end: text.length())
+    if (value < 1) || (value > 600) {
+        return 0
+    }
+    return value
+}
+
+fn month_interest(balance: Int64, rate: Int64) -> Int64
+effects: none
+{
+    let product: Int64 = balance * rate
+    let quotient: Int64 = product / 120000
+    let remainder: Int64 = product % 120000
+    if (remainder * 2) > 120000 {
+        return quotient + 1
+    }
+    if ((remainder * 2) == 120000) && ((quotient % 2) == 1) {
+        return quotient + 1
+    }
+    return quotient
+}
+
+fn ends_within(principal: Int64, rate: Int64, payment: Int64, months: Int64) -> Bool
+effects: none
+{
+    let mut balance: Int64 = principal
+    let mut month: Int64 = 1
+    while month <= months {
+        let owed: Int64 = balance + month_interest(balance: balance, rate: rate)
+        if owed <= payment {
+            return true
+        }
+        let following: Int64 = owed - payment
+        if following >= balance {
+            return false
+        }
+        balance = following
+        month = month + 1
+    }
+    return false
+}
+
+fn find_payment(principal: Int64, rate: Int64, months: Int64) -> Int64
+effects: none
+{
+    let mut low: Int64 = 1
+    let mut high: Int64 = principal + month_interest(balance: principal, rate: rate)
+    while low < high {
+        let middle: Int64 = (low + high) / 2
+        if ends_within(principal: principal, rate: rate, payment: middle, months: months) {
+            high = middle
+        } else {
+            low = middle + 1
+        }
+    }
+    return low
+}
+
+fn money(cents: Int64) -> String
+effects: none
+{
+    let whole: Int64 = cents / 100
+    let fraction: Int64 = cents % 100
+    if fraction < 10 {
+        return whole.to_string().concat(".0").concat(fraction.to_string())
+    }
+    return whole.to_string().concat(".").concat(fraction.to_string())
+}
+
+fn print_schedule(principal: Int64, rate: Int64, payment: Int64) -> Unit
+effects: io.stdout
+{
+    print("payment ".concat(money(cents: payment)))
+    let mut balance: Int64 = principal
+    let mut month: Int64 = 1
+    let mut paid: Int64 = 0
+    let mut charged: Int64 = 0
+    while balance > 0 {
+        let fee: Int64 = month_interest(balance: balance, rate: rate)
+        let mut amount: Int64 = payment
+        if (balance + fee) <= payment {
+            amount = balance + fee
+        }
+        balance = (balance + fee) - amount
+        paid = paid + amount
+        charged = charged + fee
+        print(month.to_string().concat(" ").concat(money(cents: amount)).concat(" ").concat(money(cents: fee)).concat(" ").concat(money(cents: amount - fee)).concat(" ").concat(money(cents: balance)))
+        month = month + 1
+    }
+    print("total ".concat(money(cents: paid)).concat(" ").concat(money(cents: charged)))
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 3 {
+        print("usage: loan <principal> <rate> <months>")
+        return ExitCode.Failure
+    }
+    let principal: Int64 = parse_principal(text: ref words[0])
+    if principal < 1 {
+        print("error: bad principal")
+        return ExitCode.Failure
+    }
+    let rate: Int64 = parse_rate(text: ref words[1])
+    if rate < 0 {
+        print("error: bad rate")
+        return ExitCode.Failure
+    }
+    let months: Int64 = parse_months(text: ref words[2])
+    if months < 1 {
+        print("error: bad months")
+        return ExitCode.Failure
+    }
+    let payment: Int64 = find_payment(principal: principal, rate: rate, months: months)
+    print_schedule(principal: principal, rate: rate, payment: payment)
+    return ExitCode.Success
+}

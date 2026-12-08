@@ -1,0 +1,3 @@
+[
+  {"name": "basic", "args": ["data.csv", "10"], "files": {"data.csv": "name,qty,price\napple,3,1.25\npear,12,0.5\n"}, "stdout": "name  | qty | price\n------+-----+------\napple |   3 |  1.25\npear  |  12 |   0.5\n", "exit": 0}
+]

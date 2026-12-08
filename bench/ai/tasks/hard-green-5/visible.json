@@ -1,0 +1,3 @@
+[
+  {"name": "basic", "args": ["deps.txt"], "files": {"deps.txt": "app: lib util\nlib: core\nutil: core\ncore:\n"}, "stdout": "core\nlib\nutil\napp\n", "exit": 0}
+]

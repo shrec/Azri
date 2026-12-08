@@ -1,0 +1,352 @@
+module Main
+
+fn is_digit(byte: Int64) -> Bool
+effects: none
+{
+    return (byte >= 48) && (byte <= 57)
+}
+
+fn digits_at(text: Ref<String>, start: Int64, end: Int64) -> Bool
+effects: none
+{
+    let mut index: Int64 = start
+    while index < end {
+        if !is_digit(byte: text.byte_at(index)) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+fn number_at(text: Ref<String>, start: Int64, end: Int64) -> Int64
+effects: none
+{
+    let mut value: Int64 = 0
+    let mut index: Int64 = start
+    while index < end {
+        value = (value * 10) + (text.byte_at(index) - 48)
+        index = index + 1
+    }
+    return value
+}
+
+fn parse_time(text: Ref<String>, start: Int64) -> Int64
+effects: none
+{
+    if (!digits_at(text: text, start: start, end: start + 2)) || (!digits_at(text: text, start: start + 3, end: start + 5)) {
+        return -1
+    }
+    if text.byte_at(start + 2) != 58 {
+        return -1
+    }
+    let hours: Int64 = number_at(text: text, start: start, end: start + 2)
+    let minutes: Int64 = number_at(text: text, start: start + 3, end: start + 5)
+    if (hours == 24) && (minutes == 0) {
+        return 1440
+    }
+    if (hours > 23) || (minutes > 59) {
+        return -1
+    }
+    return (hours * 60) + minutes
+}
+
+fn parse_clock(text: Ref<String>) -> Int64
+effects: none
+{
+    if text.length() != 5 {
+        return -1
+    }
+    return parse_time(text: text, start: 0)
+}
+
+fn parse_duration(text: Ref<String>) -> Int64
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length < 1) || (length > 4) {
+        return 0
+    }
+    if !digits_at(text: text, start: 0, end: length) {
+        return 0
+    }
+    let value: Int64 = number_at(text: text, start: 0, end: length)
+    if value > 1440 {
+        return 0
+    }
+    return value
+}
+
+fn is_date(text: Ref<String>) -> Bool
+effects: none
+{
+    if (!digits_at(text: text, start: 0, end: 4)) || (!digits_at(text: text, start: 5, end: 7)) || (!digits_at(text: text, start: 8, end: 10)) {
+        return false
+    }
+    if (text.byte_at(4) != 45) || (text.byte_at(7) != 45) {
+        return false
+    }
+    let month: Int64 = number_at(text: text, start: 5, end: 7)
+    let day: Int64 = number_at(text: text, start: 8, end: 10)
+    return (month >= 1) && (month <= 12) && (day >= 1) && (day <= 31)
+}
+
+fn split_lines(text: Ref<String>) -> Vector<String>
+effects: none
+{
+    let mut lines: Vector<String> = Vector<String>.empty()
+    let length: Int64 = text.length()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index < length {
+        if text.byte_at(index) == 10 {
+            lines.push(text.slice(start, index))
+            start = index + 1
+        }
+        index = index + 1
+    }
+    if start < length {
+        lines.push(text.slice(start, length))
+    }
+    return lines
+}
+
+fn parse_interval(line: Ref<String>, number: Int64, days: Mut<Vector<String>>, froms: Mut<Vector<Int64>>, tos: Mut<Vector<Int64>>) -> String
+effects: none
+{
+    let prefix: String = "error: line ".concat(number.to_string())
+    if line.length() != 22 {
+        return prefix.concat(": bad line")
+    }
+    if (!is_date(text: line)) || (line.byte_at(10) != 32) || (line.byte_at(16) != 45) {
+        return prefix.concat(": bad line")
+    }
+    let begin: Int64 = parse_time(text: line, start: 11)
+    let finish: Int64 = parse_time(text: line, start: 17)
+    if (begin < 0) || (finish < 0) {
+        return prefix.concat(": bad line")
+    }
+    if begin >= finish {
+        return prefix.concat(": empty interval")
+    }
+    days.push(line.slice(0, 10))
+    froms.push(begin)
+    tos.push(finish)
+    return ""
+}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+effects: none
+{
+    let mut index: Int64 = 0
+    while (index < names.length()) && (names[index] < name) {
+        index = index + 1
+    }
+    if (index < names.length()) && (names[index] == name) {
+        return
+    }
+    names.push(name.clone())
+    let mut position: Int64 = names.length() - 1
+    while position > index {
+        names[position] = names[position - 1].clone()
+        position = position - 1
+    }
+    names[index] = name.clone()
+}
+
+fn insert_interval(starts: Mut<Vector<Int64>>, ends: Mut<Vector<Int64>>, begin: Int64, finish: Int64) -> Unit
+effects: none
+{
+    starts.push(begin)
+    ends.push(finish)
+    let mut position: Int64 = starts.length() - 1
+    while (position > 0) && (starts[position - 1] > begin) {
+        starts[position] = starts[position - 1]
+        ends[position] = ends[position - 1]
+        position = position - 1
+    }
+    starts[position] = begin
+    ends[position] = finish
+}
+
+fn day_intervals(day: Ref<String>, days: Ref<Vector<String>>, froms: Ref<Vector<Int64>>, tos: Ref<Vector<Int64>>, starts: Mut<Vector<Int64>>, ends: Mut<Vector<Int64>>) -> Unit
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < days.length() {
+        if days[index] == day.value {
+            insert_interval(starts: mut starts, ends: mut ends, begin: froms[index], finish: tos[index])
+        }
+        index = index + 1
+    }
+}
+
+fn max_of(a: Int64, b: Int64) -> Int64
+effects: none
+{
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn min_of(a: Int64, b: Int64) -> Int64
+effects: none
+{
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn merge_clip(starts: Ref<Vector<Int64>>, ends: Ref<Vector<Int64>>, opening: Int64, closing: Int64, busy_starts: Mut<Vector<Int64>>, busy_ends: Mut<Vector<Int64>>) -> Unit
+effects: none
+{
+    let mut index: Int64 = 0
+    while index < starts.length() {
+        let begin: Int64 = starts[index]
+        let mut finish: Int64 = ends[index]
+        index = index + 1
+        while (index < starts.length()) && (starts[index] <= finish) {
+            finish = max_of(a: finish, b: ends[index])
+            index = index + 1
+        }
+        let low: Int64 = max_of(a: begin, b: opening)
+        let high: Int64 = min_of(a: finish, b: closing)
+        if low < high {
+            busy_starts.push(low)
+            busy_ends.push(high)
+        }
+    }
+}
+
+fn two_digits(value: Int64) -> String
+effects: none
+{
+    if value < 10 {
+        return "0".concat(value.to_string())
+    }
+    return value.to_string()
+}
+
+fn clock(value: Int64) -> String
+effects: none
+{
+    return two_digits(value: value / 60).concat(":").concat(two_digits(value: value % 60))
+}
+
+fn span(begin: Int64, finish: Int64) -> String
+effects: none
+{
+    return " ".concat(clock(value: begin)).concat("-").concat(clock(value: finish))
+}
+
+fn busy_text(busy_starts: Ref<Vector<Int64>>, busy_ends: Ref<Vector<Int64>>) -> String
+effects: none
+{
+    let mut text: String = ""
+    let mut index: Int64 = 0
+    while index < busy_starts.length() {
+        text = text.concat(span(begin: busy_starts[index], finish: busy_ends[index]))
+        index = index + 1
+    }
+    if text.length() == 0 {
+        return " none"
+    }
+    return text
+}
+
+fn free_text(busy_starts: Ref<Vector<Int64>>, busy_ends: Ref<Vector<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> String
+effects: none
+{
+    let mut text: String = ""
+    let mut cursor: Int64 = opening
+    let mut index: Int64 = 0
+    while index <= busy_starts.length() {
+        let mut limit: Int64 = closing
+        if index < busy_starts.length() {
+            limit = busy_starts[index]
+        }
+        if (limit - cursor) >= needed {
+            text = text.concat(span(begin: cursor, finish: limit))
+        }
+        if index < busy_starts.length() {
+            cursor = busy_ends[index]
+        }
+        index = index + 1
+    }
+    if text.length() == 0 {
+        return " none"
+    }
+    return text
+}
+
+fn print_day(day: Ref<String>, days: Ref<Vector<String>>, froms: Ref<Vector<Int64>>, tos: Ref<Vector<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> Unit
+effects: io.stdout
+{
+    let mut starts: Vector<Int64> = Vector<Int64>.empty()
+    let mut ends: Vector<Int64> = Vector<Int64>.empty()
+    day_intervals(day: day, days: days, froms: froms, tos: tos, starts: mut starts, ends: mut ends)
+    let mut busy_starts: Vector<Int64> = Vector<Int64>.empty()
+    let mut busy_ends: Vector<Int64> = Vector<Int64>.empty()
+    merge_clip(starts: ref starts, ends: ref ends, opening: opening, closing: closing, busy_starts: mut busy_starts, busy_ends: mut busy_ends)
+    print(day.concat(" busy").concat(busy_text(busy_starts: ref busy_starts, busy_ends: ref busy_ends)))
+    print(day.concat(" free").concat(free_text(busy_starts: ref busy_starts, busy_ends: ref busy_ends, opening: opening, closing: closing, needed: needed)))
+}
+
+fn run_text(text: Ref<String>, opening: Int64, closing: Int64, needed: Int64) -> ExitCode
+effects: io.stdout
+{
+    let mut days: Vector<String> = Vector<String>.empty()
+    let mut froms: Vector<Int64> = Vector<Int64>.empty()
+    let mut tos: Vector<Int64> = Vector<Int64>.empty()
+    let lines: Vector<String> = split_lines(text: text)
+    let mut index: Int64 = 0
+    while index < lines.length() {
+        if lines[index].length() > 0 {
+            let problem: String = parse_interval(line: ref lines[index], number: index + 1, days: mut days, froms: mut froms, tos: mut tos)
+            if problem.length() > 0 {
+                print(problem.clone())
+                return ExitCode.Failure
+            }
+        }
+        index = index + 1
+    }
+    let mut distinct: Vector<String> = Vector<String>.empty()
+    for listed: Ref<String> in days {
+        insert_sorted(names: mut distinct, name: listed.clone())
+    }
+    for current: Ref<String> in distinct {
+        print_day(day: current, days: ref days, froms: ref froms, tos: ref tos, opening: opening, closing: closing, needed: needed)
+    }
+    return ExitCode.Success
+}
+
+entry main() -> ExitCode
+effects: io.stdout, io.fs, process
+{
+    let words: Vector<String> = args()
+    if words.length() != 4 {
+        print("usage: freeslots <file> <start> <end> <minutes>")
+        return ExitCode.Failure
+    }
+    let opening: Int64 = parse_clock(text: ref words[1])
+    let closing: Int64 = parse_clock(text: ref words[2])
+    if (opening < 0) || (closing < 0) || (opening >= closing) {
+        print("error: bad hours")
+        return ExitCode.Failure
+    }
+    let needed: Int64 = parse_duration(text: ref words[3])
+    if needed < 1 {
+        print("error: bad duration")
+        return ExitCode.Failure
+    }
+    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    match move loaded {
+        Ok(text) => return run_text(text: ref text, opening: opening, closing: closing, needed: needed)
+        Error(_) => {
+            print("error: cannot read ".concat(words[0].clone()))
+            return ExitCode.Failure
+        }
+    }
+}
