@@ -458,6 +458,13 @@ ast::ExprPtr Parser::parse_primary() {
     case TokenKind::kw_false:
         advance();
         return make_expr(token.span, ast::BoolLiteral{token.kind == TokenKind::kw_true});
+    case TokenKind::kw_hole:
+        advance();
+        // §5.2: a contract is a runtime check, never a task to fill in.
+        if (in_contract_) {
+            report("AZ-E0112", "`hole` in a `requires:` or `ensures:` clause", token.span);
+        }
+        return make_expr(token.span, ast::HoleExpr{});
     case TokenKind::lparen: {
         advance();
         if (accept(TokenKind::rparen)) {
@@ -590,6 +597,7 @@ bool Parser::starts_operand_unit(std::size_t ahead) const {
     case TokenKind::string_literal:
     case TokenKind::kw_true:
     case TokenKind::kw_false:
+    case TokenKind::kw_hole:
     case TokenKind::lparen:
     case TokenKind::identifier:
     case TokenKind::reserved_word:

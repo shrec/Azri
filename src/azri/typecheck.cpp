@@ -1,5 +1,6 @@
 #include "azri/typecheck.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -408,9 +409,13 @@ void Checker::check_effects(const ast::Item& item, const ast::Clauses& clauses,
                    {Note{"effects declared here", list}});
         }
     }
+    // §5.3: a hole may still use any declared effect, so none counts as unused
+    // while the function has one (a hole itself adds no effect).
+    const bool has_hole = std::any_of(program_.holes.begin(), program_.holes.end(),
+                                      [&item](const HoleSite& site) { return site.owner == &item; });
     for (const Effect effect : canonical_effects) {
         const auto flag = static_cast<EffectSet>(effect);
-        if ((declared & flag) == 0 || (used & flag) != 0) {
+        if ((declared & flag) == 0 || (used & flag) != 0 || has_hole) {
             continue;
         }
         const std::string name = effects_text(flag);

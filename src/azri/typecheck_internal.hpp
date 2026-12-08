@@ -144,6 +144,7 @@ private:
     Type node(const ast::BinaryExpr& node, const ast::Expr& expr, const Type* hint);
     Type node(const ast::PlaceOpExpr& node, const ast::Expr& expr, const Type* hint);
     Type node(const ast::TryExpr& node, const ast::Expr& expr, const Type* hint);
+    Type node(const ast::HoleExpr& node, const ast::Expr& expr, const Type* hint);
     Type constructor(const ast::VariantExpr& node, const VariantBinding& binding,
                      const ast::Expr& expr, const Type* hint);
     Type arithmetic(const ast::BinaryExpr& node, const ast::Expr& expr, const Type& lhs,

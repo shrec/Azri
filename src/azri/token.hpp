@@ -18,7 +18,7 @@ enum class TokenKind : std::uint8_t {
     reserved_word,   // §1.3 reserved words; the lexer reports AZ-E0006 for each one
     invalid,         // a control character with no lexical code; the parser reports it
 
-    // Keywords (§1.3), 27 of them.
+    // Keywords (§1.3), 28 of them.
     kw_module,
     kw_fn,
     kw_entry,
@@ -44,6 +44,7 @@ enum class TokenKind : std::uint8_t {
     kw_requires,
     kw_ensures,
     kw_effects,
+    kw_hole,
     kw_true,
     kw_false,
 

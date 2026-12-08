@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "azri/format.hpp"
+#include "azri/holes.hpp"
 #include "azri/lexer.hpp"
 #include "azri/ownership.hpp"
 #include "azri/parser.hpp"
@@ -35,7 +36,9 @@ void check_layout(const SourceFile& source, const ast::File& file, DiagnosticSin
                                {TextEdit{whole, formatted}}}});
 }
 
-CheckResult run_stages(const SourceFile& source, bool for_run) {
+enum class Mode { check, run, test };
+
+CheckResult run_stages(const SourceFile& source, Mode mode) {
     CheckResult result;
     DiagnosticSink sink;
 
@@ -51,7 +54,7 @@ CheckResult run_stages(const SourceFile& source, bool for_run) {
     }
     if (resolved && !sink.has_errors()) {
         typed = std::make_unique<TypedProgram>(check_types(source, *file, *resolved, sink));
-        if (for_run) {
+        if (mode == Mode::run) {
             report_missing_entry(*file, *typed, sink);
         }
     }
@@ -62,6 +65,15 @@ CheckResult run_stages(const SourceFile& source, bool for_run) {
     // hide real errors, so it runs last.
     if (typed && !sink.has_errors()) {
         check_layout(source, *file, sink);
+    }
+    // Holes are tasks for `check` (AZ-H0001) and errors for `run` and `test`
+    // (AZ-E0111); like layout they are reported for an otherwise clean program.
+    if (typed && !sink.has_errors()) {
+        if (mode == Mode::check) {
+            report_holes(*resolved, *typed, sink);
+        } else {
+            refuse_holes(*resolved, *typed, sink);
+        }
     }
 
     result.diagnostics = sink.all();
@@ -82,11 +94,15 @@ bool CheckResult::has_errors() const {
 }
 
 CheckResult check_source(const SourceFile& source) {
-    return run_stages(source, false);
+    return run_stages(source, Mode::check);
 }
 
 CheckResult check_source_for_run(const SourceFile& source) {
-    return run_stages(source, true);
+    return run_stages(source, Mode::run);
+}
+
+CheckResult check_source_for_test(const SourceFile& source) {
+    return run_stages(source, Mode::test);
 }
 
 }  // namespace azri

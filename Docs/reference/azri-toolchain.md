@@ -27,6 +27,8 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0108 | named arguments missing, unknown, duplicated or out of order | reorder when the name set matches |
 | AZ-E0109 | struct literal fields missing, unknown, duplicated or out of order | reorder when the field set matches |
 | AZ-E0110 | `expect` outside a test case, or `return` inside one | none |
+| AZ-E0111 | unfilled hole: `azri run` or `azri test` on a program that still has a hole (one per hole) | none |
+| AZ-E0112 | `hole` in a `requires:` or `ensures:` clause, or a `hole` statement that is not the last statement of a function body | none |
 | AZ-E0201 | unresolved name, field, method or variant | the single candidate within edit distance 2 |
 | AZ-E0202 | duplicate declaration, or a redeclared built-in name | none |
 | AZ-E0203 | shadowing: a name reuses a visible or top-level name | none |
@@ -79,6 +81,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0703 | test block without a case, or case without `expect` | none |
 | AZ-E0704 | file longer than 800 lines | none |
 | AZ-E0705 | function or case body with more than 80 statements | none |
+| AZ-H0001 | typed hole: a task with its expected type, the names in scope with their types and the declared effects of the enclosing function (severity `hole`, never an error); a function with a hole does not report AZ-E0502, as the hole may use any declared effect | none |
 | AZ-W0001 | function unreachable from `entry` and tests | delete the item |
 | AZ-W0002 | file changed outside the edit API since receipt r<N> | none |
 
@@ -122,6 +125,7 @@ azri mcp   [<dir>]
 - The run-only AZ-E0701 (no `entry main`) belongs to the types stage of `run` [proposal].
 - `run` always performs the full check first and executes only when no error remains [spec]. `program-args` reach the program through `args()` [proposal].
 - `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
+- A hole is a task for `check` (AZ-H0001, §7.4) and a refusal for `run` and `test` (AZ-E0111) [proposal]. The hole report is the last stage, after layout, and runs only for a program without errors, so `azri fmt` and `check` never block on a hole.
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
 - The source path must end in `.azr` [spec: owner decision].
 - `mcp` serves the workspace at `<dir>` (default: the current directory) to an MCP host: JSON-RPC 2.0 over stdin and stdout, one message per line, until stdin ends; then it exits 0 [spec §6.2]. Its seven tools (`read`, `edit`, `transaction`, `check`, `test`, `run`, `explain`) are the only way the host changes a program; `Docs/reference/azri-mcp.md` is their contract. stdout carries only protocol messages. A second argument, or a `<dir>` that is not a directory, is a usage error on stderr (`usage: azri mcp [<dir>]`), exit 2, before anything is served. `run` and `test` through `mcp` stop after 100,000,000 VM instructions with AZ-P0010; the commands above have no such limit [proposal].
@@ -149,7 +153,8 @@ error[AZ-E0101]: calc.azr:12:24-12:30: an arm takes a block, `return`, an assign
     edit 12:37-12:37: "\u000a            }"
 ```
 
-- On success, `check` and `fmt` print nothing [proposal].
+- On success, `check` and `fmt` print nothing, hole lines aside [proposal].
+- A hole (reference §5.2) is one `check` line, `hole[AZ-H0001]: <file>:<span>: expected <Type>; in scope: <name>: <Type>, ...; effects: <effects>` [proposal]. The names are the parameters and locals visible at the hole, in declaration order, the innermost binding of a name only; `effects` are the declared effects of the enclosing function in canonical order. Either list is `none` when empty. A hole line has no `note` or `fix` lines. With `--json` it is the §7.3 object with severity `hole`, an empty `notes` and three more fields: `expected` (the type text), `scope` (`[{"name":"a","type":"Int64"}]`, same order) and `effects` (names, `[]` for `none`). Hole lines never change an exit code: `check` exits 0 when no error remains. `run` and `test` print `error[AZ-E0111]: <file>:<span>: unfilled hole: expected <Type>; ...` for each hole instead and exit 3 without executing anything.
 - The `test` report gives one line per case in execution order, then a summary line [proposal]:
 
 ```text

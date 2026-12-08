@@ -32,12 +32,12 @@ constexpr WordEntry kKeywords[] = {
     {"return", TokenKind::kw_return},     {"try", TokenKind::kw_try},
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
-    {"false", TokenKind::kw_false},
+    {"false", TokenKind::kw_false},       {"hole", TokenKind::kw_hole},
 };
 
 // Reference §1.3: reserved words, which have no MVP meaning (AZ-E0006).
 constexpr std::string_view kReserved[] = {
-    "break", "continue", "loop",   "hole",  "unsafe", "interface", "impl",   "async", "await",
+    "break", "continue", "loop",   "unsafe", "interface", "impl",   "async", "await",
     "as",    "pub",      "use",    "import", "self",  "const",     "static", "where",
 };
 

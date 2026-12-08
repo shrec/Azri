@@ -21,6 +21,8 @@ std::string_view severity_name(Severity severity) {
             return "warning";
         case Severity::panic:
             return "panic";
+        case Severity::hole:
+            return "hole";
     }
     return "error";
 }
@@ -118,6 +120,9 @@ void append_text_diagnostic(std::string& out, const SourceFile& file,
     out += ": ";
     out += diagnostic.message;
     out += '\n';
+    if (diagnostic.severity == Severity::hole) {
+        return;  // one line: its notes carry the facts for the JSON form
+    }
     for (const Note& note : diagnostic.notes) {
         out += "  note: ";
         out += span_text(file, note.span);
@@ -195,6 +200,31 @@ void append_json_fix(std::string& out, const SourceFile& file, const Fix& fix) {
     out += "]}";
 }
 
+// The hole members: `expected`, `scope` as name/type pairs, `effects` as names.
+void append_json_hole(std::string& out, const HoleFacts& facts) {
+    out += ",\"expected\":";
+    append_json_string(out, facts.expected);
+    out += ",\"scope\":[";
+    for (std::size_t i = 0; i < facts.scope.size(); ++i) {
+        if (i > 0) {
+            out += ',';
+        }
+        out += "{\"name\":";
+        append_json_string(out, facts.scope[i].first);
+        out += ",\"type\":";
+        append_json_string(out, facts.scope[i].second);
+        out += '}';
+    }
+    out += "],\"effects\":[";
+    for (std::size_t i = 0; i < facts.effects.size(); ++i) {
+        if (i > 0) {
+            out += ',';
+        }
+        append_json_string(out, facts.effects[i]);
+    }
+    out += ']';
+}
+
 // A diagnostic without a fix omits the "fix" member.
 void append_json_diagnostic(std::string& out, const SourceFile& file,
                             const Diagnostic& diagnostic) {
@@ -207,7 +237,12 @@ void append_json_diagnostic(std::string& out, const SourceFile& file,
     out += ",\"span\":";
     append_json_span(out, file, diagnostic.span);
     out += ',';
-    append_json_notes(out, file, diagnostic.notes);
+    if (const std::optional<HoleFacts> hole = hole_facts(diagnostic)) {
+        out += "\"notes\":[]";
+        append_json_hole(out, *hole);
+    } else {
+        append_json_notes(out, file, diagnostic.notes);
+    }
     if (diagnostic.fix) {
         append_json_fix(out, file, *diagnostic.fix);
     }
@@ -270,6 +305,78 @@ std::string apply_fix(std::string_view text, const Fix& fix) {
     }
     out.append(text.substr(cursor));
     return out;
+}
+
+namespace {
+
+std::string hole_message(const HoleFacts& facts) {
+    std::string out = "expected " + facts.expected + "; in scope: ";
+    if (facts.scope.empty()) {
+        out += "none";
+    }
+    for (std::size_t i = 0; i < facts.scope.size(); ++i) {
+        out += i > 0 ? ", " : "";
+        out += facts.scope[i].first;
+        out += ": ";
+        out += facts.scope[i].second;
+    }
+    out += "; effects: ";
+    if (facts.effects.empty()) {
+        out += "none";
+    }
+    for (std::size_t i = 0; i < facts.effects.size(); ++i) {
+        out += i > 0 ? ", " : "";
+        out += facts.effects[i];
+    }
+    return out;
+}
+
+}  // namespace
+
+Diagnostic hole_diagnostic(Span span, const HoleFacts& facts) {
+    Diagnostic diagnostic;
+    diagnostic.code = "AZ-H0001";
+    diagnostic.severity = Severity::hole;
+    diagnostic.message = hole_message(facts);
+    diagnostic.span = span;
+    std::string effects;
+    for (std::size_t i = 0; i < facts.effects.size(); ++i) {
+        effects += i > 0 ? "\n" : "";
+        effects += facts.effects[i];
+    }
+    diagnostic.notes.push_back(Note{facts.expected, span});
+    diagnostic.notes.push_back(Note{effects, span});
+    for (const auto& entry : facts.scope) {
+        diagnostic.notes.push_back(Note{entry.first + "\n" + entry.second, span});
+    }
+    return diagnostic;
+}
+
+std::optional<HoleFacts> hole_facts(const Diagnostic& diagnostic) {
+    if (diagnostic.severity != Severity::hole || diagnostic.notes.size() < 2) {
+        return std::nullopt;
+    }
+    HoleFacts facts;
+    facts.expected = diagnostic.notes[0].message;
+    const std::string& effects = diagnostic.notes[1].message;
+    std::size_t start = 0;
+    while (start < effects.size()) {
+        std::size_t end = effects.find('\n', start);
+        if (end == std::string::npos) {
+            end = effects.size();
+        }
+        facts.effects.push_back(effects.substr(start, end - start));
+        start = end + 1;
+    }
+    for (std::size_t i = 2; i < diagnostic.notes.size(); ++i) {
+        const std::string& entry = diagnostic.notes[i].message;
+        const std::size_t split = entry.find('\n');
+        if (split == std::string::npos) {
+            return std::nullopt;
+        }
+        facts.scope.emplace_back(entry.substr(0, split), entry.substr(split + 1));
+    }
+    return facts;
 }
 
 }  // namespace azri

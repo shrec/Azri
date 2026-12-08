@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <string>
@@ -524,5 +525,28 @@ void Resolver::expr_node(const ast::PlaceOpExpr& node, const ast::Expr&) {
 }
 
 void Resolver::expr_node(const ast::TryExpr& node, const ast::Expr&) { walk_ptr(node.operand); }
+
+// §5.2: a hole lists the locals visible at it, in declaration order. Locals get
+// indices as they are declared, so the sorted indices are that order; of two
+// locals with one name only the innermost (the later declared) is kept.
+void Resolver::expr_node(const ast::HoleExpr&, const ast::Expr& expr) {
+    std::vector<std::uint32_t> visible;
+    for (std::uint32_t scope = current_; scope != no_index; scope = result_.scopes[scope].parent) {
+        const std::vector<std::uint32_t>& ids = result_.scopes[scope].locals;
+        visible.insert(visible.end(), ids.begin(), ids.end());
+    }
+    std::sort(visible.begin(), visible.end());
+    std::vector<std::uint32_t> kept;
+    for (auto id = visible.rbegin(); id != visible.rend(); ++id) {
+        const bool shadowed = std::any_of(kept.begin(), kept.end(), [&](std::uint32_t other) {
+            return result_.locals[other].name == result_.locals[*id].name;
+        });
+        if (!shadowed) {
+            kept.push_back(*id);
+        }
+    }
+    std::reverse(kept.begin(), kept.end());
+    result_.holes.push_back(HoleSite{&expr, owner_, std::move(kept)});
+}
 
 }  // namespace azri::detail

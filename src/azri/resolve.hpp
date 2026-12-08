@@ -126,6 +126,15 @@ struct Scope {
     std::vector<std::uint32_t> locals;
 };
 
+// One `hole` (§5.2). `locals` are the locals visible at it (indices into
+// ResolvedProgram::locals) in declaration order, the innermost binding of a name
+// only; `owner` is the enclosing fn, entry or test item.
+struct HoleSite {
+    const ast::Expr* expr = nullptr;
+    const ast::Item* owner = nullptr;
+    std::vector<std::uint32_t> locals;
+};
+
 struct ResolvedProgram {
     std::string module_name;  // empty when the module line is missing
 
@@ -148,6 +157,9 @@ struct ResolvedProgram {
 
     // A test item to the function it names; absent when it names no function.
     std::unordered_map<const ast::Item*, const ast::Item*> test_targets;
+
+    // Every `hole` in source order (§5.2).
+    std::vector<HoleSite> holes;
 
     // Declaring node (Param, LetStmt, ForStmt, Binder) to its Local.
     std::unordered_map<const void*, std::uint32_t> declared_locals;
@@ -283,6 +295,7 @@ private:
     void expr_node(const ast::BinaryExpr& node, const ast::Expr& expr);
     void expr_node(const ast::PlaceOpExpr& node, const ast::Expr& expr);
     void expr_node(const ast::TryExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::HoleExpr& node, const ast::Expr& expr);
 
     const ast::File& file_;
     const SourceFile* source_;

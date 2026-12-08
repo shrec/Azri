@@ -164,7 +164,9 @@ struct Job {
 // diagnostics are printed and the result is empty.
 std::optional<ir::Module> compile(const Job& job, bool for_run) {
     const SourceFile& source = job.source;
-    const CheckResult checked = for_run ? check_source_for_run(source) : check_source(source);
+    // Both refuse a program with a hole (AZ-E0111); `check` alone lists it.
+    const CheckResult checked =
+        for_run ? check_source_for_run(source) : check_source_for_test(source);
     emit_diagnostics(source, with_receipt_warning(job.receipt_file, checked.diagnostics), job.json,
                      job.err);
     if (checked.has_errors()) {

@@ -90,6 +90,7 @@ public:
     // ---- parser_decl.cpp ----
     void parse_module_line(ast::File& out);
     ast::Item parse_item();
+    void report_misplaced_holes(const ast::Item& item);
     ast::FnDecl parse_fn();
     ast::EntryDecl parse_entry();
     ast::Param parse_param();
@@ -152,6 +153,9 @@ private:
     std::uint32_t prev_end_ = 0;
     DiagnosticSink& sink_;
     bool eof_reported_ = false;
+    // The spans of the statements of the current item that are a bare `hole`;
+    // the item's end reports AZ-E0112 for every one but a function body's last.
+    std::vector<Span> hole_statements_;
 };
 
 }  // namespace azri::parser_detail

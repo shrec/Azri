@@ -106,6 +106,12 @@ struct NameExpr {
 // The keyword `result` (§5.4); the grammar of §2 has no other slot for it.
 struct ResultExpr {};
 
+// The keyword `hole` (§5.2): an expression that takes its expected type. As a
+// whole statement it is the last statement of a function body (an ExprStmt whose
+// expression is this node); anywhere else, or in a contract, the parser reports
+// AZ-E0112.
+struct HoleExpr {};
+
 // `ValueName args`: a call of a user or built-in function.
 struct CallExpr {
     Identifier callee;
@@ -198,7 +204,8 @@ struct Expr {
     Span span{};
     std::variant<IntLiteral, FloatLiteral, StringLiteral, BoolLiteral, UnitLiteral, NameExpr,
                  ResultExpr, CallExpr, VariantExpr, StaticCallExpr, StructLiteralExpr, ParenExpr,
-                 FieldExpr, MethodCallExpr, IndexExpr, UnaryExpr, BinaryExpr, PlaceOpExpr, TryExpr>
+                 FieldExpr, MethodCallExpr, IndexExpr, UnaryExpr, BinaryExpr, PlaceOpExpr, TryExpr,
+                 HoleExpr>
         node;
 };
 

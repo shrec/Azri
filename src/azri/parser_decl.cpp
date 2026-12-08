@@ -112,6 +112,7 @@ void Parser::parse_module_line(ast::File& out) {
 
 ast::Item Parser::parse_item() {
     const std::uint32_t start = start_offset();
+    hole_statements_.clear();
     ast::Item item;
     switch (kind()) {
     case TokenKind::kw_fn:
@@ -136,7 +137,32 @@ ast::Item Parser::parse_item() {
         fail_unexpected("an item (`fn`, `entry`, `struct`, `enum`, `type` or `test`)");
     }
     item.span = span_from(start);
+    report_misplaced_holes(item);
     return item;
+}
+
+// A bare `hole` statement is legal only as the last statement of a function
+// body (§5.2); every other one, in a test case or a nested block included, is
+// AZ-E0112.
+void Parser::report_misplaced_holes(const ast::Item& item) {
+    const std::vector<ast::StmtPtr>* body = nullptr;
+    if (const auto* fn = std::get_if<ast::FnDecl>(&item.node)) {
+        body = &fn->body.stmts;
+    } else if (const auto* entry = std::get_if<ast::EntryDecl>(&item.node)) {
+        body = &entry->body.stmts;
+    }
+    std::optional<Span> allowed;
+    if (body != nullptr && !body->empty() && body->back()) {
+        allowed = body->back()->span;
+    }
+    for (const Span span : hole_statements_) {
+        if (allowed && span.start == allowed->start && span.end == allowed->end) {
+            continue;
+        }
+        report("AZ-E0112", "`hole` statement that is not the last statement of a function body",
+               span);
+    }
+    hole_statements_.clear();
 }
 
 ast::FnDecl Parser::parse_fn() {

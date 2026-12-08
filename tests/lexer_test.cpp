@@ -155,13 +155,13 @@ const Word kKeywordTable[] = {
     {"return", TokenKind::kw_return},     {"try", TokenKind::kw_try},
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
-    {"false", TokenKind::kw_false},
+    {"false", TokenKind::kw_false},       {"hole", TokenKind::kw_hole},
 };
 
-const char* const kReservedTable[] = {"break", "continue", "loop",  "hole",   "unsafe",
-                                      "interface", "impl", "async", "await",  "as",
-                                      "pub",   "use",      "import", "self",   "const",
-                                      "static", "where"};
+const char* const kReservedTable[] = {"break", "continue", "loop",  "unsafe", "interface",
+                                      "impl",  "async",    "await", "as",     "pub",
+                                      "use",   "import",   "self",  "const",  "static",
+                                      "where"};
 
 const Word kOperatorTable[] = {
     {"+", TokenKind::plus},       {"-", TokenKind::minus},      {"*", TokenKind::star},
@@ -204,7 +204,7 @@ TEST_CASE("`result` is an identifier, not a keyword (§1.3)") {
 }
 
 TEST_CASE("every keyword lexes to its own kind") {
-    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 27);
+    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 28);
     for (const Word& word : kKeywordTable) {
         const std::string spelling(word.text);
         CAPTURE(spelling);
@@ -599,7 +599,7 @@ TEST_CASE("AZ-E0005 malformed numeric literal") {
 }
 
 TEST_CASE("AZ-E0006 reserved word used as an identifier") {
-    CHECK(sizeof(kReservedTable) / sizeof(kReservedTable[0]) == 17);
+    CHECK(sizeof(kReservedTable) / sizeof(kReservedTable[0]) == 16);
     for (const char* word : kReservedTable) {
         CAPTURE(word);
         const std::string text = std::string(word) + "\n";

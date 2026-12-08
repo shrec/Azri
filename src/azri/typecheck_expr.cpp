@@ -26,7 +26,8 @@ Type Checker::expr_ptr(const ast::ExprPtr& e, const Type* hint) {
 
 // §5.2: an expression whose type is not determinable without context.
 bool Checker::needs_context(const ast::Expr& e) const {
-    if (std::holds_alternative<ast::IntLiteral>(e.node)) {
+    if (std::holds_alternative<ast::IntLiteral>(e.node) ||
+        std::holds_alternative<ast::HoleExpr>(e.node)) {
         return true;
     }
     if (const auto* variant = std::get_if<ast::VariantExpr>(&e.node)) {
@@ -57,6 +58,11 @@ bool Checker::needs_context(const ast::Expr& e) const {
 // §5.2 `Bool` only: conditions, contracts, `expect`, and logic operands.
 void Checker::condition(const ast::ExprPtr& e) {
     if (!e) {
+        return;
+    }
+    if (std::holds_alternative<ast::HoleExpr>(e->node)) {
+        const Type boolean = make_type(TypeTag::boolean);
+        expr(*e, &boolean);
         return;
     }
     if (needs_context(*e)) {
@@ -125,6 +131,19 @@ Type Checker::node(const ast::ResultExpr&, const ast::Expr& e, const Type*) {
         return error_;
     }
     return *return_type_;
+}
+
+// §5.2: a hole takes its expected type, whatever it is, like a literal; without
+// one it is AZ-E0306. A hint of the error type silences it. The AZ-H0001 task
+// is made from the recorded type once the whole program checked clean.
+Type Checker::node(const ast::HoleExpr&, const ast::Expr& e, const Type* hint) {
+    if (hint == nullptr) {
+        report("AZ-E0306",
+               "type of a literal or constructor cannot be determined: `hole` has no expected type",
+               e.span);
+        return error_;
+    }
+    return *hint;
 }
 
 // ---------------------------------------------------------------------------

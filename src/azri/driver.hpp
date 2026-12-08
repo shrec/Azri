@@ -42,12 +42,17 @@ struct CheckResult {
     bool has_errors() const;
 };
 
-// The static check of `azri check` and `azri test`.
+// The static check of `azri check`. A hole is a task there: AZ-H0001 (severity
+// `hole`), reported last and only for a program without errors, never an error.
 CheckResult check_source(const SourceFile& source);
 
 // The static check of `azri run`: check_source plus the run-only AZ-E0701
 // (no `entry main`), reported through report_missing_entry before the
 // ownership stage.
 CheckResult check_source_for_run(const SourceFile& source);
+
+// The static check of `azri test`. Like `azri run` (and unlike `azri check`) it
+// refuses a program with a hole: each hole is AZ-E0111, an error.
+CheckResult check_source_for_test(const SourceFile& source);
 
 }  // namespace azri

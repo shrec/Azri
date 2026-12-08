@@ -172,6 +172,10 @@ std::vector<Fixture> load_fixtures() {
 Codes codes_of(const std::vector<azri::Diagnostic>& diagnostics, bool errors_only = false) {
     Codes out;
     for (const azri::Diagnostic& diagnostic : diagnostics) {
+        // A hole is a task (AZ-H0001), not a finding: no header lists it.
+        if (diagnostic.severity == azri::Severity::hole) {
+            continue;
+        }
         if (!errors_only || diagnostic.severity == azri::Severity::error) {
             out.push_back(diagnostic.code);
         }
@@ -354,8 +358,13 @@ TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformanc
     //   tests/cli_test.cpp.
     // - AZ-P0010 needs RunHooks::step_limit, which `azri run` never sets (only
     //   `azri mcp` does): tests/vm_test.cpp and tests/mcp_tools_test.cpp.
+    // - AZ-H0001 is a task, not a finding: no `expect:` header lists it, and the
+    //   test case above proves that none_typed_hole.azr checks with holes only.
+    // - AZ-E0111 needs `azri run` or `azri test` on a program with a hole, which a
+    //   check-based header cannot ask for: the same test case and tests/hole_test.cpp.
     // No other code is exempt.
-    const std::set<std::string> not_in_a_source_file = {"AZ-W0002", "AZ-P0010"};
+    const std::set<std::string> not_in_a_source_file = {"AZ-W0002", "AZ-P0010", "AZ-H0001",
+                                                        "AZ-E0111"};
     for (const std::string& code : catalog) {
         CAPTURE(code);
         if (not_in_a_source_file.count(code) == 1) {
@@ -369,4 +378,27 @@ TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformanc
         CAPTURE(code);
         CHECK(catalog.count(code) == 1);
     }
+}
+
+TEST_CASE("none_typed_hole.azr checks with holes only, and run and test refuse it (reference §5.2)") {
+    const std::string name = "none_typed_hole.azr";
+    const std::string text = read_binary(fs::path(AZRI_SOURCE_DIR) / "tests" / "conformance" / name);
+    REQUIRE_FALSE(text.empty());
+    const azri::SourceFile source(name, text);
+    const azri::CheckResult checked = azri::check_source(source);
+    CHECK_FALSE(checked.has_errors());
+    std::size_t holes = 0;
+    for (const azri::Diagnostic& diagnostic : checked.diagnostics) {
+        CHECK(diagnostic.code == "AZ-H0001");
+        CHECK(diagnostic.severity == azri::Severity::hole);
+        ++holes;
+    }
+    CHECK(holes == 2);
+    const Codes two_refusals{"AZ-E0111", "AZ-E0111"};
+    const azri::CheckResult run = azri::check_source_for_run(source);
+    CHECK(run.has_errors());
+    CHECK(codes_of(run.diagnostics) == two_refusals);
+    const azri::CheckResult test = azri::check_source_for_test(source);
+    CHECK(test.has_errors());
+    CHECK(codes_of(test.diagnostics) == two_refusals);
 }

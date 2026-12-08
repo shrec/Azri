@@ -23,14 +23,14 @@ Files: sources use `.azr` [spec]. The human annotation sidecar of `name.azr` is 
 
 ### 1.3 Keywords and reserved names
 
-Keywords (27), never identifiers:
+Keywords (28), never identifiers:
 
 ```text
 module fn entry struct enum type semantic test case expect let mut ref move
-if else while for in match return try requires ensures effects true false
+if else while for in match return try requires ensures effects true false hole
 ```
 
-- Reserved, with no MVP meaning: `break continue loop hole unsafe interface impl async await as pub use import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
+- Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as pub use import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 16 free functions of §4.6 (`checked_*`, `wrapping_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
@@ -158,7 +158,7 @@ primary = literal
   | type_ref "." ValueName args (* static built-in call: Int64.from(x) *)
   | ( "Some" | "Ok" | "Error" ) "(" expr ")" | "None"
   | TypeName "{" [ ValueName ":" expr { "," ValueName ":" expr } ] "}" (* struct literal *)
-  | "(" expr ")" ;
+  | "(" expr ")" | "hole" ;
 type_ref = TypeName [ "<" type { "," type } ">" ] ;
 literal = INT | FLOAT | STRING | "true" | "false" | "(" ")" ;
 args = "(" [ arg { "," arg } ] ")" ;
@@ -378,6 +378,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - Operand types, else AZ-E0303: arithmetic, two operands of one integer type or `Float64`; `%`, integers only; unary `-`, a signed integer or `Float64`; bitwise and shift, `UInt64` only, shift amount `UInt64`. Equality and ordering: §4.2. `String` has no `+`; use `concat`.
 - Expected-type sources for literals (§1.4) and constructors: the `let` annotation; the assigned place's type; the callee's parameter type; the declared return type for `return`; the field type in struct literals and `create`; the payload type for variant constructors; the element type for `push`; `Int64` for index, `slice` and `byte_at` arguments; for a binary operator, the other operand's type when determinable without context, else the whole arithmetic expression's expected type; for `checked_*`/`wrapping_*`, the first argument whose type is determinable. Never a method receiver (§1.4).
 - A call supplies exactly the declared parameters, else AZ-E0308.
+- A `hole` takes its expected type like a literal (§1.4), else AZ-E0306. As the last statement of a function body it stands for the rest: the return type is expected and control flow ends. In `requires:`/`ensures:`, or as any other statement, it is AZ-E0112. It uses no place and adds no effect. `check` lists each hole (AZ-H0001); `run` and `test` refuse it (AZ-E0111).
 - Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
 - An expression statement must have type `Unit`, else AZ-E0314 (fix: `let _: T = expr`, destroying the value at the statement's end).
 - `match` [spec: over enums, `Option` and `Result`]: the scrutinee must be an enum, `Option` or `Result`; a pattern naming another enum, a binder on a payload-less variant or none on a payload variant is AZ-E0311. Every variant appears exactly once, no wildcard arm: missing is AZ-E0309, duplicate AZ-E0310 (fix: delete the later arm). Binders of a copy scrutinee are copies; a non-copy scrutinee must be a temporary, `move x` (binders own) or `ref x` (binders are `Ref<P>`), else AZ-E0602. `match r` on a `Ref<E>`/`Mut<E>` is AZ-E0311 (fix: insert `ref `).
@@ -515,6 +516,7 @@ panic[AZ-P0002]: calc.azr:12:20-12:25: division by zero
 
 - A code is `AZ-`, a severity letter and four digits: `E`, an error, blocks `check`, `run` and `test`; `W`, a warning, never changes the exit code; `P` is a runtime panic (§7.5). A `note` is a code-less related span attached to a diagnostic.
 - A released code keeps its meaning and is never reused [spec §13].
+- `H` is a hole task (§5.2): listed by `check`, never an error.
 - A span has the file path as given on the command line, 0-based byte offsets `start` and `end` (exclusive), and 1-based `line`, `column`, `end_line`, `end_column` (columns in bytes); text form `path:line:column-end_line:end_column`.
 - Diagnostics are sorted by `start`, then code; at most 100 are printed, then `note: N more diagnostics not shown`.
 
@@ -545,5 +547,5 @@ error[AZ-E0501]: calc.azr:9:5-9:17: undeclared effect io.stdout (print)
 
 The checker rejects these constructs (AZ-E0101, AZ-E0201, AZ-E0006 or AZ-E0317), never silently accepting them; these commands are usage errors (exit 2).
 
-- [spec]: generics beyond the built-in `Option`, `Result`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` (no user-declared generic structs, enums or functions); interfaces, dynamic dispatch, concurrency and async, including `Mutex` and `Shared<Mutex<T>>` (P5); JIT (P5) and native code, `azri build --native` (P4); multiple modules, imports, packages, `azri publish`; refinement types, static contract proving; typed holes, templates, `azri skeleton`, reading and writing `.azrn` (P2b); a standard library beyond §4.6, such as `Path`, file metadata, HTTP (only a minimal IO/Process part).
+- [spec]: generics beyond the built-in `Option`, `Result`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` (no user-declared generic structs, enums or functions); interfaces, dynamic dispatch, concurrency and async, including `Mutex` and `Shared<Mutex<T>>` (P5); JIT (P5) and native code, `azri build --native` (P4); multiple modules, imports, packages, `azri publish`; refinement types, static contract proving; templates, `azri skeleton`, reading and writing `.azrn` (P2b); a standard library beyond §4.6, such as `Path`, file metadata, HTTP (only a minimal IO/Process part).
 - `Weak<T>`, `Raw<T>`, `unsafe`; closures and function values other than the `map_error` converter reference; user methods (`impl`), `if`/`match` as expressions, `break`/`continue`, wildcard and nested patterns, a character type, compound assignment, vector literals. `azri mcp` (P2a, `Docs/reference/azri-mcp.md`) serves no resources, prompts or transport but stdio.

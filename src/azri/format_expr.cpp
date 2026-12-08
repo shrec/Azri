@@ -60,6 +60,7 @@ private:
         return node.name.name;
     }
     std::string print_node(const ast::Expr&, const ast::ResultExpr&) const { return "result"; }
+    std::string print_node(const ast::Expr&, const ast::HoleExpr&) const { return "hole"; }
 
     std::string print_node(const ast::Expr&, const ast::CallExpr& node) const {
         return node.callee.name + args(node.args);

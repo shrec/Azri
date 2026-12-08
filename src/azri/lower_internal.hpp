@@ -106,6 +106,7 @@ private:
     void expr_node(const ast::UnitLiteral& node, const ast::Expr& expr);
     void expr_node(const ast::NameExpr& node, const ast::Expr& expr);
     void expr_node(const ast::ResultExpr& node, const ast::Expr& expr);
+    void expr_node(const ast::HoleExpr& node, const ast::Expr& expr);
     void expr_node(const ast::VariantExpr& node, const ast::Expr& expr);
     void expr_node(const ast::StructLiteralExpr& node, const ast::Expr& expr);
     void expr_node(const ast::ParenExpr& node, const ast::Expr& expr);

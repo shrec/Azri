@@ -175,7 +175,9 @@ void Checker::stmt_node(const ast::LetStmt& n, const ast::Stmt&) {
         type = resolve_type(*n.type);
         check_value(n.value, type);
     } else {
-        type = expr_ptr(n.value, &error_);
+        // A bare `hole` has no expected type here either: AZ-E0306 next to AZ-E0104.
+        const bool bare_hole = n.value && std::holds_alternative<ast::HoleExpr>(n.value->node);
+        type = expr_ptr(n.value, bare_hole ? nullptr : &error_);
         std::optional<Fix> fix;
         if (!is_error(type)) {
             fix = insertion_fix("insert `: " + type_text(type) + "`",
@@ -385,6 +387,13 @@ void Checker::stmt_node(const ast::ExprStmt& n, const ast::Stmt&) {
     if (!n.expr) {
         return;
     }
+    if (std::holds_alternative<ast::HoleExpr>(n.expr->node)) {
+        // §5.2: a `hole` statement stands for the rest of the function body, so its
+        // expected type is the return type. A misplaced one is the parser's AZ-E0112.
+        const Type expected = return_type_ ? *return_type_ : error_;
+        expr(*n.expr, &expected);
+        return;
+    }
     const Type type = expr(*n.expr, nullptr);
     if (is_error(type) || type.tag == TypeTag::unit) {
         return;
@@ -467,6 +476,10 @@ bool Checker::returns(const ast::Stmt& s) const {
         return true;
     }
     if (const auto* node = std::get_if<ast::ExprStmt>(&s.node)) {
+        // §5.2: a `hole` statement stands for the rest of the body, so it ends control flow.
+        if (node->expr && std::holds_alternative<ast::HoleExpr>(node->expr->node)) {
+            return true;
+        }
         if (!node->expr || !std::holds_alternative<ast::CallExpr>(node->expr->node)) {
             return false;
         }

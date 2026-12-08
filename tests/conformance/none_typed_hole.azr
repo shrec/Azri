@@ -1,0 +1,18 @@
+// expect: none
+module NoneTypedHole
+
+fn double(value: Int64) -> Int64
+requires: value >= 0
+effects: none
+{
+    hole
+}
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let doubled: Int64 = double(value: 21)
+    let label: String = hole
+    print(doubled.to_string())
+    return ExitCode.Success
+}

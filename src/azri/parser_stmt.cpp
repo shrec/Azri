@@ -275,7 +275,12 @@ ast::StmtPtr Parser::parse_simple_stmt() {
     const std::uint32_t start = start_offset();
     ast::ExprPtr value = parse_value();
     if (!at(TokenKind::assign)) {
-        return make_stmt(span_from(start), ast::ExprStmt{std::move(value)});
+        const bool bare_hole = std::holds_alternative<ast::HoleExpr>(value->node);
+        ast::StmtPtr stmt = make_stmt(span_from(start), ast::ExprStmt{std::move(value)});
+        if (bare_hole) {
+            hole_statements_.push_back(stmt->span);
+        }
+        return stmt;
     }
     if (!ast::is_place(*value)) {
         report("AZ-E0101", "unexpected expression before `=`; expected a place", value->span);

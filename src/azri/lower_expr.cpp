@@ -60,6 +60,12 @@ void FunctionLowerer::value(const ast::Expr& expr) {
     std::visit([&](const auto& node) { expr_node(node, expr); }, expr.node);
 }
 
+// A program with a hole is refused before lowering (AZ-E0111), so a hole here
+// is a broken precondition.
+void FunctionLowerer::expr_node(const ast::HoleExpr&, const ast::Expr&) {
+    internal_error("a hole reached lowering");
+}
+
 void FunctionLowerer::address(const ast::Expr& place) {
     if (std::holds_alternative<ast::NameExpr>(place.node)) {
         emit(ir::make_operand(Op::addr_local, local_slot(place)));
