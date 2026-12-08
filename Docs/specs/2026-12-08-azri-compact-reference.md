@@ -60,4 +60,57 @@ The hypothesis is tested by measurement, not argued. The compact reference chang
 
 ## 6. As measured
 
-(Filled in after compact-1.)
+compact-1, 2026-12-08: 94 runs with the release build of b418020 and `azri-compact.md` at 14,989 bytes. Details are in `Docs/measurements/2026-12-07-p3.md`, section "Results: compact-1".
+
+| model | green | first-pass | cost per run, median USD (e2-1 azri-text) | change |
+|---|---|---|---|---|
+| Haiku 5.5 | 47/47 | 47/47 | 0.0108 (0.0147) | −26.5% |
+| Sonnet 5.5 | 47/47 | 47/47 | 0.1169 (0.1653) | −29.3% |
+
+**Decision: adopt.** All three conditions of §5 hold in both models. The AZRI arms load `azri-compact.md` by default. `azri-mvp.md` stays the normative reference and remains loadable for runs that reproduce earlier measurements.
+
+Cost by task kind:
+
+- **Brownfield:** the summed cost fell 26% (Haiku) and 31% (Sonnet).
+- **Greenfield:** it fell 10% (Sonnet) and rose 15% (Haiku).
+
+The diagnostics show why. Greenfield runs hit codes that azri-text almost never hit, in these runs out of 14 per model:
+
+- AZ-E0107 (a user function called positionally): Haiku 9, Sonnet 4.
+- AZ-E0007 (layout): Haiku 7, Sonnet 2.
+- AZ-E0201: Haiku 4, Sonnet 1. The causes were a bare `Success`/`Failure` and `checked_add` written as a method.
+- AZ-E0602 (a missing `move`): Sonnet 5.
+
+The full reference teaches writing a new module by example; the compact text has no complete example. The next revision is §7.
+
+## 7. Revision compact-2
+
+compact-2 changes only what compact-1's diagnostics named. Nothing else in `azri-compact.md` changes. `azri-mvp.md` still governs.
+
+1. **Calls (§2):** the call rule now carries an example of each form. A user function call names its arguments, `add(total: t, line: s)`. A built-in call is positional, `checked_add(a, b)`.
+2. **One complete module, `tally.azr` (§2), in `azri fmt` layout.** It shows:
+   - named and positional calls;
+   - `move` of a non-copy local into a call;
+   - `ExitCode.Success` and `ExitCode.Failure`;
+   - `try`, and `for` over `Ref<String>`;
+   - `checked_add` as a free function;
+   - nested `match` with block arms.
+
+   The fence test now checks it: `azri check` accepts it, and `azri run` prints the sum of a file of integers.
+3. **The §4 table:**
+   - The `ExitCode` and `IoError` variants are written qualified.
+   - `checked_*` and `wrapping_*` are written as free-function calls.
+   - `args` states that the program name is not included. The full reference says so; the compact text did not.
+
+The budget becomes 16,500 bytes (`tests/reference_budget_test.cpp`). compact-2 is 16,315 bytes: the example takes 1,036 bytes, and its introduction, the fence lines and the three table fixes take the rest.
+
+**Measurement compact-2:** the command of §5 with `--label compact-2`, against compact-1 and e2-1.
+
+**Keep compact-2 when, in each model:**
+
+- green is 47/47;
+- first-pass is at least 46/47;
+- the greenfield runs that hit AZ-E0107, AZ-E0201 or AZ-E0602 are fewer than in compact-1;
+- the median cost per run stays at least 25% below e2-1's azri-text.
+
+**Otherwise** compact-1's text is restored.
