@@ -1,7 +1,7 @@
 #pragma once
 
-// The seven tools of `azri mcp` (Docs/reference/azri-mcp.md): read, edit,
-// transaction, check, test, run and explain, each a thin handler over one
+// The eight tools of `azri mcp` (Docs/reference/azri-mcp.md): read, edit,
+// transaction, check, test, run, explain and skeleton, each a thin handler over one
 // Workspace. serve_mcp validates the arguments against each input schema before a
 // handler runs; a Workspace refusal becomes a result with isError true.
 

@@ -223,6 +223,16 @@ void append_json_hole(std::string& out, const HoleFacts& facts) {
         append_json_string(out, facts.effects[i]);
     }
     out += ']';
+    if (!facts.templates.empty()) {
+        out += ",\"templates\":[";
+        for (std::size_t i = 0; i < facts.templates.size(); ++i) {
+            if (i > 0) {
+                out += ',';
+            }
+            append_json_string(out, facts.templates[i]);
+        }
+        out += ']';
+    }
 }
 
 // A diagnostic without a fix omits the "fix" member.
@@ -328,6 +338,10 @@ std::string hole_message(const HoleFacts& facts) {
         out += i > 0 ? ", " : "";
         out += facts.effects[i];
     }
+    for (std::size_t i = 0; i < facts.templates.size(); ++i) {
+        out += i > 0 ? ", " : "; templates: ";
+        out += facts.templates[i];
+    }
     return out;
 }
 
@@ -348,6 +362,15 @@ Diagnostic hole_diagnostic(Span span, const HoleFacts& facts) {
     diagnostic.notes.push_back(Note{effects, span});
     for (const auto& entry : facts.scope) {
         diagnostic.notes.push_back(Note{entry.first + "\n" + entry.second, span});
+    }
+    if (!facts.templates.empty()) {
+        // A scope note always has a name before its LF, so a note that starts with
+        // LF is the template list.
+        std::string templates;
+        for (const std::string& name : facts.templates) {
+            templates += "\n" + name;
+        }
+        diagnostic.notes.push_back(Note{templates, span});
     }
     return diagnostic;
 }
@@ -373,6 +396,18 @@ std::optional<HoleFacts> hole_facts(const Diagnostic& diagnostic) {
         const std::size_t split = entry.find('\n');
         if (split == std::string::npos) {
             return std::nullopt;
+        }
+        if (split == 0) {
+            std::size_t from = 1;
+            while (from <= entry.size()) {
+                std::size_t end = entry.find('\n', from);
+                if (end == std::string::npos) {
+                    end = entry.size();
+                }
+                facts.templates.push_back(entry.substr(from, end - from));
+                from = end + 1;
+            }
+            continue;
         }
         facts.scope.emplace_back(entry.substr(0, split), entry.substr(split + 1));
     }

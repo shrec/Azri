@@ -64,18 +64,22 @@ std::string apply_fix(std::string_view text, const Fix& fix);
 // Toolchain reference §7.4 AZ-H0001: one typed hole, a task and never an error
 // (severity `hole`). `scope` holds (name, type) in declaration order; `effects`
 // the declared effects of the enclosing function in canonical order, empty for
-// `none`.
+// `none`; `templates` the names of the skeleton templates that fit a hole which is
+// the whole body of a `fn` (catalog order), empty everywhere else.
 struct HoleFacts {
     std::string expected;
     std::vector<std::pair<std::string, std::string>> scope;
     std::vector<std::string> effects;
+    std::vector<std::string> templates{};  // `{}`: older three-member initializers stay warning-free
 };
 
 // The AZ-H0001 diagnostic of `facts` at `span`. Its `message` is the whole text
-// form after the span (`expected T; in scope: a: T, ...; effects: ...`), so the
-// text rendering prints one line; the facts also ride in `notes` (expected type,
-// effects joined by LF, then one `name LF type` note per name in scope), which
-// render_json turns into the `expected`, `scope` and `effects` fields.
+// form after the span (`expected T; in scope: a: T, ...; effects: ...`, then
+// `; templates: a, b` when there are templates), so the text rendering prints one
+// line; the facts also ride in `notes` (expected type, effects joined by LF, one
+// `name LF type` note per name in scope, then, when there are templates, one note
+// that starts with LF followed by the names joined by LF), which render_json turns
+// into the `expected`, `scope`, `effects` and, when present, `templates` fields.
 Diagnostic hole_diagnostic(Span span, const HoleFacts& facts);
 
 // The facts of a Severity::hole diagnostic made by hole_diagnostic.

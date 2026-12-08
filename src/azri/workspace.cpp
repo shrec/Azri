@@ -23,35 +23,17 @@
 #include "azri/receipts.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
+#include "azri/workspace_detail.hpp"
 
 namespace azri {
 
 namespace fs = std::filesystem;
 
-namespace workspace_detail {
-
-// One version of one file. `items` exists whenever the file lexes and parses,
-// also when a later stage reported an error, so a staged file with a type error
-// still has an outline. `checked` holds the full check; when the file does not
-// parse it holds only the lex and parse diagnostics.
-struct FileState {
-    std::string hash;
-    std::unique_ptr<SourceFile> source;  // on the heap: never moves while `checked` refers to it
-    bool parses = false;
-    std::vector<OutlineItem> items;
-    CheckResult checked;
-    std::optional<SymbolIndex> index;  // built by the first explain
-
-    bool has_errors() const { return checked.has_errors(); }
-};
-
-}  // namespace workspace_detail
-
+using workspace_detail::analyze;
+using workspace_detail::changed_items;
+using workspace_detail::diagnostics_text;
 using workspace_detail::FileState;
-
-struct Workspace::Entry : FileState {
-    explicit Entry(FileState&& state) : FileState(std::move(state)) {}
-};
+using workspace_detail::refuse;
 
 namespace {
 
@@ -59,23 +41,6 @@ namespace {
 // file refuses a tree with more `.azr` files.
 constexpr std::uintmax_t kMaxFileBytes = 8u * 1024u * 1024u;
 constexpr std::size_t kMaxCheckFiles = 10'000;
-
-FileState analyze(const std::string& file, std::string text) {
-    FileState state;
-    state.hash = hash16(text);
-    state.source = std::make_unique<SourceFile>(file, std::move(text));
-    DiagnosticSink sink;
-    const std::vector<Token> tokens = lex(*state.source, sink);
-    const ast::File tree = parse(*state.source, tokens, sink);
-    if (sink.has_errors()) {
-        state.checked.diagnostics = sink.all();
-        return state;
-    }
-    state.parses = true;
-    state.items = outline(*state.source, tree);
-    state.checked = check_source(*state.source);
-    return state;
-}
 
 // "Workspace paths". A segment ending in `.` or a space is refused as well:
 // Windows drops those characters, so `.. ` would name the parent there. So is a
@@ -180,15 +145,6 @@ std::string join(const std::vector<std::string>& parts) {
     return out;
 }
 
-std::string diagnostics_text(const FileState& state) {
-    return render_text(*state.source, state.checked.diagnostics);
-}
-
-Reply refuse(const std::string& prefix, const std::string& reason,
-             const std::string& details = {}) {
-    return Reply{false, prefix + "refused: " + reason + "\n" + details};
-}
-
 std::string unknown_symbol(const FileState& state, std::string_view symbol) {
     std::string reason = "unknown symbol ";
     reason += symbol;
@@ -196,19 +152,6 @@ std::string unknown_symbol(const FileState& state, std::string_view symbol) {
         reason += "; did you mean " + *nearest;
     }
     return reason;
-}
-
-// The outline line of every item of `now` that is new or whose text changed.
-std::string changed_items(const FileState* old, const FileState& now) {
-    std::string out;
-    for (const OutlineItem& item : now.items) {
-        const OutlineItem* before = old != nullptr ? find_item(old->items, item.address) : nullptr;
-        if (before == nullptr || before->hash != item.hash) {
-            out += outline_line(item);
-            out += '\n';
-        }
-    }
-    return out;
 }
 
 // The addresses of `items` that `other` lacks, or (`changed`) holds with another hash.
@@ -513,25 +456,29 @@ Reply Workspace::edit(const EditRequest& request) {
         return refuse(loaded.prefix, "has errors", diagnostics_text(*entry));
     }
     const std::string changed = changed_items(loaded.entry.get(), *entry);
-    std::string status;
-    if (transaction_) {
-        const auto staged = transaction_->files.find(request.file);
-        std::optional<std::string> base =
-            staged != transaction_->files.end() ? staged->second.base : disk_hash(request.file);
-        transaction_->files[request.file] = Staged{entry, std::move(base)};
-        status = loaded.prefix + "staged\n";
-    } else {
-        // An auto-committed edit is a one-edit transaction by the default author.
-        Transaction single{default_author_, std::nullopt, {}};
-        single.files.emplace(request.file, Staged{entry, disk_hash(request.file)});
-        const Reply committed = apply(single, loaded.prefix);
-        if (!committed.ok) {
-            return committed;
-        }
-        status = committed.text;
+    const Reply stored = store(request.file, loaded.prefix, entry);
+    if (!stored.ok) {
+        return stored;
     }
-    return Reply{true, status + changed + "file " + request.file + " " + entry->hash + "\n" +
+    return Reply{true, stored.text + changed + "file " + request.file + " " + entry->hash + "\n" +
                            diagnostics_text(*entry)};
+}
+
+// The one write path of an edit and of `skeleton`: stages `entry` in the open
+// transaction (`staged`), else commits it alone as a one-edit transaction by the
+// default author (`committed r<N>`, or the refusal of the commit).
+Reply Workspace::store(const std::string& file, const std::string& prefix,
+                       const std::shared_ptr<Entry>& entry) {
+    if (transaction_) {
+        const auto staged = transaction_->files.find(file);
+        std::optional<std::string> base =
+            staged != transaction_->files.end() ? staged->second.base : disk_hash(file);
+        transaction_->files[file] = Staged{entry, std::move(base)};
+        return Reply{true, prefix + "staged\n"};
+    }
+    Transaction single{default_author_, std::nullopt, {}};
+    single.files.emplace(file, Staged{entry, disk_hash(file)});
+    return apply(single, prefix);
 }
 
 Reply Workspace::begin(std::string author, std::optional<std::string> task) {

@@ -74,6 +74,15 @@ public:
 
     Reply explain(std::string_view file, std::string_view symbol);
 
+    // `azri skeleton FILE FN [--template NAME]` (toolchain reference §8.5) through
+    // the library's insert_skeleton and the embedded catalog, written through the
+    // edit path (committed, or staged in an open transaction). Success: the
+    // template, the new part functions, the changed items and the AZ-H0001 task of
+    // each new hole. A refusal changes nothing and carries the CLI's reason, the
+    // diagnostics behind it and the candidate templates.
+    Reply skeleton(std::string_view file, std::string_view function,
+                   std::optional<std::string_view> template_name);
+
     // `azri run` / `azri test` of the file on disk through run_command, with
     // `step_limit`. Refused during a transaction (`commit or roll back first`).
     // Reply: `exit <code>`, the stdout, then `--- stderr` and the stderr when
@@ -110,6 +119,8 @@ private:
     std::shared_ptr<Entry> view(const std::string& file) const;
     std::optional<std::string> disk_hash(const std::string& file) const;
     Reply apply(const Transaction& transaction, std::string prefix);
+    Reply store(const std::string& file, const std::string& prefix,
+                const std::shared_ptr<Entry>& entry);
     std::optional<std::string> write_files(const Transaction& transaction);
     Reply check_all();
     Reply execute(Command command, std::string_view file, std::span<const std::string_view> args);

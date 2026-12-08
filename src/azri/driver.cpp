@@ -70,7 +70,7 @@ CheckResult run_stages(const SourceFile& source, Mode mode) {
     // (AZ-E0111); like layout they are reported for an otherwise clean program.
     if (typed && !sink.has_errors()) {
         if (mode == Mode::check) {
-            report_holes(*resolved, *typed, sink);
+            report_holes(*resolved, *typed, sink, &source);
         } else {
             refuse_holes(*resolved, *typed, sink);
         }

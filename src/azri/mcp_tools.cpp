@@ -28,6 +28,8 @@ constexpr std::string_view kRunSchema =
     R"({"type":"object","properties":{"file":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["file"],"additionalProperties":false})";
 constexpr std::string_view kExplainSchema =
     R"({"type":"object","properties":{"file":{"type":"string"},"symbol":{"type":"string"}},"required":["file","symbol"],"additionalProperties":false})";
+constexpr std::string_view kSkeletonSchema =
+    R"({"type":"object","properties":{"file":{"type":"string"},"function":{"type":"string"},"template":{"type":"string"}},"required":["file","function"],"additionalProperties":false})";
 
 constexpr const char* kReadDescription =
     "Read an AZRI file (path relative to the workspace root, ending in .azr). Without symbol "
@@ -56,6 +58,10 @@ constexpr const char* kRunDescription =
 constexpr const char* kExplainDescription =
     "Explain an item of an error-free file: signature, effects, requires, ensures, calls, "
     "called by, used by, owns, borrows.";
+constexpr const char* kSkeletonDescription =
+    "Fill a fn whose body is only `hole` with a catalog template: its structure plus part fns "
+    "holding `hole`. template picks one (default: the one that matches). Replies the parts and "
+    "their holes (expected type, scope, effects). A refusal changes nothing.";
 
 Json schema(std::string_view text) {
     std::optional<Json> parsed = parse_json(text);
@@ -139,6 +145,12 @@ std::vector<ToolSpec> mcp_tools(Workspace& workspace) {
                      [ws](const Json& arguments) {
                          return result(ws->explain(text_of(arguments, "file"),
                                                    text_of(arguments, "symbol")));
+                     }});
+    tools.push_back({"skeleton", kSkeletonDescription, schema(kSkeletonSchema),
+                     [ws](const Json& arguments) {
+                         return result(ws->skeleton(text_of(arguments, "file"),
+                                                    text_of(arguments, "function"),
+                                                    optional_text(arguments, "template")));
                      }});
     return tools;
 }

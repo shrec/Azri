@@ -170,6 +170,27 @@ std::string describe_template(const Template& entry) {
     return entry.name + ": " + shape_text(parsed);
 }
 
+std::string unknown_template_reason(std::string_view name) {
+    return "unknown template '" + std::string(name) + "' (`azri skeleton --list` names the templates)";
+}
+
+std::vector<std::string> matching_templates(const SourceFile& file, const ast::FnDecl& fn,
+                                            const std::set<std::string>& user_types,
+                                            std::span<const Template> catalog) {
+    std::vector<std::string> names;
+    if (!body_is_hole(file, fn.body)) {
+        return names;
+    }
+    for (const Template& entry : catalog) {
+        ParsedTemplate parsed(entry);
+        analyze(parsed);
+        if (parsed.problem.empty() && match_template(parsed, fn, user_types).matches) {
+            names.push_back(entry.name);
+        }
+    }
+    return names;
+}
+
 SkeletonOutcome insert_skeleton(const SourceFile& file, std::string_view function,
                                 std::optional<std::string_view> template_name,
                                 std::span<const Template> catalog) {

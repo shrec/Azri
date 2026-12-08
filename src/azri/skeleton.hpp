@@ -1,11 +1,13 @@
 #pragma once
 
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "azri/ast.hpp"
 #include "azri/diag.hpp"
 #include "azri/source.hpp"
 
@@ -58,9 +60,21 @@ SkeletonOutcome insert_skeleton(const SourceFile& file, std::string_view functio
 // The template named `name`, or nullptr.
 const Template* find_template(std::span<const Template> catalog, std::string_view name);
 
+// The refusal text for a template name that is not in the catalog, shared by
+// `azri skeleton` (usage error) and the MCP tool `skeleton`.
+std::string unknown_template_reason(std::string_view name);
+
 // `name: (String) -> ExitCode; effects: io.stderr, io.fs`: the shape of the
 // anchor, parameter types in order, return type and effects (`none` when empty).
 // A template that does not parse reads `name: not a valid template (<why>)`.
 std::string describe_template(const Template& entry);
+
+// The names, in catalog order, of the templates whose shape `fn` matches by the
+// rules of insert_skeleton, when the body of `fn` is exactly `hole` in `file`;
+// empty otherwise. `user_types` are the structs and enums the file declares. The
+// AZ-H0001 task of such a hole lists them.
+std::vector<std::string> matching_templates(const SourceFile& file, const ast::FnDecl& fn,
+                                            const std::set<std::string>& user_types,
+                                            std::span<const Template> catalog);
 
 }  // namespace azri

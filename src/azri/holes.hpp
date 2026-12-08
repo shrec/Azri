@@ -11,8 +11,11 @@ namespace azri {
 
 // `azri check`: one AZ-H0001 task per hole (severity `hole`, never an error)
 // with the expected type, the names in scope with their types, and the declared
-// effects of the enclosing function.
-void report_holes(const ResolvedProgram& resolved, const TypedProgram& typed, DiagnosticSink& sink);
+// effects of the enclosing function. With `source` (the file `resolved` was made
+// from), a hole that is the whole body of a `fn` also names the skeleton templates
+// that fit the function (`HoleFacts::templates`); without it no task does.
+void report_holes(const ResolvedProgram& resolved, const TypedProgram& typed, DiagnosticSink& sink,
+                  const SourceFile* source = nullptr);
 
 // `azri run` and `azri test`: one AZ-E0111 error per hole instead, so nothing
 // runs.

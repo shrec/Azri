@@ -315,10 +315,6 @@ std::optional<std::string> parse_skeleton_args(std::span<const std::string_view>
     return std::nullopt;
 }
 
-std::string unknown_template_reason(std::string_view name) {
-    return "unknown template '" + std::string(name) + "' (`azri skeleton --list` names the templates)";
-}
-
 // A refusal: the diagnostics behind it, then one `azri: skeleton refused: <cause>`
 // line (one JSON object under --json) and one indented line per candidate.
 void print_skeleton_refusal(const SkeletonOutcome& outcome, const SkeletonArgs& args,

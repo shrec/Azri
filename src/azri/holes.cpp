@@ -2,9 +2,13 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
+
+#include "azri/skeleton.hpp"
+#include "azri/source.hpp"
 
 namespace azri {
 namespace {
@@ -46,9 +50,27 @@ HoleFacts facts_of(const ResolvedProgram& resolved, const TypedProgram& typed,
 
 }  // namespace
 
-void report_holes(const ResolvedProgram& resolved, const TypedProgram& typed, DiagnosticSink& sink) {
+void report_holes(const ResolvedProgram& resolved, const TypedProgram& typed, DiagnosticSink& sink,
+                  const SourceFile* source) {
+    // The structs and enums the file declares (`item` is null for a built-in such as
+    // ExitCode), the same set `insert_skeleton` binds `Item` from.
+    std::set<std::string> user_types;
+    for (const auto& [name, binding] : resolved.types) {
+        if (binding.item != nullptr &&
+            (binding.kind == TypeKind::structure || binding.kind == TypeKind::enumeration)) {
+            user_types.insert(name);
+        }
+    }
     for (const HoleSite& site : resolved.holes) {
-        sink.report(hole_diagnostic(site.expr->span, facts_of(resolved, typed, site)));
+        HoleFacts facts = facts_of(resolved, typed, site);
+        // Only a hole that is the whole body of a `fn` can name templates, found by
+        // the library matcher of `azri skeleton` (never a second implementation).
+        if (source != nullptr && site.owner != nullptr) {
+            if (const auto* fn = std::get_if<ast::FnDecl>(&site.owner->node)) {
+                facts.templates = matching_templates(*source, *fn, user_types, embedded_templates());
+            }
+        }
+        sink.report(hole_diagnostic(site.expr->span, facts));
     }
 }
 
