@@ -24,7 +24,6 @@ using azri::Json;
 
 constexpr std::size_t min_steps = 3;
 constexpr std::size_t max_steps = 10;
-constexpr std::array<Lang, 3> all_langs{Lang::azri, Lang::python, Lang::cpp};
 
 using Errors = std::vector<std::string>;
 
@@ -174,13 +173,12 @@ std::optional<Finding> check_carried(const std::vector<Case>& carried,
 // One step directory. `carried` is carried_k, unknown (nullopt) when the step
 // before it could not be read. Violations are appended to `errors`; the step is
 // returned whenever its task could be read, so the next step still has its carried set.
-// `forms` is the project's form per language: it says which reference files the
-// step has (ref/main.<ext>.edits or ref/<lang>/).
-std::optional<ChainStep> load_step(const fs::path& dir, const std::string& project,
-                                   const std::array<ProgramForm, 3>& forms, const Corpus& corpus,
+// The chain's project forms per language say which reference files the step has
+// (ref/main.<ext>.edits or ref/<lang>/), and its languages which languages have one.
+std::optional<ChainStep> load_step(const fs::path& dir, const Chain& chain, const Corpus& corpus,
                                    const std::optional<std::vector<Case>>& carried,
                                    Errors& errors) {
-    std::optional<Task> task = load_chain_step_task(dir, corpus.projects, project, errors);
+    std::optional<Task> task = load_chain_step_task(dir, corpus.projects, chain.project, errors);
     if (!task) {
         return std::nullopt;
     }
@@ -197,9 +195,9 @@ std::optional<ChainStep> load_step(const fs::path& dir, const std::string& proje
             step.carried.push_back(item.name);
         }
     }
-    for (const Lang lang : all_langs) {
+    for (const Lang lang : langs_of(chain.langs)) {
         const std::size_t index = static_cast<std::size_t>(lang);
-        if (forms[index] == ProgramForm::directory) {
+        if (chain.forms[index] == ProgramForm::directory) {
             if (std::optional<std::vector<FileChange>> changes = read_changes(dir / "ref", lang, errors)) {
                 step.changes[index] = std::move(*changes);
             }
@@ -245,6 +243,7 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
         if (project.name == spec.project) {
             chain.project_dir = project.dir;
             chain.forms = project.forms;
+            chain.langs = project.langs;
         }
     }
     // carried_1 is the project's cases.json (a valid project's file always parses).
@@ -256,8 +255,7 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
             carried.reset();
             continue;
         }
-        std::optional<ChainStep> step =
-            load_step(step_dir, spec.project, chain.forms, corpus, carried, errors);
+        std::optional<ChainStep> step = load_step(step_dir, chain, corpus, carried, errors);
         if (!step) {
             carried.reset();
             continue;

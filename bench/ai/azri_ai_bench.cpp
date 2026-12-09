@@ -31,6 +31,7 @@
 #include "commands.hpp"
 #include "driver.hpp"
 #include "lang.hpp"
+#include "lang_plan.hpp"
 #include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
@@ -714,8 +715,13 @@ int run(std::span<const std::string_view> args) {
           &settings.tools.python, &settings.work, &settings.transcripts}) {
         make_absolute(*path);
     }
-    const std::vector<azri::ai::Planned> planned =
-        azri::ai::schedule(models, arms, names, settings.seed);
+    // A unit whose project lacks its arm's language is skipped; the others keep their order.
+    const azri::ai::LanguagePlan plan = azri::ai::plan_languages(
+        azri::ai::schedule(models, arms, names, settings.seed), *corpus, chains);
+    for (const std::string& line : plan.skipped) {
+        std::cout << line << '\n';
+    }
+    const std::vector<azri::ai::Planned>& planned = plan.kept;
     const std::optional<azri::ai::RecordedRuns> recorded = read_results(request.results);
     if (!recorded) {
         return 1;

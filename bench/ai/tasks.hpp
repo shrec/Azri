@@ -4,10 +4,16 @@
 // Contract "Projects" and "Tasks"; the two program forms are in program.hpp):
 //
 //   <root>/projects/<p>/  per language main.<ext> or <lang>/, cases.json description.md
+//                         languages.json (optional: the languages it has)
 //   <root>/tasks/<t>/     task.json visible.json hidden.json
 //                         ref/main.<ext>.edits or ref/<lang>/  (brownfield, by the
 //                                                                project's form)
 //                         ref/main.{azr,py,cpp}                (greenfield)
+//
+// A project without languages.json has all three languages. With it, the project
+// has programs in exactly the listed languages; its tasks and chain steps have
+// references in exactly those, validate checks only those, and `run` schedules no
+// unit of another language (Docs/measurements/2026-12-07-p3.md, "Corpus").
 //
 // Every text file of the corpus is read with each \r\n replaced by \n, so a
 // checkout that converted line endings is read the same as the LF original.
@@ -29,7 +35,9 @@ struct Project {
     std::filesystem::path dir;
     std::string description;
     std::array<ProgramForm, 3> forms{};  // per language, indexed by Lang
+    std::array<bool, 3> langs{true, true, true};  // languages.json, indexed by Lang
     ProgramForm form(Lang lang) const { return forms[static_cast<std::size_t>(lang)]; }
+    bool has(Lang lang) const { return langs[static_cast<std::size_t>(lang)]; }
 };
 
 struct Task {
@@ -50,21 +58,37 @@ struct Corpus {
 // Loads every project and task, sorted by directory name; entries that are not
 // directories (such as .gitkeep) are skipped. A project or task that breaks a
 // static rule is left out and reported in `errors` as "<path>: <reason>":
-//   projects: a program that read_program (program.hpp) refuses, a missing
-//   description.md or cases.json, or a case file that does not parse;
+//   projects: a malformed languages.json (its one line, nothing else is read), a
+//   listed language whose program read_program (program.hpp) refuses, a program
+//   of an unlisted language ("<p>/main.<ext>" or "<p>/<lang>": "<lang> is not
+//   listed in languages.json"), a missing description.md or cases.json, or a case
+//   file that does not parse;
 //   tasks (gates 2 and 3): task.json is not exactly {id = directory name, kind,
 //   project (an existing project for brownfield, null for greenfield),
 //   category (greenfield exactly for greenfield tasks), non-empty prompt}; a
 //   case file does not parse; a visible case is missing from hidden.json or
 //   differs there; hidden.json has fewer than 2 cases more than visible.json; a
-//   reference file is missing, or a directory-form reference that read_changes
-//   refuses.
+//   reference file of a listed language is missing, or a directory-form reference
+//   that read_changes refuses; a brownfield reference of a language its project
+//   does not list (ref/main.<ext>.edits or ref/<lang>: "<lang> is not a language
+//   of the project '<p>'").
 // Returns nullopt only when <root>/projects or <root>/tasks is not a directory.
 std::optional<Corpus> load_corpus(const std::filesystem::path& root,
                                   std::vector<std::string>* errors);
 
 // The project of a brownfield task; null for a greenfield task.
 const Project* task_project(const Corpus& corpus, const Task& task);
+
+// The languages marked in `langs` (indexed by Lang), in the order azri, python, cpp.
+std::vector<Lang> langs_of(const std::array<bool, 3>& langs);
+// The languages a task is checked and run in: its project's for a brownfield task,
+// all three for a greenfield task.
+std::vector<Lang> task_langs(const Corpus& corpus, const Task& task);
+
+// Parses the text of languages.json into `langs`: a non-empty JSON array of distinct
+// names from "azri", "python", "cpp", in that order. Returns why it is malformed
+// ("invalid JSON: ..." or the shape rule), else nullopt.
+std::optional<std::string> parse_languages(const std::string& text, std::array<bool, 3>& langs);
 
 // The reference of `task` in `lang` as the report names it: ref/main.<ext>.edits
 // (brownfield, one-file form), ref/<lang> (brownfield, directory form) or

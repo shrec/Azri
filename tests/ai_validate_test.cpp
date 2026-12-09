@@ -1,18 +1,16 @@
 // Tests of `azri_ai_bench validate` (bench/ai/commands.hpp) on the fixture corpus
-// tests/ai_fixtures/: a two-command "sum" program in AZRI, Python and C++, one valid
-// brownfield task (sum-count), one valid greenfield task (green-reverse), and two
-// deliberately invalid tasks: sum-base-passes (the base already passes its hidden
-// cases) and green-ref-fails (the reference fails one). The chain gates 7-9
-// (bench/ai/chains.hpp) are tested on the fixture chains of
-// tests/ai_fixtures/chain_fixtures/ over the same project: sum-chain (valid, 3 steps),
-// bad-chain-json, bad-step-order, bad-carried (gate 8) and bad-states (gate 9: a no-op
-// step and a step whose edits do not pass). The directory form of B1 (program.hpp) is
-// tested on tests/ai_fixtures/multifile/: the project split, its task split-count and
-// the chain split-chain, and one test per new failure line. `test` and run_cases are
-// in tests/ai_test_command_test.cpp. Builds and workspaces live under
+// tests/ai_fixtures/: the program "sum" in AZRI, Python and C++, the valid tasks
+// sum-count and green-reverse, and the invalid sum-base-passes (its base already
+// passes) and green-ref-fails (its reference fails a case). The chain gates 7-9 use the
+// chains of tests/ai_fixtures/chain_fixtures/ over sum: sum-chain (valid),
+// bad-chain-json, bad-step-order, bad-carried (gate 8) and bad-states (gate 9). The
+// directory form of B1 and languages.json (with the skip of `run`) are tested on
+// tests/ai_fixtures/multifile/ (project split, task split-count, chain split-chain).
+// `test` and run_cases are in tests/ai_test_command_test.cpp. Builds live under
 // `.scratch/ai_validate_test/` of the source tree and are removed when the test ends.
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -31,6 +29,7 @@
 #include "ai/commands.hpp"
 #include "ai/files.hpp"
 #include "ai/lang.hpp"
+#include "ai/lang_plan.hpp"
 #include "ai/process.hpp"
 #include "ai/program.hpp"
 #include "ai/tasks.hpp"
@@ -143,43 +142,16 @@ TEST_CASE("load_corpus reads the fixture corpus in name order") {
     CHECK_FALSE(azri::ai::load_corpus(scratch.directory() / "absent", &errors).has_value());
 }
 
-TEST_CASE("validate reports exactly the two deliberately invalid fixture tasks") {
-    const Scratch scratch;
-    const Outcome outcome = validate(scratch, fixtures());
-    CHECK(outcome.code == 1);
-    const std::vector<std::string> lines = lines_of(outcome.out);
-    std::set<std::string> reported;
-    for (const std::string& line : lines) {
-        CAPTURE(line);
-        CHECK(line.starts_with("invalid "));
-        bool known = false;
-        for (const char* task : {"sum-base-passes", "green-ref-fails"}) {
-            if (line.find("/tasks/" + std::string(task)) != std::string::npos) {
-                reported.insert(task);
-                known = true;
-            }
-        }
-        CHECK(known);
-    }
-    CHECK(reported == std::set<std::string>{"sum-base-passes", "green-ref-fails"});
-    // One line per language for each invalid task.
-    CHECK(lines.size() == 6);
-    CHECK(outcome.out.find("the base python program already passes every hidden case") !=
-          std::string::npos);
-    CHECK(outcome.out.find("green-ref-fails/ref/main.azr: the reference fails hidden cases: "
-                           "zero (stdout differs)\n") != std::string::npos);
-    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
-}
-
+// validate reports exactly the two deliberately invalid fixture tasks, the same way on
+// one worker and on four.
 TEST_CASE("validate prints the same output and exit code on one worker and on four") {
     const Scratch scratch;
     const Outcome one = validate(scratch, fixtures(), 0, 1);
     const Outcome four = validate(scratch, fixtures(), 0, 4);
     CHECK(four.out == one.out);
     CHECK(four.code == one.code);
-    // The one-worker output is the sequential one the test above expects: the two
-    // invalid tasks in corpus order, one line per language in the order azri,
-    // python, cpp.
+    // The one-worker output is the sequential one: the two invalid tasks in corpus
+    // order, one line per language in the order azri, python, cpp.
     CHECK(one.code == 1);
     const std::vector<std::string> lines = lines_of(one.out);
     REQUIRE(lines.size() == 6);
@@ -191,6 +163,7 @@ TEST_CASE("validate prints the same output and exit code on one worker and on fo
         CHECK(reference.starts_with("invalid "));
         CHECK(reference.find("/tasks/green-ref-fails/ref/" + sources[index] +
                              ": the reference fails hidden cases: ") != std::string::npos);
+        CHECK((index != 0 || reference.ends_with(": zero (stdout differs)")));
         const std::string base = lines.at(langs.size() + index);
         CAPTURE(base);
         CHECK(base.starts_with("invalid "));
@@ -199,19 +172,6 @@ TEST_CASE("validate prints the same output and exit code on one worker and on fo
                         " program already passes every hidden case") != std::string::npos);
     }
     CHECK_FALSE(fs::exists(scratch.directory() / "build"));
-}
-
-TEST_CASE("validate accepts the valid brownfield and greenfield fixture tasks") {
-    const Scratch scratch;
-    const fs::path corpus = scratch.directory() / "corpus";
-    fs::create_directories(corpus / "tasks");
-    fs::copy(fixtures() / "projects", corpus / "projects", fs::copy_options::recursive);
-    for (const char* task : {"sum-count", "green-reverse"}) {
-        fs::copy(fixtures() / "tasks" / task, corpus / "tasks" / task, fs::copy_options::recursive);
-    }
-    const Outcome outcome = validate(scratch, corpus);
-    CHECK(outcome.out == "1 projects, 2 tasks, 0 chains valid\n");
-    CHECK(outcome.code == 0);
 }
 
 TEST_CASE("validate passes an empty corpus and fails it below --min-tasks") {
@@ -322,15 +282,6 @@ TEST_CASE("load_chains reports each chain.json rule") {
             ": id must be the directory name 'wrong-id'",
     };
     CHECK(errors == expected);
-}
-
-TEST_CASE("validate accepts the valid fixture chain and counts it") {
-    const Scratch scratch;
-    const fs::path corpus = chain_corpus(scratch, "valid", {"sum-chain"});
-    const Outcome outcome = validate(scratch, corpus);
-    CHECK(outcome.out == "1 projects, 0 tasks, 1 chains valid\n");
-    CHECK(outcome.code == 0);
-    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
 TEST_CASE("validate reports each chain gate failure, the same on one worker and on four") {
@@ -777,4 +728,73 @@ TEST_CASE("multifile validate names each .azr file over max_azri_lines") {
     CHECK(outcome.out.find(invalid_line(project / "azri/main.azr",
                                         "has " + std::to_string(main_lines) +
                                             " lines, more than 2")) != std::string::npos);
+}
+
+// ---- languages.json: split of tests/ai_fixtures/multifile as a python-and-cpp project ----
+
+TEST_CASE("multifile languages.json: validate and run take only the listed languages") {
+    const Scratch scratch;
+    const fs::path root = scratch.directory() / "duo";
+    fs::copy(multifile(), root, fs::copy_options::recursive);
+    fs::remove(root / "projects/split/main.azr");
+    REQUIRE(azri::ai::write_file(root / "projects/split/languages.json", "[\"python\", \"cpp\"]\n"));
+    std::vector<fs::path> refs{root / "tasks/split-count/ref/main.azr.edits"};
+    for (const char* step : {"split-chain-1", "split-chain-2", "split-chain-3"}) {
+        refs.push_back(root / "chains/split-chain" / step / "ref/main.azr.edits");
+    }
+    std::string expected;  // a reference of an unlisted language: the task and each step
+    for (const fs::path& ref : refs) {
+        fs::remove(ref);
+        expected += invalid_line(ref, "azri is not a language of the project 'split'");
+    }
+    CHECK(validate(scratch, root).out == "1 projects, 1 tasks, 1 chains valid\n");
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(root, *corpus, &errors);
+    const std::vector<azri::ai::Arm> arms{azri::ai::Arm::python, azri::ai::Arm::azri_text};
+    for (const std::string& unit : std::vector<std::string>{"split-count", "split-chain"}) {
+        const std::vector<azri::ai::Planned> planned = azri::ai::schedule({"m"}, arms, {unit}, 1);
+        const azri::ai::LanguagePlan plan = azri::ai::plan_languages(
+            planned, *corpus, unit == "split-chain" ? chains : std::vector<azri::ai::Chain>{});
+        CHECK(plan.skipped == std::vector<std::string>{"skip m/azri-text/" + unit +
+                                                       ": project split has no azri program"});
+        REQUIRE(plan.kept.size() == 1);
+        const std::size_t python = planned[0].arm == azri::ai::Arm::python ? 0 : 1;
+        CHECK(plan.kept[0].key == "m/python/" + unit);
+        CHECK(plan.kept[0].order == planned[python].order);  // the schedule order is kept
+    }
+    for (const fs::path& ref : refs) {
+        REQUIRE(azri::ai::write_file(ref, "x\n"));
+    }
+    CHECK(validate(scratch, root).out == expected);
+}
+
+TEST_CASE("multifile languages.json: a missing, an unlisted or a malformed language fails closed") {
+    const Scratch scratch;
+    const fs::path projects = scratch.directory() / "bad/projects";
+    fs::create_directories(projects);
+    fs::create_directories(scratch.directory() / "bad/tasks");
+    const std::vector<std::pair<std::string, std::string>> listed{
+        {"listed", "[\"python\", \"cpp\"]"}, {"malformed", "[\"cpp\", \"python\"]"},
+        {"unlisted", "[\"python\"]"}};
+    for (const auto& [name, json] : listed) {
+        fs::copy(multifile() / "projects/split", projects / name, fs::copy_options::recursive);
+        REQUIRE(azri::ai::write_file(projects / name / "languages.json", json));
+    }
+    fs::remove(projects / "listed/main.azr");
+    fs::remove_all(projects / "listed/cpp");
+    const std::string shape = "must be a non-empty array of distinct names from \"azri\", "
+                              "\"python\", \"cpp\", in that order";
+    CHECK(validate(scratch, projects.parent_path(), 0, 0, ValidatePart::tasks).out ==
+          invalid_line(projects / "listed/main.cpp", "missing") +
+              invalid_line(projects / "malformed/languages.json", shape) +
+              invalid_line(projects / "unlisted/main.azr", "azri is not listed in languages.json") +
+              invalid_line(projects / "unlisted/cpp", "cpp is not listed in languages.json"));
+    std::array<bool, 3> langs{};
+    for (const char* text : {"", "{}", "[]", "[\"go\"]", "[1]", "[\"cpp\", \"cpp\"]"}) {
+        CHECK_MESSAGE(azri::ai::parse_languages(text, langs).has_value(), text);
+    }
+    CHECK_FALSE(azri::ai::parse_languages("[\"azri\", \"cpp\"]", langs).has_value());
+    CHECK(langs == std::array<bool, 3>{true, false, true});
 }

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -64,13 +65,77 @@ bool same_case(const Case& left, const Case& right) {
            left.stdout_text == right.stdout_text && left.exit_code == right.exit_code;
 }
 
+bool path_exists(const fs::path& path) {
+    std::error_code error;
+    return fs::exists(path, error);
+}
+
+// languages.json of the project directory `dir` into `langs`; all three languages
+// without the file. A file that cannot be read or is malformed appends its one line
+// to `errors` and gives false (fail closed: the project is invalid).
+bool read_languages(const fs::path& dir, std::array<bool, 3>& langs,
+                    std::vector<std::string>& errors) {
+    const fs::path path = dir / "languages.json";
+    if (!path_exists(path)) {
+        return true;
+    }
+    const std::optional<std::string> text = read_corpus_text(path);
+    std::optional<std::string> reason = std::string("cannot read");
+    if (text) {
+        reason = parse_languages(*text, langs);
+    }
+    if (reason) {
+        errors.push_back(display_path(path) + ": " + *reason);
+        return false;
+    }
+    return true;
+}
+
+// The paths at which a program, or a brownfield reference, of `lang` would be:
+// <dir>/<file> and <dir>/<lang>.
+std::array<fs::path, 2> lang_paths(const fs::path& dir, Lang lang, std::string_view suffix) {
+    return {dir / (std::string(source_name(lang)) + std::string(suffix)),
+            dir / std::string(lang_name(lang))};
+}
+
+// A project has no program in a language that languages.json does not list, in
+// either form; each one found is reported.
+void check_unlisted_program(const fs::path& dir, Lang lang, std::vector<std::string>& errors) {
+    for (const fs::path& path : lang_paths(dir, lang, "")) {
+        if (path_exists(path)) {
+            errors.push_back(display_path(path) + ": " + std::string(lang_name(lang)) +
+                             " is not listed in languages.json");
+        }
+    }
+}
+
+// A task or chain step has no reference (ref/main.<ext>.edits or ref/<lang>) in a
+// language its project does not list; each one found is reported. True when none is.
+bool no_unlisted_reference(const fs::path& ref, Lang lang, const Project& project,
+                           std::vector<std::string>& errors) {
+    bool none = true;
+    for (const fs::path& path : lang_paths(ref, lang, ".edits")) {
+        if (path_exists(path)) {
+            errors.push_back(display_path(path) + ": " + std::string(lang_name(lang)) +
+                             " is not a language of the project '" + project.name + "'");
+            none = false;
+        }
+    }
+    return none;
+}
+
 std::optional<Project> load_project(const fs::path& dir, std::vector<std::string>& errors) {
     const std::size_t before = errors.size();
     Project project;
     project.name = path_utf8(dir.filename());
     project.dir = dir;
+    if (!read_languages(dir, project.langs, errors)) {
+        return std::nullopt;  // one line for the project, nothing else is read
+    }
     for (const Lang lang : all_langs) {
-        if (const std::optional<Program> program = read_program(dir, lang, errors)) {
+        if (!project.has(lang)) {
+            check_unlisted_program(dir, lang, errors);
+        } else if (const std::optional<Program> program = read_program(dir, lang, errors)) {
             project.forms[static_cast<std::size_t>(lang)] = program->form;
         }
     }
@@ -233,7 +298,24 @@ std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& p
         return report(dir / "hidden.json", *reason);
     }
     const Project* project = find_project(projects, task.project);
+    if (project != nullptr) {
+        // Every unlisted language is checked before any return, so each reference
+        // file of each unlisted language is reported.
+        bool listed_only = true;
+        for (const Lang lang : all_langs) {
+            if (!project->has(lang) &&
+                !no_unlisted_reference(dir / "ref", lang, *project, errors)) {
+                listed_only = false;
+            }
+        }
+        if (!listed_only) {
+            return std::nullopt;
+        }
+    }
     for (const Lang lang : all_langs) {
+        if (project != nullptr && !project->has(lang)) {
+            continue;  // checked above
+        }
         if (project != nullptr && project->form(lang) == ProgramForm::directory) {
             if (!read_changes(dir / "ref", lang, errors)) {
                 return std::nullopt;  // read_changes reported every problem
@@ -308,6 +390,49 @@ std::optional<Corpus> load_corpus(const fs::path& root, std::vector<std::string>
 
 const Project* task_project(const Corpus& corpus, const Task& task) {
     return find_project(corpus.projects, task.project);
+}
+
+std::vector<Lang> langs_of(const std::array<bool, 3>& langs) {
+    std::vector<Lang> listed;
+    for (const Lang lang : all_langs) {
+        if (langs[static_cast<std::size_t>(lang)]) {
+            listed.push_back(lang);
+        }
+    }
+    return listed;
+}
+
+std::vector<Lang> task_langs(const Corpus& corpus, const Task& task) {
+    const Project* project = task_project(corpus, task);
+    return langs_of(project != nullptr ? project->langs : std::array<bool, 3>{true, true, true});
+}
+
+std::optional<std::string> parse_languages(const std::string& text, std::array<bool, 3>& langs) {
+    std::string error;
+    const std::optional<Json> value = parse_json(text, &error);
+    if (!value) {
+        return "invalid JSON: " + error;
+    }
+    const std::string shape =
+        "must be a non-empty array of distinct names from \"azri\", \"python\", \"cpp\", in "
+        "that order";
+    if (!value->is_array() || value->items().empty()) {
+        return shape;
+    }
+    std::array<bool, 3> found{};
+    std::optional<std::size_t> last;
+    for (const Json& item : value->items()) {
+        const std::optional<std::string_view> name = item.as_string();
+        const std::optional<Lang> lang = name ? parse_lang(*name) : std::nullopt;
+        const std::size_t index = lang ? static_cast<std::size_t>(*lang) : 0;
+        if (!lang || (last && index <= *last)) {
+            return shape;
+        }
+        last = index;
+        found[index] = true;
+    }
+    langs = found;
+    return std::nullopt;
 }
 
 std::optional<Program> base_program(const Corpus& corpus, const Task& task, Lang lang) {

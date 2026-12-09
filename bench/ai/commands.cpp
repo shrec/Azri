@@ -275,7 +275,7 @@ std::set<std::string> Validator::needed_bases(const Corpus& corpus) const {
     for (std::size_t index = 0; index < corpus.tasks.size(); ++index) {
         const Task& task = corpus.tasks[index];
         if (task.kind == "brownfield" && owns(index)) {
-            for (const Lang lang : all_langs) {
+            for (const Lang lang : task_langs(corpus, task)) {
                 keys.insert(task.project.value_or("") + "/" + lang_dir(lang));
             }
         }
@@ -315,7 +315,7 @@ void Validator::check_projects(const Corpus& corpus, Report& out) {
         cases[index] = std::move(*parsed);
         std::error_code ignored;
         fs::create_directories(project_home(project), ignored);
-        for (const Lang lang : all_langs) {
+        for (const Lang lang : langs_of(project.langs)) {
             if (!owned && !needed.contains(project.name + "/" + lang_dir(lang))) {
                 continue;
             }
@@ -449,7 +449,7 @@ std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
         const Task& task = corpus.tasks[index];
         std::error_code ignored;
         fs::create_directories(task_home(task), ignored);
-        for (const Lang lang : all_langs) {
+        for (const Lang lang : task_langs(corpus, task)) {
             TaskUnit unit;
             unit.task = &task;
             unit.lang = lang;
@@ -459,12 +459,12 @@ std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
     run_parallel(units.size(), jobs_, [this, &corpus, &units](std::size_t index) {
         check_task(corpus, units[index]);
     });
-    std::size_t valid_tasks = 0;
-    for (std::size_t first = 0; first < units.size(); first += all_langs.size()) {
+    std::size_t valid_tasks = 0;  // the units of one task are adjacent, one per language
+    for (std::size_t first = 0, end = 0; first < units.size(); first = end) {
         bool valid = true;
-        for (std::size_t index = first; index < first + all_langs.size(); ++index) {
-            out.append(units[index].report);
-            valid = valid && units[index].report.empty();
+        for (end = first; end < units.size() && units[end].task == units[first].task; ++end) {
+            out.append(units[end].report);
+            valid = valid && units[end].report.empty();
         }
         valid_tasks += valid ? 1 : 0;
     }
@@ -635,7 +635,7 @@ std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& ou
     for (const Chain& chain : chains) {
         std::error_code ignored;
         fs::create_directories(chain_home(chain), ignored);
-        for (const Lang lang : all_langs) {
+        for (const Lang lang : langs_of(chain.langs)) {
             ChainUnit unit;
             unit.chain = &chain;
             unit.lang = lang;
@@ -665,17 +665,17 @@ std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& ou
             check_state(units[job.unit], job.step);
         }
     });
-    std::size_t valid_chains = 0;
-    for (std::size_t first = 0; first < units.size(); first += all_langs.size()) {
+    std::size_t valid_chains = 0;  // the units of one chain are adjacent, one per language
+    for (std::size_t first = 0, end = 0; first < units.size(); first = end) {
         bool valid = true;
-        for (std::size_t index = first; index < first + all_langs.size(); ++index) {
-            for (const StepCheck& check : units[index].steps) {
+        for (end = first; end < units.size() && units[end].chain == units[first].chain; ++end) {
+            for (const StepCheck& check : units[end].steps) {
                 std::error_code ignored;
                 fs::remove_all(check.dir, ignored);
             }
-            collect_chain_report(units[index]);
-            out.append(units[index].report);
-            valid = valid && units[index].report.empty();
+            collect_chain_report(units[end]);
+            out.append(units[end].report);
+            valid = valid && units[end].report.empty();
         }
         valid_chains += valid ? 1 : 0;
     }

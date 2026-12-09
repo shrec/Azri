@@ -51,6 +51,9 @@ struct Chain {
     std::filesystem::path project_dir;
     std::vector<ChainStep> steps;  // 3 to 10, step k at index k - 1
     std::array<ProgramForm, 3> forms{};  // the project's form per language, indexed by Lang
+    // The project's languages (languages.json, tasks.hpp): a step has references, and
+    // gate 9 checks states, in exactly these.
+    std::array<bool, 3> langs{true, true, true};
 
     ProgramForm form(Lang lang) const { return forms[static_cast<std::size_t>(lang)]; }
 };
