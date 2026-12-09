@@ -92,10 +92,10 @@ Seed 0 never enters the verdict runs, which use seeds 1–3. `calib-1` needs no 
 ## 5. AZRI prerequisites
 
 - **M1, modules** (`Docs/specs/2026-12-08-azri-modules-m1.md`). State 0 exceeds the 800-line file cap (AZ-E0704). M1 proceeds as specified.
-- **MAP1, a built-in ordered map.** `exchange` looks up orders by id and accounts by name.
+- **COL1, `List` and `Dictionary` like C#** (`Docs/specs/2026-12-09-azri-collections-col1.md`; owner direction, 2026-12-09). It replaces the MAP1 plan, because `exchange` looks up orders by id and accounts by name.
   - Python has `dict` and C++ has `std::map`. Without a map, the AZRI arm hand-writes linear search. That is a missing-library confound, not the language property the chain measures.
-  - MAP1 gets its own design spec before any card: an ordered `Map<K, V>`, with keys over the integer types, `String` and semantic types over them.
-  - Iteration is ordered, so output stays deterministic.
+  - COL1-1 and COL1-2 landed in 5f0f7da: `Dictionary<K, V>` and the list methods. COL1-3 renames `Vector` to `List` after M1-2.
+  - Dictionary iteration follows insertion order, so output stays deterministic.
 - **Found while probing (2026-12-09).** Through `Ref`, `Mut` or `Own`, `.value` is the referent. So a struct field named `value` is reached only as `r.value.value`, and `r.value` silently means the whole struct.
   - Models name fields `value` often, so this is a trap.
   - It is a candidate regularity rule for R2: either the field name is refused, or the referent accessor is renamed. That choice is decided by measurement.
@@ -109,7 +109,7 @@ The language track and the bench track run in parallel and join at S2-4.
 2. M1-2.
 3. M1-3, M1-4 and M1-5.
 4. M1-6.
-5. In parallel with M1, the MAP1 spec, then its cards.
+5. In parallel with M1: COL1-1 and COL1-2 (done), then COL1-3 after M1-2.
 
 **Bench track:**
 1. B1, multi-file benchmark projects (S1 §5), proven on Python and C++ projects.
@@ -119,7 +119,7 @@ The language track and the bench track run in parallel and join at S2-4.
 5. S2-3: steps 5–12.
 
 **Join:**
-1. S2-4: the AZRI state 0 and the AZRI reference of every step. It needs M1-3 and MAP1.
+1. S2-4: the AZRI state 0 and the AZRI reference of every step. It needs M1-3 and COL1-3.
 2. The runs `exch-1a`, `exch-1b` and `exch-1c` (seeds 1–3): python, cpp and azri-compact arms on Sonnet and Haiku.
 
 Each card declares `git diff --check` as its validation.
