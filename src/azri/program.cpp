@@ -26,23 +26,6 @@ constexpr std::uintmax_t max_file_bytes = 4294967295;
 // a directory with more entries yields no listing at all (see Listing).
 constexpr std::size_t max_listed_entries = 4096;
 
-// `Ledger` is `ledger.azr` and `WordCount` is `word_count.azr`: the inverse of
-// module_name_for_path (D1, D7).
-std::string module_file_name(std::string_view module) {
-    std::string out;
-    for (const char c : module) {
-        if (c >= 'A' && c <= 'Z') {
-            if (!out.empty()) {
-                out += '_';
-            }
-            out += static_cast<char>(c - 'A' + 'a');
-        } else {
-            out += c;
-        }
-    }
-    return out + ".azr";
-}
-
 // Everything up to and including the last separator of `path`, as written, so
 // every module file is spelled like the root path.
 std::string directory_prefix(const std::string& path) {
@@ -163,11 +146,21 @@ Diagnostic missing_module(const ast::UseDecl& use, const std::string& file_name,
                       std::move(fix)};
 }
 
+// The listing `files` gives for `prefix`; complete when it gives one.
+Listing listed_by(const ModuleFiles& files, const std::string& prefix) {
+    std::optional<std::vector<std::string>> names = files.list(prefix, max_listed_entries);
+    if (!names) {
+        return Listing{};
+    }
+    return Listing{std::move(*names), true};
+}
+
 // Links the `use` lines of module `index`, reading and parsing each module file
 // not seen before. `file_names[i]` is the file name of module i. The directory
-// is listed once, at the first module file to read.
+// is listed once, at the first module file to read. `files` null: the disk.
 void link_uses(Program& program, std::size_t index, const std::string& prefix,
-               std::vector<std::string>& file_names, std::optional<Listing>& listing) {
+               std::vector<std::string>& file_names, std::optional<Listing>& listing,
+               const ModuleFiles* files) {
     const ast::File& file = *program.modules[index].file;
     for (std::size_t slot = 0; slot < file.uses.size(); ++slot) {
         const ast::UseDecl& use = file.uses[slot];
@@ -182,7 +175,7 @@ void link_uses(Program& program, std::size_t index, const std::string& prefix,
             continue;
         }
         if (!listing) {
-            listing = list_directory(prefix);
+            listing = files != nullptr ? listed_by(*files, prefix) : list_directory(prefix);
         }
         if (const std::optional<std::string> present = case_variant(*listing, file_name)) {
             program.modules[index].diagnostics.push_back(missing_module(
@@ -191,7 +184,10 @@ void link_uses(Program& program, std::size_t index, const std::string& prefix,
             continue;
         }
         std::string text;
-        if (const std::optional<std::string> reason = read_source_file(prefix + file_name, text)) {
+        const std::optional<std::string> reason = files != nullptr
+                                                      ? files->read(prefix + file_name, text)
+                                                      : read_source_file(prefix + file_name, text);
+        if (reason) {
             program.modules[index].diagnostics.push_back(
                 missing_module(use, file_name, *reason, *listing));
             continue;
@@ -272,18 +268,44 @@ bool Program::has_errors() const {
     });
 }
 
-Program load_program(const SourceFile& root) {
+namespace {
+
+// `files` null: the module files come from the disk.
+Program load_from(const SourceFile& root, const ModuleFiles* files) {
     Program program;
     program.modules.push_back(root_module(root));
     const std::string prefix = directory_prefix(root.path());
     std::vector<std::string> file_names{root.path().substr(prefix.size())};
     std::optional<Listing> listing;  // listed at the first module file to read
     for (std::size_t index = 0; index < program.modules.size(); ++index) {
-        link_uses(program, index, prefix, file_names, listing);
+        link_uses(program, index, prefix, file_names, listing, files);
     }
     CycleWalk walk(program);
     walk.visit(0);
     return program;
+}
+
+}  // namespace
+
+Program load_program(const SourceFile& root) { return load_from(root, nullptr); }
+
+Program load_program(const SourceFile& root, const ModuleFiles& files) {
+    return load_from(root, &files);
+}
+
+std::string module_file_name(std::string_view module) {
+    std::string out;
+    for (const char c : module) {
+        if (c >= 'A' && c <= 'Z') {
+            if (!out.empty()) {
+                out += '_';
+            }
+            out += static_cast<char>(c - 'A' + 'a');
+        } else {
+            out += c;
+        }
+    }
+    return out + ".azr";
 }
 
 Program single_file_program(const SourceFile& source) {

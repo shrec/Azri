@@ -34,90 +34,25 @@ namespace fs = std::filesystem;
 using workspace_detail::analyze;
 using workspace_detail::changed_items;
 using workspace_detail::diagnostics_text;
+using workspace_detail::Disk;
+using workspace_detail::DiskState;
+using workspace_detail::FileDiagnostics;
 using workspace_detail::FileState;
+using workspace_detail::GateResult;
+using workspace_detail::kMaxFileBytes;
+using workspace_detail::native;
+using workspace_detail::read_disk;
 using workspace_detail::refuse;
+using workspace_detail::valid_path;
 
 namespace {
 
-// [proposal] Bounds of one call: a larger file is refused, and `check` without a
-// file refuses a tree with more `.azr` files.
-constexpr std::uintmax_t kMaxFileBytes = 8u * 1024u * 1024u;
+// [proposal] `check` without a file refuses a tree with more `.azr` files.
 constexpr std::size_t kMaxCheckFiles = 10'000;
-
-// "Workspace paths". A segment ending in `.` or a space is refused as well:
-// Windows drops those characters, so `.. ` would name the parent there. So is a
-// control byte (below 0x20, NUL included, or 0x7F): a NUL would cut the path
-// short in the operating system, and no workspace file needs one.
-bool valid_path(std::string_view path) {
-    const auto control = [](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return byte < 0x20 || byte == 0x7F;
-    };
-    if (!path.ends_with(".azr") || path.find_first_of("\\:") != std::string_view::npos ||
-        std::any_of(path.begin(), path.end(), control)) {
-        return false;
-    }
-    std::size_t start = 0;
-    while (true) {
-        const std::size_t slash = path.find('/', start);
-        const std::string_view segment =
-            path.substr(start, slash == std::string_view::npos ? slash : slash - start);
-        if (segment.empty() || segment == "." || segment == ".." || segment.back() == '.' ||
-            segment.back() == ' ') {
-            return false;
-        }
-        if (slash == std::string_view::npos) {
-            return true;
-        }
-        start = slash + 1;
-    }
-}
-
-fs::path native(const fs::path& root, std::string_view file) {
-    return root / fs::path(std::u8string(file.begin(), file.end()));
-}
 
 std::string generic(const fs::path& path) {
     const std::u8string text = path.generic_u8string();
     return std::string(text.begin(), text.end());
-}
-
-enum class DiskState { missing, present, too_large, unreadable };
-
-struct Disk {
-    DiskState state;
-    std::string bytes;
-};
-
-// A path that does not resolve (the status lookup reports not found) or names no
-// regular file is missing; any other error of the lookup makes it unreadable.
-// `is_regular_file(path, error)` alone cannot tell them apart: it sets `error`
-// for a path that does not exist as well.
-Disk read_disk(const fs::path& path) {
-    std::error_code error;
-    const fs::file_status status = fs::status(path, error);
-    if (status.type() == fs::file_type::not_found) {
-        return {DiskState::missing, {}};
-    }
-    if (error) {
-        return {DiskState::unreadable, {}};
-    }
-    if (!fs::is_regular_file(status)) {
-        return {DiskState::missing, {}};
-    }
-    const std::uintmax_t size = fs::file_size(path, error);
-    if (error) {
-        return {DiskState::unreadable, {}};
-    }
-    if (size > kMaxFileBytes) {
-        return {DiskState::too_large, {}};
-    }
-    std::ifstream in(path, std::ios::binary);
-    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (!in.is_open() || in.bad()) {
-        return {DiskState::unreadable, {}};
-    }
-    return {DiskState::present, std::move(bytes)};
 }
 
 bool write_bytes(const fs::path& path, std::string_view bytes) {
@@ -363,6 +298,8 @@ std::string Workspace::sync(const std::string& file, std::optional<std::string>&
         return {};
     }
     if (disk.state == DiskState::missing) {
+        modules_.erase({file, true});  // a file that is gone keeps no module result
+        modules_.erase({file, false});
         if (cached == cache_.end()) {
             return {};
         }
@@ -415,7 +352,7 @@ Workspace::Loaded Workspace::load(std::string_view file, bool must_exist) {
 }
 
 Reply Workspace::read(std::string_view file, std::optional<std::string_view> symbol,
-                      std::optional<std::string_view> lines) {
+                      std::optional<std::string_view> lines, std::optional<std::string_view> view) {
     const Loaded loaded = load(file, true);
     if (loaded.refusal) {
         return refuse(loaded.prefix, *loaded.refusal);
@@ -423,6 +360,15 @@ Reply Workspace::read(std::string_view file, std::optional<std::string_view> sym
     const FileState& state = *loaded.entry;
     if (symbol && lines) {
         return refuse(loaded.prefix, "give symbol or lines, not both");
+    }
+    if (view) {
+        if (symbol || lines) {
+            return refuse(loaded.prefix, "give view without symbol and lines");
+        }
+        if (*view != "pub") {
+            return refuse(loaded.prefix, "unknown view " + std::string(*view));
+        }
+        return Reply{true, loaded.prefix + workspace_detail::pub_view_text(state)};
     }
     if (lines) {
         return read_lines(loaded.prefix, state, *lines);
@@ -477,23 +423,40 @@ Reply Workspace::edit(const EditRequest& request) {
     if (!entry->parses) {
         return refuse(loaded.prefix, "does not parse", diagnostics_text(*entry));
     }
-    if (!transaction_ && entry->has_errors()) {
-        return refuse(loaded.prefix, "has errors", diagnostics_text(*entry));
+    // D6: outside a transaction the edit commits only when no file that reaches
+    // it through `use` has an error; one-file workspaces see their own check only.
+    std::string prefix = loaded.prefix;
+    std::string diagnostics = diagnostics_text(*entry);
+    if (!transaction_) {
+        GateResult gated = gate({{request.file, entry}}, prefix);
+        if (gated.refusal) {
+            return refuse(prefix, *gated.refusal);
+        }
+        if (!gated.erroneous.empty()) {
+            return refuse(prefix, "has errors", gated.erroneous_text);
+        }
+        if (!gated.broken.empty()) {
+            return refuse(prefix, "breaks " + join(gated.broken), gated.broken_text);
+        }
+        diagnostics = gated.diagnostics[request.file];
+    } else if (entry->module_root()) {
+        diagnostics = program_diagnostics(request.file, {{request.file, entry}}, prefix);
     }
     const std::string changed = changed_items(loaded.entry.get(), *entry);
-    const Reply stored = store(request.file, loaded.prefix, entry);
+    const Reply stored = store(request.file, prefix, entry, !transaction_);
     if (!stored.ok) {
         return stored;
     }
     return Reply{true, stored.text + changed + "file " + request.file + " " + entry->hash + "\n" +
-                           diagnostics_text(*entry)};
+                           diagnostics};
 }
 
 // The one write path of an edit and of `skeleton`: stages `entry` in the open
 // transaction (`staged`), else commits it alone as a one-edit transaction by the
-// default author (`committed r<N>`, or the refusal of the commit).
+// default author (`committed r<N>`, or the refusal of the commit). `gated`: the
+// caller already ran the D6 gate on exactly this entry.
 Reply Workspace::store(const std::string& file, const std::string& prefix,
-                       const std::shared_ptr<Entry>& entry) {
+                       const std::shared_ptr<Entry>& entry, bool gated) {
     if (transaction_) {
         const auto staged = transaction_->files.find(file);
         std::optional<std::string> base =
@@ -503,7 +466,7 @@ Reply Workspace::store(const std::string& file, const std::string& prefix,
     }
     Transaction single{default_author_, std::nullopt, {}};
     single.files.emplace(file, Staged{entry, disk_hash(file)});
-    return apply(single, prefix);
+    return apply(single, prefix, gated);
 }
 
 Reply Workspace::begin(std::string author, std::optional<std::string> task) {
@@ -537,12 +500,13 @@ Reply Workspace::rollback() {
 }
 
 // The one commit path, for `commit` and for an auto-committed edit. It refuses,
-// leaving every file byte-identical, when a staged file has an error or its file
-// changed on disk since it was staged; otherwise it writes every staged file.
-Reply Workspace::apply(const Transaction& transaction, std::string prefix) {
-    std::vector<std::string> erroneous;
+// leaving every file byte-identical, when a staged file has an error, a file
+// that reaches a staged file through `use` has one (D6, `breaks <files>`), or a
+// staged file changed on disk since it was staged; otherwise it writes every
+// staged file. `gated`: edit already ran the gate on this one-file transaction.
+Reply Workspace::apply(const Transaction& transaction, std::string prefix, bool gated) {
     std::vector<std::string> changed;
-    std::string details;
+    Overlay staged_files;
     for (const auto& [file, staged] : transaction.files) {
         std::optional<std::string> refusal;
         prefix += sync(file, refusal);
@@ -552,13 +516,19 @@ Reply Workspace::apply(const Transaction& transaction, std::string prefix) {
         if (disk_hash(file) != staged.base) {
             changed.push_back(file);
         }
-        if (staged.entry->has_errors()) {
-            erroneous.push_back(file);
-            details += diagnostics_text(*staged.entry);
-        }
+        staged_files.emplace(file, staged.entry);
     }
-    if (!erroneous.empty()) {
-        return refuse(prefix, "errors in " + join(erroneous), details);
+    if (!gated) {
+        const GateResult result = gate(staged_files, prefix);
+        if (result.refusal) {
+            return refuse(prefix, *result.refusal);
+        }
+        if (!result.erroneous.empty()) {
+            return refuse(prefix, "errors in " + join(result.erroneous), result.erroneous_text);
+        }
+        if (!result.broken.empty()) {
+            return refuse(prefix, "breaks " + join(result.broken), result.broken_text);
+        }
     }
     if (!changed.empty()) {
         return refuse(prefix, "changed on disk: " + join(changed));
@@ -654,6 +624,9 @@ Reply Workspace::check(std::optional<std::string_view> file) {
     if (loaded.refusal) {
         return refuse(loaded.prefix, *loaded.refusal);
     }
+    if (loaded.entry->module_root()) {  // the program rooted at the file (M1-4)
+        return check_program_reply(std::string(*file), loaded.prefix);
+    }
     const std::vector<Diagnostic> found = with_receipt_warning(*loaded.entry, native(root_, *file));
     return Reply{true, loaded.prefix + (found.empty() ? std::string("ok\n")
                                                       : render_text(*loaded.entry->source, found))};
@@ -697,31 +670,32 @@ Reply Workspace::check_all() {
     }
     std::sort(files.begin(), files.end());
     files.erase(std::unique(files.begin(), files.end()), files.end());
+    // A file with `use` lines is checked as the root of its program (M1-4); each
+    // diagnostic of a module is listed once, under the module's file.
     std::string prefix;
-    std::string body;
-    std::size_t count = 0;
-    std::size_t errors = 0;
-    std::size_t warnings = 0;
+    std::map<std::string, FileDiagnostics> found;
     for (const std::string& file : files) {
-        std::optional<std::string> refusal;
-        prefix += sync(file, refusal);
-        if (refusal) {
+        if (const std::optional<std::string> refusal = collect(file, {}, found, prefix)) {
             return refuse(prefix, *refusal);
         }
-        const std::shared_ptr<Entry> entry = view(file);
-        if (!entry) {
-            continue;
+    }
+    std::string body;
+    std::size_t errors = 0;
+    std::size_t warnings = 0;
+    for (const auto& [file, checked] : found) {
+        std::vector<Diagnostic> all = checked.diagnostics;
+        if (std::optional<Diagnostic> warning = receipt_warning(native(root_, file))) {
+            all.push_back(std::move(*warning));
         }
-        ++count;
-        const std::vector<Diagnostic> found = with_receipt_warning(*entry, native(root_, file));
-        for (const Diagnostic& diagnostic : found) {
+        for (const Diagnostic& diagnostic : all) {
             errors += diagnostic.severity == Severity::error ? 1 : 0;
             warnings += diagnostic.severity == Severity::warning ? 1 : 0;
         }
-        body += render_text(*entry->source, found);
+        body += render_text(*checked.state->source, all);
     }
-    return Reply{true, prefix + body + std::to_string(count) + " files, " + std::to_string(errors) +
-                           " errors, " + std::to_string(warnings) + " warnings\n"};
+    return Reply{true, prefix + body + std::to_string(found.size()) + " files, " +
+                           std::to_string(errors) + " errors, " + std::to_string(warnings) +
+                           " warnings\n"};
 }
 
 Reply Workspace::explain(std::string_view file, std::string_view symbol) {
@@ -733,9 +707,17 @@ Reply Workspace::explain(std::string_view file, std::string_view symbol) {
     if (!entry.parses || entry.has_errors()) {
         return refuse(loaded.prefix, "explain needs a file without errors", diagnostics_text(entry));
     }
+    // D9: `<kind> M.x` explains item `x` of the used module `M`, in its own file.
+    if (std::optional<Reply> followed = explain_qualified(std::string(file), entry, symbol,
+                                                          loaded.prefix)) {
+        return std::move(*followed);
+    }
     const OutlineItem* item = find_item(entry.items, symbol);
     if (item == nullptr) {
         return refuse(loaded.prefix, unknown_symbol(entry, symbol));
+    }
+    if (entry.module_root()) {  // its index comes from the check of its program
+        return explain_in_program(std::string(file), loaded.prefix, entry, *item);
     }
     if (!entry.index) {
         entry.index = build_index(*entry.source, *entry.checked.file, *entry.checked.resolved,
@@ -745,7 +727,8 @@ Reply Workspace::explain(std::string_view file, std::string_view symbol) {
     SymbolInfo bare;
     bare.address = item->address;
     const SymbolInfo* info = entry.index->find(item->address);
-    return Reply{true, loaded.prefix + render_explain(*item, info != nullptr ? *info : bare)};
+    return Reply{true, loaded.prefix + render_explain(*item, info != nullptr ? *info : bare) +
+                           used_lines(std::string(file), entry, *item, entry.checked.file.get())};
 }
 
 // "Run limits": run and test use the disk text, so a transaction refuses them.

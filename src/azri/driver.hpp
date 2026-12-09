@@ -74,4 +74,13 @@ enum class CheckMode { check, run, test };
 // check_source_for_test.
 Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions& options = {});
 
+// The stages of check_program over `program`, already loaded (load_program),
+// for the incremental check of `azri mcp` (M1-4). A module whose `reused` flag
+// is set must already hold the `file`, `resolved`, `typed` and diagnostics of a
+// complete check without errors; no stage runs on it again, and the modules
+// checked after it take its types as from a module checked in this run. A
+// `reused` of another size than `program.modules` reuses nothing.
+void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused,
+                          const CheckOptions& options = {});
+
 }  // namespace azri

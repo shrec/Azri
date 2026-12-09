@@ -15,7 +15,7 @@ namespace {
 // object, no unknown argument, the required ones listed. Like the descriptions,
 // their bytes count against the 20k-token budget, so they stay short.
 constexpr std::string_view kReadSchema =
-    R"({"type":"object","properties":{"file":{"type":"string"},"symbol":{"type":"string"},"lines":{"type":"string"}},"required":["file"],"additionalProperties":false})";
+    R"({"type":"object","properties":{"file":{"type":"string"},"symbol":{"type":"string"},"lines":{"type":"string"},"view":{"type":"string","enum":["pub"]}},"required":["file"],"additionalProperties":false})";
 constexpr std::string_view kEditSchema =
     R"({"type":"object","properties":{"file":{"type":"string"},"op":{"type":"string","enum":["create","replace","insert_after","delete"]},"symbol":{"type":"string"},"hash":{"type":"string"},"text":{"type":"string"}},"required":["file","op"],"additionalProperties":false})";
 constexpr std::string_view kTransactionSchema =
@@ -35,19 +35,20 @@ constexpr const char* kReadDescription =
     "Read an AZRI file (path relative to the workspace root, ending in .azr). Without symbol "
     "and lines: the outline, one `<address> <first>-<last> <hash>` line per item, addresses "
     "like `fn name`, `struct Name`, `test name`. symbol: that item's outline line and text. "
-    "lines \"A-B\": those lines.";
+    "lines \"A-B\": those lines. view \"pub\": the pub items with their contracts, no bodies.";
 constexpr const char* kEditDescription =
     "Change a file by item. create: text is the whole new file. replace, insert_after, "
     "delete: symbol is an item address and hash its current hash from read; replace and "
     "insert_after put the items in text in place of or after it. The result must parse and "
-    "is stored formatted. Outside a transaction it commits only without errors.";
+    "is stored formatted. Outside a transaction it commits only without errors, also in the "
+    "files that use it.";
 constexpr const char* kTransactionDescription =
     "begin (optional author, task) stages later edits; commit writes them all, refused while "
-    "any staged file has an error; rollback drops them. run and test wait for commit or "
-    "rollback.";
+    "any staged file or a file using one has an error; rollback drops them. run and test wait "
+    "for commit or rollback.";
 constexpr const char* kCheckDescription =
-    "Check one file, or every .azr file under the root without file. Replies diagnostics or "
-    "ok; inside a transaction staged text is checked.";
+    "Check one file (with use lines: its whole program), or every .azr file under the root "
+    "without file. Replies diagnostics or ok; inside a transaction staged text is checked.";
 constexpr const char* kTestDescription =
     "Run every test case of a file like `azri test`. Replies `exit <code>`, the stdout, then "
     "`--- stderr` and the stderr when not empty; each cut at 16384 bytes.";
@@ -57,7 +58,8 @@ constexpr const char* kRunDescription =
     "100000000 VM steps panics AZ-P0010.";
 constexpr const char* kExplainDescription =
     "Explain an item of an error-free file: signature, effects, requires, ensures, calls, "
-    "called by, used by, owns, borrows.";
+    "called by, used by, owns, borrows; in a program, `used: <file>:<line>` per use of a pub "
+    "item. symbol `fn M.x` explains x of a used module M.";
 constexpr const char* kSkeletonDescription =
     "Fill a fn whose body is only `hole` with a catalog template: its structure plus part fns "
     "holding `hole`. template picks one (default: the one that matches). Replies the parts and "
@@ -127,7 +129,8 @@ std::vector<ToolSpec> mcp_tools(Workspace& workspace) {
     tools.push_back({"read", kReadDescription, schema(kReadSchema), [ws](const Json& arguments) {
                          return result(ws->read(text_of(arguments, "file"),
                                                 optional_text(arguments, "symbol"),
-                                                optional_text(arguments, "lines")));
+                                                optional_text(arguments, "lines"),
+                                                optional_text(arguments, "view")));
                      }});
     tools.push_back({"edit", kEditDescription, schema(kEditSchema),
                      [ws](const Json& arguments) { return edit(*ws, arguments); }});

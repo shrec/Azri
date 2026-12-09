@@ -1,6 +1,7 @@
 // azri_bench: the edit latency of the Workspace API on a synthetic project
 // (Docs/plans/2026-12-07-azri-p2a.md, card P2a-07; method in
-// Docs/measurements/2026-12-07-p2a.md).
+// Docs/measurements/2026-12-07-p2a.md; the module layout in
+// Docs/measurements/2026-12-09-m1-4-edit-check.md).
 //
 // It writes `--files` files of 87 functions each (784 lines per file, 10,192
 // lines for the default 13) into `.scratch/azri_bench` of the source tree through
@@ -10,12 +11,19 @@
 // edit + check + commit. Timing never changes the exit code: only an edit that is
 // not committed does (exit 1). A usage error exits 2. The scratch directory is
 // removed first and at the end.
+//
+// `--modules 1` (M1-4) makes the files one program: f01.azr declares every
+// function `pub`, and every other file has `use F01` and calls the function of
+// its own index there (786 lines per such file). An edit of f01.azr then passes
+// the D6 gate over all the other files; an edit changes a body only, so the
+// incremental check re-checks one module. The report adds the module check count.
 
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -42,6 +50,7 @@ constexpr double kTargetMs = 100.0;
 struct Options {
     int files = 13;
     int edits = 200;
+    bool modules = false;  // `--modules 1`: one program, f01.azr used by every other file
 };
 
 // A directory of the source tree's `.scratch/`, removed with its files.
@@ -81,6 +90,7 @@ std::optional<Options> parse_args(int argc, char** argv) {
         }
         const std::string_view flag = argv[i];
         const std::string_view value = argv[i + 1];
+        int modules = 0;
         if (flag == "--files") {
             if (!parse_count(value, 1, kMaxFiles, options.files)) {
                 return std::nullopt;
@@ -89,6 +99,11 @@ std::optional<Options> parse_args(int argc, char** argv) {
             if (!parse_count(value, 1, kMaxEdits, options.edits)) {
                 return std::nullopt;
             }
+        } else if (flag == "--modules") {
+            if (!parse_count(value, 0, 1, modules)) {
+                return std::nullopt;
+            }
+            options.modules = modules == 1;
         } else {
             return std::nullopt;
         }
@@ -108,20 +123,29 @@ std::string file_name(int file) { return "f" + padded(file, 2) + ".azr"; }
 
 std::string function_name(int index) { return "g" + padded(index, 3); }
 
-// One `fn` item in canonical layout; `constant` is the only part an edit changes,
-// so every function is 8 lines whatever the edit.
-std::string function_text(int index, int constant) {
-    return "fn " + function_name(index) + "(x: Int64) -> Int64\neffects: none\n{\n" +
-           "    let a: Int64 = x + " + std::to_string(constant) + "\n" +
+// One `fn` item of file `file` in canonical layout; `constant` is the only part an
+// edit changes, so every function is 8 lines whatever the edit. With modules,
+// f01.azr's functions are `pub` and every other file's call F01's of their index.
+std::string function_text(const Options& options, int file, int index, int constant) {
+    const bool exported = options.modules && file == 1;
+    const std::string operand =
+        options.modules && file != 1 ? "F01." + function_name(index) + "(x: x)" : "x";
+    return std::string(exported ? "pub " : "") + "fn " + function_name(index) +
+           "(x: Int64) -> Int64\neffects: none\n{\n" + "    let a: Int64 = " + operand + " + " +
+           std::to_string(constant) + "\n" +
            "    let b: Int64 = a * 2\n    let c: Int64 = b - x\n    return c + a\n}";
 }
 
-// `module F01` (the stem capitalized), a blank line, then the functions separated
-// by one blank line; the file ends in exactly one LF.
-std::string file_text(int file) {
+// `module F01` (the stem capitalized), a blank line, with modules `use F01` and a
+// blank line in every other file, then the functions separated by one blank
+// line; the file ends in exactly one LF.
+std::string file_text(const Options& options, int file) {
     std::string text = "module F" + padded(file, 2) + "\n";
+    if (options.modules && file != 1) {
+        text += "\nuse F01\n";
+    }
     for (int index = 1; index <= kFunctionsPerFile; ++index) {
-        text += "\n" + function_text(index, index) + "\n";
+        text += "\n" + function_text(options, file, index, index) + "\n";
     }
     return text;
 }
@@ -138,13 +162,13 @@ bool committed(const azri::Reply& reply) {
 
 // Creates every file through the Workspace and returns the line count on disk, or
 // nothing after printing the refusal of the first file that was not committed.
-std::optional<std::size_t> generate(azri::Workspace& workspace, int files) {
+std::optional<std::size_t> generate(azri::Workspace& workspace, const Options& options) {
     std::size_t lines = 0;
-    for (int file = 1; file <= files; ++file) {
+    for (int file = 1; file <= options.files; ++file) {
         azri::EditRequest request;
         request.file = file_name(file);
         request.op = "create";
-        request.text = file_text(file);
+        request.text = file_text(options, file);
         const azri::Reply reply = workspace.edit(request);
         if (!committed(reply)) {
             std::cerr << reply.text;
@@ -186,11 +210,12 @@ std::optional<std::vector<double>> run_edits(azri::Workspace& workspace, const O
     times.reserve(static_cast<std::size_t>(options.edits));
     for (int edit = 0; edit < options.edits; ++edit) {
         const int index = (edit / options.files) % kFunctionsPerFile + 1;
+        const int file = edit % options.files + 1;
         azri::EditRequest request;
-        request.file = file_name(edit % options.files + 1);
+        request.file = file_name(file);
         request.op = "replace";
         request.symbol = "fn " + function_name(index);
-        request.text = function_text(index, 1000 + edit);
+        request.text = function_text(options, file, index, 1000 + edit);
         const std::optional<std::string> hash = item_hash(workspace, request.file, request.symbol);
         if (!hash) {
             return std::nullopt;
@@ -214,13 +239,16 @@ double percentile(const std::vector<double>& sorted, double q) {
     return sorted[std::max<std::size_t>(rank, 1) - 1];
 }
 
-void report(const Options& options, std::size_t lines, std::vector<double> times) {
+// `checks`: the workspace's module checks during the edits (M1-4), zero without modules.
+void report(const Options& options, std::size_t lines, std::vector<double> times,
+            std::uint64_t checks) {
     std::sort(times.begin(), times.end());
     const double p95 = percentile(times, 0.95);
     std::cout << "files " << options.files << " lines " << lines << " edits " << options.edits
-              << "\n";
+              << " layout " << (options.modules ? "modules" : "files") << "\n";
     std::cout << std::fixed << std::setprecision(3) << "edit+check+commit ms: p50 "
               << percentile(times, 0.50) << " p95 " << p95 << " max " << times.back() << "\n";
+    std::cout << "module checks during the edits: " << checks << "\n";
     std::cout << "target p95 < 100 ms: " << (p95 < kTargetMs ? "PASS" : "FAIL") << "\n";
 }
 
@@ -228,15 +256,16 @@ int run_bench(const Options& options) {
     // The guard is declared first, so the workspace is destroyed before it.
     const Scratch scratch;
     azri::Workspace workspace{Scratch::directory()};
-    const std::optional<std::size_t> lines = generate(workspace, options.files);
+    const std::optional<std::size_t> lines = generate(workspace, options);
     if (!lines) {
         return 1;
     }
+    const std::uint64_t checks_before = workspace.module_checks();
     std::optional<std::vector<double>> times = run_edits(workspace, options);
     if (!times) {
         return 1;
     }
-    report(options, *lines, std::move(*times));
+    report(options, *lines, std::move(*times), workspace.module_checks() - checks_before);
     return 0;
 }
 
@@ -245,7 +274,7 @@ int run_bench(const Options& options) {
 int main(int argc, char** argv) {
     const std::optional<Options> options = parse_args(argc, argv);
     if (!options) {
-        std::cerr << "usage: azri_bench [--files N] [--edits M]\n";
+        std::cerr << "usage: azri_bench [--files N] [--edits M] [--modules 0|1]\n";
         return 2;
     }
     return run_bench(*options);

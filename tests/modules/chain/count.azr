@@ -1,0 +1,9 @@
+module Count
+
+pub struct Pair { left: Int64, right: Int64 }
+
+pub fn make_pair(left: Int64, right: Int64) -> Pair
+effects: none
+{
+    return Pair { left: left, right: right }
+}

@@ -1,0 +1,9 @@
+module Middle
+
+use Count
+
+pub fn make() -> Count.Pair
+effects: none
+{
+    return Count.make_pair(left: 1, right: 2)
+}

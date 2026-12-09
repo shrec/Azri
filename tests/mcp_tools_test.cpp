@@ -245,7 +245,7 @@ TEST_CASE("mcp tools: eight tools with the exact input schemas of the reference"
     azri::Workspace workspace(scratch.directory());
     const std::vector<azri::ToolSpec> tools = azri::mcp_tools(workspace);
     const std::vector<ExpectedSchema> expected = {
-        {"read", {"file", "symbol", "lines"}, {"file"}, {}},
+        {"read", {"file", "symbol", "lines", "view"}, {"file"}, {}},
         {"edit", {"file", "op", "symbol", "hash", "text"}, {"file", "op"},
          {"create", "replace", "insert_after", "delete"}},
         {"transaction", {"op", "author", "task"}, {"op"}, {"begin", "commit", "rollback"}},

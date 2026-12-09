@@ -1,0 +1,10 @@
+module Top
+
+use Middle
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Middle.make().left.to_string())
+    return ExitCode.Success
+}

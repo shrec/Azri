@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "azri/ast.hpp"
@@ -59,6 +61,26 @@ struct Program {
 // Loads the program rooted at `root`, which must outlive the result. Module
 // files are read from the directory part of `root.path()`, spelled the same way.
 Program load_program(const SourceFile& root);
+
+// Where load_program takes module files from when they are not the disk's
+// (M1-4): `azri mcp` passes its workspace view, so staged text is loaded and every
+// module path stays as the root path spells it. `read` keeps read_source_file's
+// contract. `list` gives the regular file names of the directory `prefix` (the
+// root path up to its last `/`, empty for the current directory), or nothing
+// when that directory cannot be listed to its end within `limit` entries.
+struct ModuleFiles {
+    std::function<std::optional<std::string>(const std::string& path, std::string& text)> read;
+    std::function<std::optional<std::vector<std::string>>(const std::string& prefix,
+                                                          std::size_t limit)>
+        list;
+};
+
+// load_program with the module files of `files`.
+Program load_program(const SourceFile& root, const ModuleFiles& files);
+
+// The file name of module `module` (D1, D7): `Ledger` is `ledger.azr` and
+// `WordCount` is `word_count.azr`, the inverse of the AZ-E0106 stem rule.
+std::string module_file_name(std::string_view module);
 
 // The one-module program of `source` (which must outlive it): its `use` lines
 // are parsed and kept, never followed (`check_source`, reference §8.1).

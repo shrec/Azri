@@ -93,7 +93,11 @@ void respell(Type& type, const Program& program, const Owners& owners, std::size
 
 // What module `self` takes from the modules checked before it: the signatures
 // and member types of their items, and where each item of another module is.
-ModuleTypes imports_of(const Program& program, const Owners& owners, std::size_t self) {
+// `rank[i]` is the position of module i in `program.order`: a module after
+// `self` gives nothing, also when it holds the types of an earlier check (a
+// module reused by check_loaded_program).
+ModuleTypes imports_of(const Program& program, const Owners& owners, std::size_t self,
+                       const std::vector<std::size_t>& rank) {
     ModuleTypes imports;
     imports.is_root = self == 0;
     for (const auto& [item, owner] : owners) {
@@ -102,7 +106,7 @@ ModuleTypes imports_of(const Program& program, const Owners& owners, std::size_t
         }
         const ProgramModule& module = program.modules[owner];
         imports.locations[item] = item_location(*module.source, *item);
-        if (!module.typed) {
+        if (!module.typed || rank[owner] > rank[self]) {
             continue;
         }
         if (const auto found = module.typed->functions.find(item);
@@ -128,10 +132,22 @@ ModuleTypes imports_of(const Program& program, const Owners& owners, std::size_t
     return imports;
 }
 
+// The modules check_loaded_program reuses (null: none). A reused module already
+// holds the file, resolution, types and diagnostics of a complete earlier check,
+// so no stage runs on it again.
+using Reused = const std::vector<bool>*;
+
+bool is_reused(Reused reused, std::size_t index) {
+    return reused != nullptr && (*reused)[index];
+}
+
 // `modules` false: one file on its own (check_source), whose `use` lines are
 // never followed; true: a module of a program (check_program).
-void resolve_stage(Program& program, bool modules) {
+void resolve_stage(Program& program, bool modules, Reused reused) {
     for (const std::size_t index : program.order) {
+        if (is_reused(reused, index)) {
+            continue;
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         if (modules) {
@@ -146,13 +162,21 @@ void resolve_stage(Program& program, bool modules) {
     }
 }
 
-void type_stage(Program& program, CheckMode mode, const CheckOptions& options, bool modules) {
+void type_stage(Program& program, CheckMode mode, const CheckOptions& options, bool modules,
+                Reused reused) {
     const Owners owners = modules ? owners_of(program) : Owners{};
+    std::vector<std::size_t> rank(program.modules.size(), program.modules.size());
+    for (std::size_t position = 0; position < program.order.size(); ++position) {
+        rank[program.order[position]] = position;
+    }
     for (const std::size_t index : program.order) {
+        if (is_reused(reused, index)) {
+            continue;
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         if (modules) {
-            const ModuleTypes imports = imports_of(program, owners, index);
+            const ModuleTypes imports = imports_of(program, owners, index, rank);
             module.typed = std::make_unique<TypedProgram>(check_module_types(
                 *module.source, *module.file, *module.resolved, imports, sink, options));
         } else {
@@ -166,21 +190,13 @@ void type_stage(Program& program, CheckMode mode, const CheckOptions& options, b
     }
 }
 
-// Stage 1 (lex and parse, and loading) already ran. Every later stage runs over
-// every module, dependencies first, and only when no module had an error.
-void run_stages(Program& program, CheckMode mode, const CheckOptions& options, bool modules) {
-    if (program.has_errors()) {
-        return;
-    }
-    resolve_stage(program, modules);
-    if (program.has_errors()) {
-        return;
-    }
-    type_stage(program, mode, options, modules);
-    if (program.has_errors()) {
-        return;
-    }
+// Ownership, layout and holes: each over every module not reused, dependencies
+// first, and only while no module has an error.
+void late_stages(Program& program, CheckMode mode, Reused reused) {
     for (const std::size_t index : program.order) {
+        if (is_reused(reused, index)) {
+            continue;
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         check_ownership(*module.source, *module.file, *module.resolved, *module.typed, sink);
@@ -192,6 +208,9 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
         return;
     }
     for (const std::size_t index : program.order) {
+        if (is_reused(reused, index)) {
+            continue;
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         check_layout(*module.source, *module.file, sink);
@@ -203,6 +222,9 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
         return;
     }
     for (const std::size_t index : program.order) {
+        if (is_reused(reused, index)) {
+            continue;
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         if (mode == CheckMode::check) {
@@ -212,6 +234,24 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
         }
         append(module, sink);
     }
+}
+
+// Stage 1 (lex and parse, and loading) already ran. Every later stage runs over
+// every module, dependencies first, and only when no module had an error.
+void run_stages(Program& program, CheckMode mode, const CheckOptions& options, bool modules,
+                Reused reused = nullptr) {
+    if (program.has_errors()) {
+        return;
+    }
+    resolve_stage(program, modules, reused);
+    if (program.has_errors()) {
+        return;
+    }
+    type_stage(program, mode, options, modules, reused);
+    if (program.has_errors()) {
+        return;
+    }
+    late_stages(program, mode, reused);
 }
 
 CheckResult check_one_file(const SourceFile& source, CheckMode mode, const CheckOptions& options) {
@@ -252,6 +292,12 @@ Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions
     Program program = load_program(root);
     run_stages(program, mode, options, true);
     return program;
+}
+
+void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused,
+                          const CheckOptions& options) {
+    run_stages(program, mode, options, true, reused.size() == program.modules.size() ? &reused
+                                                                                       : nullptr);
 }
 
 }  // namespace azri
