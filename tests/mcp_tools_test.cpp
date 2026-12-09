@@ -229,10 +229,10 @@ std::string printer(std::string_view name, int count, std::string_view line, std
     std::string text = "module " + std::string(name) + "\n\nentry main() -> ExitCode\neffects: io.stdout\n{\n";
     text += "    let mut index: Int64 = 0\n";
     text += "    while index < " + std::to_string(count) + " {\n";
-    text += "        print(\"" + std::string(line) + "\")\n";
+    text += "        print(text: \"" + std::string(line) + "\")\n";
     text += "        index = index + 1\n    }\n";
     if (!last.empty()) {
-        text += "    print(\"" + std::string(last) + "\")\n";
+        text += "    print(text: \"" + std::string(last) + "\")\n";
     }
     text += "    return ExitCode.Success\n}\n";
     return text;

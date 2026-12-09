@@ -47,7 +47,7 @@ const std::string kHello = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "    print(\"hello\")",
+    "    print(text: \"hello\")",
     "    return ExitCode.Success",
     "}",
 });
@@ -178,7 +178,7 @@ const std::string kMisformatted = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "  print(\"hello\")",
+    "  print(text: \"hello\")",
     "  return ExitCode.Success",
     "}",
 });

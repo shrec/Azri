@@ -148,7 +148,7 @@ const std::string kHello = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "    print(\"hello\")",
+    "    print(text: \"hello\")",
     "    return ExitCode.Success",
     "}",
 });
@@ -169,7 +169,7 @@ const std::string kTypeError = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "    print(\"before\")",
+    "    print(text: \"before\")",
     "    let value: Int64 = \"text\"",
     "    return ExitCode.Success",
     "}",
@@ -181,10 +181,10 @@ const std::string kOverflow = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "    print(\"before\")",
+    "    print(text: \"before\")",
     "    let big: Int64 = 9223372036854775807",
     "    let more: Int64 = big + 1",
-    "    print(more.to_string())",
+    "    print(text: more.to_string())",
     "    return ExitCode.Success",
     "}",
 });
@@ -468,7 +468,7 @@ TEST_CASE("AZ-E0007 a misformatted file exits 3 for check, run and test and exec
         "entry main() -> ExitCode",
         "effects: io.stdout",
         "{",
-        "  print(\"hello\")",
+        "  print(text: \"hello\")",
         "  return ExitCode.Success",
         "}",
     });
@@ -524,7 +524,7 @@ TEST_CASE("run --json lists the call stack innermost first as notes") {
         "effects: io.stdout",
         "{",
         "    let quotient: Int64 = divide(left: 10, right: 0)",
-        "    print(quotient.to_string())",
+        "    print(text: quotient.to_string())",
         "    return ExitCode.Success",
         "}",
     });

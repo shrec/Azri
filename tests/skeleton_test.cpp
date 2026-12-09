@@ -147,12 +147,12 @@ const std::string kParseProgram = program({
     "    match load(source: ref text) {",
     "        Ok(rows) => {",
     "            for row: Ref<Entry> in rows {",
-    "                print(row.number.to_string().concat(\":\").concat(row.text))",
+    "                print(text: row.number.to_string().concat(other: \":\").concat(other: row.text))",
     "            }",
     "            return ExitCode.Success",
     "        }",
     "        Error(message) => {",
-    "            print(message)",
+    "            print(text: message)",
     "            return ExitCode.Failure",
     "        }",
     "    }",
@@ -178,12 +178,12 @@ const std::string kCopyParseProgram = program({
     "    match load(source: ref text) {",
     "        Ok(rows) => {",
     "            for row: Ref<Entry> in rows {",
-    "                print(row.number.to_string())",
+    "                print(text: row.number.to_string())",
     "            }",
     "            return ExitCode.Success",
     "        }",
     "        Error(message) => {",
-    "            print(message)",
+    "            print(text: message)",
     "            return ExitCode.Failure",
     "        }",
     "    }",
@@ -222,8 +222,8 @@ const std::string kReportProgram = program({
     "effects: io.stdout",
     "{",
     "    let mut rows: Vector<Row> = Vector<Row>.empty()",
-    "    rows.push(Row { name: \"ann\" })",
-    "    rows.push(Row { name: \"bob\" })",
+    "    rows.push(x: Row { name: \"ann\" })",
+    "    rows.push(x: Row { name: \"bob\" })",
     "    return show(rows: ref rows)",
     "}",
 });
@@ -315,7 +315,7 @@ TEST_CASE("parse_lines: inserted after FN, checked with one task, filled and run
                    "fn load_record(records: Mut<Vector<Entry>>, line: Ref<String>, number: Int64) "
                    "-> Result<Unit, String>"));
     CHECK(contains(text, "try load_record(records: mut records, line: ref trimmed, number: number)"));
-    CHECK_FALSE(contains(text, "push(move"));
+    CHECK_FALSE(contains(text, "push(x: move"));
     const std::size_t fn_at = text.find("\nfn load(");
     const std::size_t part_at = text.find("\nfn load_record(");
     const std::size_t entry_at = text.find("\nentry main(");
@@ -329,7 +329,7 @@ TEST_CASE("parse_lines: inserted after FN, checked with one task, filled and run
 
     scratch.write("prog.azr",
                   fill_part(text, "load_record", "none",
-                            "    records.push(Entry { number: number, text: line.clone() })\n"
+                            "    records.push(x: Entry { number: number, text: line.clone() })\n"
                             "    return Ok(())\n"));
     const Outcome ran = cli({"run", file});
     CHECK(ran.code == 0);
@@ -350,7 +350,7 @@ TEST_CASE("parse_lines: a copy user struct binds to Item too; filled, checked an
     CHECK_FALSE(contains(checked.err, "error["));
 
     scratch.write("prog.azr", fill_part(text, "load_record", "none",
-                                        "    records.push(Entry { number: number })\n"
+                                        "    records.push(x: Entry { number: number })\n"
                                         "    return Ok(())\n"));
     const Outcome filled = cli({"check", file});
     CHECK(filled.code == 0);
@@ -377,7 +377,7 @@ TEST_CASE("read_file: an FN with more effects than the anchor; parts get FN's ef
     // Filling a part declares exactly the effects its body uses (AZ-E0502 names the extras):
     // this body only prints, while `load` itself still reads the file and reports to stderr.
     scratch.write("prog.azr", fill_part(text, "load_text", "io.stdout",
-                                        "    print(text.clone())\n    return ExitCode.Success\n"));
+                                        "    print(text: text.clone())\n    return ExitCode.Success\n"));
     const std::string data = scratch.write("data.txt", "hello\nworld\n");
     const Outcome ran = cli({"run", file, data});
     CHECK(ran.code == 0);
