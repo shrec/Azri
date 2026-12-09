@@ -284,8 +284,10 @@ struct TypedProgram {
 
 // The call rule of the R1 experiment (`Docs/specs/2026-12-09-azri-regularity.md`
 // §2), chosen per run by the environment variable AZRI_CALL_RULE, which only the
-// `azri` program reads. `named_user` is the reference rule: user functions and
-// `create` take named arguments, every other built-in positional ones.
+// `azri` program reads. `named_user` is the default and, for the migration to
+// `named_all`, transitional (Docs/plans/2026-12-09-azri-r1-3-named-all.md):
+// user functions and `create` take named arguments; a built-in function,
+// built-in method or string method is all positional or all named.
 // `named_all`: every call of a function, built-in or method takes named
 // arguments. `optional_names`: a call is all positional or all named.
 // Constructors and patterns (`Some(x)`, `Enum.Variant(x)`) are unaffected.

@@ -255,8 +255,13 @@ TEST_CASE("AZ-E0320 result in requires, or in ensures of a Unit function") {
 TEST_CASE("AZ-E0107 positional arguments where named ones are required, or the reverse") {
     const std::string named = in_function(unit_fn("g(a: Int64, b: Int64)"), {"g(1, 2)"});
     CHECK(fixed(named, only(named, "AZ-E0107")).find("g(a: 1, b: 2)") != std::string::npos);
-    const std::string positional = in_function("", {"panic(message: \"x\")"});
-    CHECK(fixed(positional, only(positional, "AZ-E0107")).find("panic(\"x\")") != std::string::npos);
+    // Under the transitional default a built-in call is all positional or all named: a
+    // named one is clean, a mix is AZ-E0107.
+    CHECK(clean(in_function("", {"panic(message: \"x\")"})));
+    const std::string mixed = in_function(
+        "", {"let one: Int64 = 1", "let sum: Option<Int64> = checked_add(one, b: one)"});
+    CHECK(fixed(mixed, only(mixed, "AZ-E0107")).find("checked_add(a: one, b: one)") !=
+          std::string::npos);
     CHECK_FALSE(only(in_function(unit_fn("g(a: Int64, b: Int64)"), {"g(1)"}), "AZ-E0107")
                     .fix.has_value());
 }

@@ -2,8 +2,9 @@
 module E0107NamedBuiltin
 
 entry main() -> ExitCode
-effects: io.stdout
+effects: none
 {
-    print(text: "hello")
+    let one: Int64 = 1
+    let sum: Option<Int64> = checked_add(one, b: one)
     return ExitCode.Success
 }

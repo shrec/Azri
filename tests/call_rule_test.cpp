@@ -159,18 +159,37 @@ struct Wrong {
 
 }  // namespace
 
-TEST_CASE("call rule: named-user is today's rule and the default") {
+TEST_CASE("call rule: named-user is the transitional rule and the default") {
     for (const Kind& kind : kinds()) {
         INFO(kind.name);
         const Outcome positional = check_kind(kind, false, CallRule::named_user);
         const Outcome named = check_kind(kind, true, CallRule::named_user);
-        const Outcome& good = kind.user ? named : positional;
-        const Outcome& bad = kind.user ? positional : named;
-        CHECK_MESSAGE(!has_errors(good), describe(good));
-        const azri::Diagnostic* wrong = find_code(bad, "AZ-E0107");
-        REQUIRE_MESSAGE(wrong != nullptr, describe(bad));
-        CHECK(wrong->message.find(kind.user ? "takes named arguments"
-                                            : "takes positional arguments") != std::string::npos);
+        if (kind.user) {
+            CHECK_MESSAGE(!has_errors(named), describe(named));
+            const azri::Diagnostic* wrong = find_code(positional, "AZ-E0107");
+            REQUIRE_MESSAGE(wrong != nullptr, describe(positional));
+            CHECK(wrong->message.find("takes named arguments") != std::string::npos);
+        } else {
+            // A built-in call is all positional or all named.
+            CHECK_MESSAGE(!has_errors(positional), describe(positional));
+            CHECK_MESSAGE(!has_errors(named), describe(named));
+        }
+    }
+    // A mix of the two forms is refused on each built-in kind that takes two arguments.
+    const std::vector<Wrong> mixed{
+        {"built-in function", "let x: Int64 = 1\nlet y: Int64 = 2",
+         "let sum: Option<Int64> = checked_add(x, b: y)", ""},
+        {"string method", "let text: String = \"hello world\"",
+         "let part: String = text.slice(0, end: 5)", ""},
+    };
+    for (const Wrong& wrong : mixed) {
+        INFO(wrong.name);
+        const Outcome outcome =
+            check(program(std::string(wrong.setup) + "\n" + wrong.written), CallRule::named_user);
+        const azri::Diagnostic* diagnostic = find_code(outcome, "AZ-E0107");
+        REQUIRE_MESSAGE(diagnostic != nullptr, describe(outcome));
+        CHECK(diagnostic->message.find("takes all positional or all named arguments") !=
+              std::string::npos);
     }
     // No options at all is the same check as named-user.
     const std::string text = canonical(program("let total: Int64 = add(1, 2)"));

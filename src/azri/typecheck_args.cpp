@@ -9,9 +9,11 @@
 #include "azri/typecheck_internal.hpp"
 
 // Argument lists: the form (AZ-E0107), then the count (AZ-E0308), then the names
-// (AZ-E0108); one code per call. The form a call kind takes is the reference's
-// (user functions and `create` named, every other built-in positional) unless
-// AZRI_CALL_RULE chose another call rule (`CallRule`, typecheck.hpp).
+// (AZ-E0108); one code per call. The default rule is transitional: user functions
+// and `create` take named arguments, every built-in function, built-in method and
+// string method is all positional or all named (names and order as under
+// `named-all`), until the corpus is converted (Docs/plans/2026-12-09-azri-r1-3-named-all.md).
+// AZRI_CALL_RULE may choose another call rule (`CallRule`, typecheck.hpp).
 
 namespace azri::typecheck_detail {
 
@@ -30,7 +32,7 @@ ArgForm Checker::arg_form(bool named_by_reference) const {
     case CallRule::named_user:
         break;
     }
-    return named_by_reference ? ArgForm::named : ArgForm::positional;
+    return named_by_reference ? ArgForm::named : ArgForm::either;
 }
 
 bool Checker::check_arg_shape(const std::vector<ast::Arg>& args,

@@ -458,8 +458,10 @@ TEST_CASE("§4.6 text operations have exactly the stated signatures and result t
     // Arguments are positional Strings, one each, none for `trim`.
     only(in_function("", {"let n: Int64 = 1", "let parts: Vector<String> = s.split(n)"}, params),
          "AZ-E0301");
-    only(in_function("", {"let parts: Vector<String> = s.split(separator: p)"}, params),
-         "AZ-E0107");
+    CHECK(codes_of(run(in_function(
+                           "", {"let parts: Vector<String> = s.split(separator: p)"}, params))
+                       .diagnostics)
+              .empty());
     only(in_function("", {"let cut: String = s.trim(p)"}, params), "AZ-E0308");
     only(in_function("", {"let has: Bool = s.contains()"}, params), "AZ-E0308");
     // `join` exists on Vector<String> only; the text operations only on String.
