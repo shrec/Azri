@@ -17,10 +17,6 @@ std::string_view arm_name(Arm arm) {
         return "azri-mcp";
     case Arm::azri_skel:
         return "azri-skel";
-    case Arm::azri_named_all:
-        return "azri-named-all";
-    case Arm::azri_optional_names:
-        return "azri-optional-names";
     case Arm::azri_compact:
         break;
     }
@@ -48,24 +44,12 @@ bool is_mcp_arm(Arm arm) {
 }
 
 bool is_azri_arm(Arm arm) {
-    return arm == Arm::azri_text || arm == Arm::azri_compact || arm == Arm::azri_named_all ||
-           arm == Arm::azri_optional_names || is_mcp_arm(arm);
+    return arm == Arm::azri_text || arm == Arm::azri_compact || is_mcp_arm(arm);
 }
 
 const std::string& reference_text(Arm arm, const RunSettings& settings) {
-    switch (arm) {
-    case Arm::azri_compact:
+    if (arm == Arm::azri_compact) {
         return settings.compact_reference;
-    case Arm::azri_named_all:
-        return settings.named_all_reference;
-    case Arm::azri_optional_names:
-        return settings.optional_names_reference;
-    case Arm::python:
-    case Arm::cpp:
-    case Arm::azri_text:
-    case Arm::azri_mcp:
-    case Arm::azri_skel:
-        break;
     }
     return settings.reference;
 }

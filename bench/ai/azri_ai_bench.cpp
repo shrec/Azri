@@ -26,7 +26,6 @@
 #include <utility>
 #include <vector>
 
-#include "call_rule.hpp"
 #include "chain_run.hpp"
 #include "chains.hpp"
 #include "commands.hpp"
@@ -57,7 +56,6 @@ constexpr std::string_view usage =
     "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
-    "       azri_ai_bench convert-calls <file.azr>... | --corpus <root>\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
@@ -301,23 +299,12 @@ struct RunRequest {
     std::filesystem::path results;
     std::filesystem::path reference;          // azri-text, azri-mcp, azri-skel (--reference)
     std::filesystem::path compact_reference;  // azri-compact; only read when it is scheduled
-    // azri-named-all and azri-optional-names: their variant references, each only read when
-    // its arm is scheduled.
-    std::filesystem::path named_all_reference;
-    std::filesystem::path optional_names_reference;
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
     std::vector<std::string> chains;  // --chains: chain ids or `all`; empty: run tasks
     std::size_t jobs = 1;
     azri::ai::RunSettings settings;
-};
-
-// An arm that reads a reference of its own: the file it comes from and where its text goes.
-struct OwnReference {
-    azri::ai::Arm arm;
-    const std::filesystem::path* path;
-    std::string* text;
 };
 
 // `--keep` is a flag; every other option is a `--name value` pair.
@@ -449,10 +436,6 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     request.reference =
         azri::ai::utf8_path(reference.value_or(source + "/Docs/reference/azri-compact.md"));
     request.compact_reference = azri::ai::utf8_path(source + "/Docs/reference/azri-compact.md");
-    request.named_all_reference =
-        azri::ai::utf8_path(source + "/Docs/reference/azri-compact-named-all.md");
-    request.optional_names_reference =
-        azri::ai::utf8_path(source + "/Docs/reference/azri-compact-optional-names.md");
     return std::nullopt;
 }
 
@@ -659,10 +642,6 @@ int run(std::span<const std::string_view> args) {
     if (const std::optional<std::string> reason = parse_run(args, request)) {
         return usage_error(*reason);
     }
-    // Only `run` refuses: the `test` child of a call-rule run legitimately has the variable.
-    if (const std::optional<std::string> reason = azri::ai::inherited_call_rule_error()) {
-        return usage_error(*reason);
-    }
     std::vector<std::string> errors;
     const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(request.root, &errors);
     for (const std::string& error : errors) {
@@ -699,16 +678,10 @@ int run(std::span<const std::string_view> args) {
         models.assign(azri::ai::default_models.begin(), azri::ai::default_models.end());
     }
     azri::ai::RunSettings& settings = request.settings;
-    // The arms with a reference of their own; --reference is the reference of every other AZRI arm.
-    const std::array<OwnReference, 3> own{{
-        {azri::ai::Arm::azri_compact, &request.compact_reference, &settings.compact_reference},
-        {azri::ai::Arm::azri_named_all, &request.named_all_reference, &settings.named_all_reference},
-        {azri::ai::Arm::azri_optional_names, &request.optional_names_reference,
-         &settings.optional_names_reference}}};
-    const auto uses_reference = [&own](azri::ai::Arm arm) {
-        return azri::ai::is_azri_arm(arm) &&
-               std::none_of(own.begin(), own.end(),
-                            [arm](const OwnReference& item) { return item.arm == arm; });
+    // azri-compact reads its own reference file; --reference is the reference of every other
+    // AZRI arm.
+    const auto uses_reference = [](azri::ai::Arm arm) {
+        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact;
     };
     if (std::any_of(arms.begin(), arms.end(), uses_reference)) {
         const std::optional<std::string> reference = azri::ai::read_corpus_text(request.reference);
@@ -718,17 +691,15 @@ int run(std::span<const std::string_view> args) {
         }
         settings.reference = *reference;
     }
-    for (const OwnReference& item : own) {
-        if (std::find(arms.begin(), arms.end(), item.arm) == arms.end()) {
-            continue;  // read only when the arm is requested
-        }
-        const std::optional<std::string> text = azri::ai::read_corpus_text(*item.path);
+    if (std::find(arms.begin(), arms.end(), azri::ai::Arm::azri_compact) != arms.end()) {
+        // Read only when the arm is requested.
+        const std::optional<std::string> text =
+            azri::ai::read_corpus_text(request.compact_reference);
         if (!text) {
-            return usage_error("cannot read " + azri::ai::display_path(*item.path) +
-                               ", the reference of the " + std::string(azri::ai::arm_name(item.arm)) +
-                               " arm");
+            return usage_error("cannot read " + azri::ai::display_path(request.compact_reference) +
+                               ", the reference of the azri-compact arm");
         }
-        *item.text = *text;
+        settings.compact_reference = *text;
     }
     for (std::filesystem::path* path :
          {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,
@@ -781,11 +752,6 @@ int main(int argc, char** argv) {
     }
     if (command == "run") {
         return run(rest);
-    }
-    if (command == "convert-calls") {
-        std::string reason;
-        const int code = azri::ai::convert_calls_command(rest, std::cout, reason);
-        return code == 2 ? usage_error(reason) : code;
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

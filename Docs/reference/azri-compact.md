@@ -38,7 +38,7 @@ primary = literal | ValueName [args] | t . TypeName ["(" expr ")"] | t . ValueNa
 ```
 
 - `TypeName <` opens type arguments; after `if` `while` `match`, `TypeName {` is no struct literal (parenthesize).
-- User functions and `Own<T>.create`, `Shared<T>.create` take only named arguments `name: expr` in declaration order, other built-ins only positional E0107; wrong names or order E0108. Struct literals name every field once, in order E0109.
+- Every call of a user function, built-in function, method or `T.op` (`from`, `checked_from`, `round_from`, `empty`, `Own<T>.create`, `Shared<T>.create`) takes only named arguments `name: expr` in declaration order, the parameter names of §4 (a method's receiver is no argument); positional E0107, missing, unknown or duplicate names or wrong order E0108. `Some` `Ok` `Error` and `Enum.Variant(x)` constructors and patterns keep their one positional payload. Struct literals name every field once, in order E0109.
 - A bare function name or payload `Enum.Variant` (converter reference) only as the `map_error` argument E0319.
 - `try` only as a whole `let` initializer, assignment right side, `return` operand or expression statement, over a whole postfix chain E0105. `expect` only in a test `case`, no `return` there E0110. `if` and `match` are statements.
 
@@ -48,7 +48,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 ## 4. Types
 
-`I` is `Int32`, `Int64` or `UInt64`. `ord` is `<` `<=` `>` `>=`. Built-ins take positional arguments, no effect unless named.
+`I` is `Int32`, `Int64` or `UInt64`. `ord` is `<` `<=` `>` `>=`. Every built-in call names its arguments (§2), in the order written here; a built-in has no effect unless named.
 
 | Name | Signature; rule |
 |---|---|
@@ -57,33 +57,33 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `Bool` `Unit` `ExitCode` `IoError` | `true`/`false`; `()`; `Success`/`Failure`; `NotFound`/`PermissionDenied`/`InvalidUtf8`/`Other`; copy, `==` |
 | `String` | immutable UTF-8 bytes; `==`, bytewise ord, not copy |
 | `Option` `Result` | `Option<T>`, `Result<T, E>`; copy, `==` if arguments are |
-| `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)` |
+| `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)`: positional payload |
 | `Vector` | `Vector<T>`, index `Int64` from 0; `==` if `T`, not copy |
 | `Own` `Shared` | `Own<T>`, `Shared<T>`, `T` a struct; not copy, no `==`; `Shared` read-only |
 | `Ref` `Mut` | `Ref<T>`, `Mut<T>`; `Ref` copy; no `==` |
 | `to_string` | `x.to_string() -> String`, x `I` `Float64` `Bool`: decimal, `true`, Float64 as C++ `std::to_chars(first,last,value)`, NaN `nan`, `inf`, `-inf` |
-| `from` | `Int64.from(Int32)`, `Float64.from(Int32)`, `S.from(B)` (`S` semantic over `B`); lossless |
-| `checked_from` | `I.checked_from(x) -> Option<I>`, x another integer or `Float64` (truncated); None out of range, NaN, infinity |
-| `round_from` | `Float64.round_from(x) -> Float64`, x `Int64` or `UInt64`; ties to even |
-| `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | `(I, I) -> Option<I>`, `checked_neg(I)`; None on overflow or zero divisor |
-| `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | `(I, I) -> I`, `wrapping_neg(I)`; modulo 2^bits |
-| `length` `concat` `clone` | `s.length()`, `v.length() -> Int64`, `s.concat(String)`, `s.clone() -> String`, `p.clone() -> Shared<T>` |
-| `slice` `byte_at` | `s.slice(Int64, Int64) -> String` (bytes [start, end)), `s.byte_at(Int64) -> Int64`; P0007 unless 0<=start<=end<=length on UTF-8 boundaries, P0003 index out of range |
+| `from` | `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `S.from(x: B)` (`S` semantic over `B`); lossless |
+| `checked_from` | `I.checked_from(x: v) -> Option<I>`, v another integer or `Float64` (truncated); None out of range, NaN, infinity |
+| `round_from` | `Float64.round_from(x: v) -> Float64`, v `Int64` or `UInt64`; ties to even |
+| `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | `(a: I, b: I) -> Option<I>`, `checked_neg(a: I)`; None on overflow or zero divisor |
+| `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | `(a: I, b: I) -> I`, `wrapping_neg(a: I)`; modulo 2^bits |
+| `length` `concat` `clone` | `s.length()`, `v.length() -> Int64`, `s.concat(other: String)`, `s.clone() -> String`, `p.clone() -> Shared<T>` |
+| `slice` `byte_at` | `s.slice(start: Int64, end: Int64) -> String` (bytes [start, end)), `s.byte_at(index: Int64) -> Int64`; P0007 unless 0<=start<=end<=length on UTF-8 boundaries, P0003 index out of range |
 | `to_int32` `to_int64` `to_uint64` | `s.to_int32() -> Option<I>`; whole string `-?[0-9]+`, in range |
 | `to_float64` | `s.to_float64() -> Option<Float64>`; whole string `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?` |
-| `split` `join` | `s.split(String) -> Vector<String>`: n hits, n+1 pieces, empties kept, empty separator P0011; `v.join(String) -> String`, `Vector<String>` |
-| `contains` `starts_with` `ends_with` | `s.contains(String) -> Bool`; empty argument true |
-| `find` `trim` | `s.find(String) -> Option<Int64>` (first byte index), `s.trim() -> String` (ASCII space, tab, CR, LF) |
-| `is_ascii_digit` `is_ascii_letter` `is_ascii_space` | `(Int64) -> Bool`; else false |
-| `empty` `push` `pop` | `Vector<T>.empty()`, `v.push(T) -> Unit`, `v.pop() -> Option<T>`; `push` `pop` mutate |
+| `split` `join` | `s.split(separator: String) -> Vector<String>`: n hits, n+1 pieces, empties kept, empty separator P0011; `v.join(separator: String) -> String`, `Vector<String>` |
+| `contains` `starts_with` `ends_with` | `s.contains(part: String) -> Bool`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)`; empty argument true |
+| `find` `trim` | `s.find(part: String) -> Option<Int64>` (first byte index), `s.trim() -> String` (ASCII space, tab, CR, LF) |
+| `is_ascii_digit` `is_ascii_letter` `is_ascii_space` | `(byte: Int64) -> Bool`; else false |
+| `empty` `push` `pop` | `Vector<T>.empty()`, `v.push(x: T) -> Unit`, `v.pop() -> Option<T>`; `push` `pop` mutate |
 | `is_some` `is_none` `is_ok` `is_error` | `o.is_some() -> Bool`, `r.is_ok() -> Bool` |
-| `ok_or` `map_error` | `o.ok_or(E) -> Result<T, E>`, `r.map_error(c) -> Result<T, F>`; consume receiver; `c` is `Enum.Variant` with payload `E`, or a function `E -> F` with `effects: none` |
+| `ok_or` `map_error` | `o.ok_or(e: E) -> Result<T, E>`, `r.map_error(c: k) -> Result<T, F>`; consume receiver; `k` is `Enum.Variant` with payload `E`, or a function `E -> F` with `effects: none` |
 | `name` `raw` | `e.name() -> String`, `s.raw() -> B` |
 | `create` | `Own<T>.create(f: e, ..)`, `Shared<T>.create(..)`; named fields |
-| `print` `print_error` | `(String) -> Unit`; `io.stdout`, `io.stderr`; LF |
-| `read_text_file` `write_text_file` | `(path) -> Result<String, IoError>`, `(path, text) -> Result<Unit, IoError>`, Strings; `io.fs` |
+| `print` `print_error` | `(text: String) -> Unit`; `io.stdout`, `io.stderr`; LF |
+| `read_text_file` `write_text_file` | `(path: String) -> Result<String, IoError>`, `(path: String, text: String) -> Result<Unit, IoError>`; `io.fs` |
 | `args` | `() -> Vector<String>`; `process` |
-| `panic` | `(String) -> Unit`; P0006, ends control flow |
+| `panic` | `(message: String) -> Unit`; P0006, ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `pub` `use` `import` `self` `const` `static` `where` | reserved words |

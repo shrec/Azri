@@ -125,31 +125,6 @@ add_test(NAME azri_ai_run_fake_compact
     -DARM=azri-compact
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
-# The call-rule arms (Docs/specs/2026-12-09-azri-regularity.md, section 4) and the control, each
-# on its own: `--arms <arm>` runs that arm and only that arm, its record names it and carries
-# its own reference, the model process sees AZRI_CALL_RULE equal to its rule (azri-compact:
-# none), and so do the grading children (fake_claude/run_fake_call_rule.cmake). Each has its
-# own OUT: ctest may run tests in parallel.
-foreach(call_rule_arm azri-named-all azri-optional-names azri-compact)
-  add_test(NAME azri_ai_run_fake_call_rule_${call_rule_arm}
-    COMMAND "${CMAKE_COMMAND}"
-      "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
-      "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
-      "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
-      "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
-      "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_call_rule_${call_rule_arm}"
-      -DARM=${call_rule_arm}
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake_call_rule.cmake")
-endforeach()
-
-# `run` refuses to start when AZRI_CALL_RULE is already set in the bench's own environment, so
-# the control can never inherit a rule (exit 2, a usage error naming the variable).
-add_test(NAME azri_ai_run_call_rule_inherited
-  COMMAND azri_ai_bench run --label check --claude none --models claude-sonnet-5-5)
-set_tests_properties(azri_ai_run_call_rule_inherited PROPERTIES
-  ENVIRONMENT "AZRI_CALL_RULE=named-all"
-  PASS_REGULAR_EXPRESSION "AZRI_CALL_RULE is set in the environment[^$]*usage: azri_ai_bench validate")
-
 # `run --reference <file>`: it replaces the reference of azri-text (azri-mvp.md here) and
 # never that of azri-compact; an unreadable or an empty value is a usage error (exit 2).
 add_test(NAME azri_ai_run_fake_reference

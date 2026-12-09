@@ -151,47 +151,6 @@ void check_fences(const char* file, const azri::CheckOptions& options) {
     }
 }
 
-std::vector<std::string> lines_of(const std::string& text) {
-    std::vector<std::string> lines;
-    std::istringstream stream(text);
-    std::string line;
-    while (std::getline(stream, line)) {
-        lines.push_back(line);
-    }
-    return lines;
-}
-
-// A variant reference is a copy of azri-compact.md that changes only the call rule
-// (the §2 bullet on call arguments) and the built-in signatures (§4).
-void check_copy_of_compact(const char* variant) {
-    const std::vector<std::string> base = lines_of(doc_text("azri-compact.md"));
-    const std::vector<std::string> copy = lines_of(doc_text(variant));
-    REQUIRE(base.size() == copy.size());
-    std::size_t types_start = base.size();
-    std::size_t types_end = base.size();
-    for (std::size_t i = 0; i < base.size(); ++i) {
-        if (base[i] == "## 4. Types") {
-            types_start = i;
-        } else if (base[i] == "## 5. Static semantics") {
-            types_end = i;
-        }
-    }
-    REQUIRE(types_start < types_end);
-    std::size_t changed = 0;
-    for (std::size_t i = 0; i < base.size(); ++i) {
-        if (base[i] == copy[i]) {
-            continue;
-        }
-        ++changed;
-        const bool call_rule = base[i].rfind("- User functions and `Own<T>.create`", 0) == 0;
-        const bool signatures = i > types_start && i < types_end;
-        CHECK_MESSAGE((call_rule || signatures),
-                      (std::string(variant) + " line " + std::to_string(i + 1) +
-                       " differs outside the call rule and the built-in signatures"));
-    }
-    CHECK(changed > 0);
-}
-
 }  // namespace
 
 TEST_CASE("azri-compact.md lists every keyword, reserved word, type, constructor and built-in as inline code") {
@@ -200,20 +159,4 @@ TEST_CASE("azri-compact.md lists every keyword, reserved word, type, constructor
 
 TEST_CASE("every azri fence of azri-compact.md passes parse, resolve and type check") {
     check_fences("azri-compact.md", azri::CheckOptions{});
-}
-
-TEST_CASE("azri-compact-named-all.md lists every built-in as inline code and its fences pass under named-all") {
-    check_inline_code("azri-compact-named-all.md");
-    check_fences("azri-compact-named-all.md", azri::CheckOptions{azri::CallRule::named_all});
-}
-
-TEST_CASE("azri-compact-optional-names.md lists every built-in as inline code and its fences pass under optional-names") {
-    check_inline_code("azri-compact-optional-names.md");
-    check_fences("azri-compact-optional-names.md",
-                 azri::CheckOptions{azri::CallRule::optional_names});
-}
-
-TEST_CASE("the two variant references differ from azri-compact.md only in the call rule and built-in signatures") {
-    check_copy_of_compact("azri-compact-named-all.md");
-    check_copy_of_compact("azri-compact-optional-names.md");
 }

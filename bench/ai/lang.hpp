@@ -34,8 +34,8 @@ std::string_view source_name(Lang lang);                 // main.azr | main.py |
 struct Toolchain {
     std::filesystem::path azri, cxx, python;  // python is empty when none was found
     std::vector<std::string> cxx_flags;
-    // Set in every build and case process of this Toolchain only (AZRI_CALL_RULE of an
-    // experiment arm); empty: they inherit the environment of the bench.
+    // Set in every build and case process of this Toolchain only; empty: they inherit the
+    // environment of the bench.
     Environment environment{};
 };
 

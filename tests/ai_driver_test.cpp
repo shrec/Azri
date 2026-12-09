@@ -145,15 +145,9 @@ TEST_CASE("claude argv per arm") {
     std::vector<std::string> text_arm = common;
     text_arm.insert(text_arm.end(), {"Read,Edit,Write,Bash", "--allowedTools",
                                      "Read,Edit,Write,Bash(bash test.sh)"});
-    // azri-compact, azri-named-all and azri-optional-names: azri-text's argv exactly (same
-    // tools, no MCP config).
-    for (const Arm arm : {Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_compact,
-                          Arm::azri_named_all, Arm::azri_optional_names}) {
+    // azri-compact: azri-text's argv exactly (same tools, no MCP config).
+    for (const Arm arm : {Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_compact}) {
         CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", arm, azri) == text_arm);
-    }
-    for (const Arm arm : {Arm::azri_named_all, Arm::azri_optional_names}) {
-        CHECK((azri::ai::claude_argv(claude, "claude-sonnet-5-5", arm, azri) ==
-               azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_compact, azri)));
     }
     CHECK(azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_compact, azri) ==
           azri::ai::claude_argv(claude, "claude-sonnet-5-5", Arm::azri_text, azri));
@@ -203,26 +197,21 @@ TEST_CASE("azri-skel is a known arm but not a default arm") {
     for (const Arm arm : azri::ai::all_arms) {
         CHECK(arm != Arm::azri_skel);
     }
-    CHECK((azri::ai::known_arms.size() == 8U));
+    CHECK((azri::ai::known_arms.size() == 6U));
     for (const Arm arm : azri::ai::known_arms) {
         CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
     }
-    // The opt-in arms azri-compact, azri-named-all and azri-optional-names are known, never
-    // default, azri arms that do not run through MCP.
-    for (const Arm arm : {Arm::azri_compact, Arm::azri_named_all, Arm::azri_optional_names}) {
-        const std::string name(azri::ai::arm_name(arm));
-        INFO(name);
-        CHECK(azri::ai::parse_arm(name) == arm);
-        CHECK(azri::ai::arm_lang(arm) == azri::ai::Lang::azri);
-        CHECK(azri::ai::is_azri_arm(arm));
-        CHECK_FALSE(azri::ai::is_mcp_arm(arm));
-        CHECK((std::find(azri::ai::known_arms.begin(), azri::ai::known_arms.end(), arm) !=
-               azri::ai::known_arms.end()));
-        CHECK((std::find(azri::ai::all_arms.begin(), azri::ai::all_arms.end(), arm) ==
-               azri::ai::all_arms.end()));
-    }
-    CHECK(azri::ai::arm_name(Arm::azri_named_all) == "azri-named-all");
-    CHECK(azri::ai::arm_name(Arm::azri_optional_names) == "azri-optional-names");
+    // The opt-in arm azri-compact is known, never default, an azri arm that does not run
+    // through MCP.
+    const Arm arm = Arm::azri_compact;
+    CHECK(azri::ai::parse_arm("azri-compact") == arm);
+    CHECK(azri::ai::arm_lang(arm) == azri::ai::Lang::azri);
+    CHECK(azri::ai::is_azri_arm(arm));
+    CHECK_FALSE(azri::ai::is_mcp_arm(arm));
+    CHECK((std::find(azri::ai::known_arms.begin(), azri::ai::known_arms.end(), arm) !=
+           azri::ai::known_arms.end()));
+    CHECK((std::find(azri::ai::all_arms.begin(), azri::ai::all_arms.end(), arm) ==
+           azri::ai::all_arms.end()));
 }
 
 TEST_CASE("azri-compact is a known arm but not a default arm") {

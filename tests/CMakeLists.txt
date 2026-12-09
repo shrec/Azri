@@ -1,5 +1,6 @@
 # Every tests/*.cpp belongs to azri_tests (globbed so parallel cards never
-# collide on one source list).
+# collide on one source list). The call-rule experiment's tests are gone (R1-3d); its
+# process-environment tests of the runner live in tests/ai_process_test.cpp.
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core azri_ai)

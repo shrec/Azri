@@ -27,13 +27,14 @@ TEST_CASE("the language reference azri-mvp.md fits the G11 byte budget") {
 }
 
 // Docs/specs/2026-12-08-azri-compact-reference.md §2: the compact reference
-// states the same rules in at most 15,000 bytes, CR bytes not counted.
-TEST_CASE("the compact language reference azri-compact.md fits its 15,000 byte budget") {
+// states the same rules in at most 15,600 bytes, CR bytes not counted. It was 15,000 until
+// R1-3 (Docs/plans/2026-12-09-azri-r1-3-named-all.md): the adopted named-all text is 15,538.
+TEST_CASE("the compact language reference azri-compact.md fits its 15,600 byte budget") {
     std::ifstream in(AZRI_SOURCE_DIR "/Docs/reference/azri-compact.md", std::ios::binary);
     REQUIRE(in.is_open());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 15000, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 15000"));
+    CHECK_MESSAGE(size <= 15600, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 15600"));
 }

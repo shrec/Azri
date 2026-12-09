@@ -3,8 +3,11 @@
 // from an argv vector. Files a test writes live under `.scratch/ai_process_test/`
 // of the source tree and are removed when the test ends.
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -25,6 +28,7 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 using azri::ai::Child;
+using azri::ai::Environment;
 using azri::ai::ProcessResult;
 using azri::ai::normalize_newlines;
 using azri::ai::run_process;
@@ -248,4 +252,48 @@ TEST_CASE("a Child that outlives its wait is killed with its tree and reports -1
     CHECK(seconds_since(start) < 2.0);
     CHECK(child->eof());
     CHECK(child->wait(10ms) == -1);
+}
+
+TEST_CASE("run_process sets the overrides in the child only and replaces a variable of the same name") {
+    const Environment overrides{{"PATH", "r12-replaced"}, {"AZRI_R12_VARIABLE", "kept"}};
+    const ProcessResult result =
+        run_process({CMAKE_COMMAND_PATH, "-E", "environment"}, {}, {}, 30s, overrides);
+    REQUIRE(result.exit_code == 0);
+    std::size_t path_entries = 0;
+    std::string path_value;
+    bool kept = false;
+    std::size_t begin = 0;
+    const std::string text = normalize_newlines(result.out);
+    while (begin < text.size()) {
+        const std::size_t end = std::min(text.find('\n', begin), text.size());
+        const std::string line = text.substr(begin, end - begin);
+        begin = end + 1;
+        const std::size_t equals = line.find('=', 1);  // a name may start with '=' ("=C:")
+        if (equals == std::string::npos) {
+            continue;
+        }
+        std::string name = line.substr(0, equals);
+        std::transform(name.begin(), name.end(), name.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        if (name == "PATH") {
+            ++path_entries;
+            path_value = line.substr(equals + 1);
+        }
+        kept = kept || line == "AZRI_R12_VARIABLE=kept";
+    }
+    CHECK((path_entries == 1));
+    CHECK(path_value == "r12-replaced");
+    CHECK(kept);
+    // The bench's own environment is never changed.
+    CHECK((std::getenv("AZRI_R12_VARIABLE") == nullptr));
+}
+
+TEST_CASE("run_process refuses an environment variable it cannot pass") {
+    for (const Environment& bad : {Environment{{"", "x"}}, Environment{{"A=B", "x"}}}) {
+        const ProcessResult result =
+            run_process({CMAKE_COMMAND_PATH, "-E", "true"}, {}, {}, 30s, bad);
+        CHECK(result.exit_code == -1);
+        CHECK_FALSE(result.timed_out);
+        CHECK((result.err.find("environment variable") != std::string::npos));
+    }
 }

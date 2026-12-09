@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "azri/json.hpp"
-#include "call_rule.hpp"
 #include "files.hpp"
 #include "opencode.hpp"
 #include "process.hpp"
@@ -358,15 +357,13 @@ std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, con
                                                 const fs::path& workspace, std::ostream& transcript,
                                                 DiagnosticCounts& diagnostics,
                                                 std::string& reason) {
-    // The model CLI and, through it, its tools get the rule of the arm (none for the others).
-    const Environment environment = arm_environment(planned.arm);
     if (!settings.opencode.empty()) {
         return opencode_conversation(settings.opencode, planned.model, workspace, transcript,
-                                     diagnostics, environment);
+                                     diagnostics);
     }
     std::optional<Child> child = Child::start(
         claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri), workspace,
-        &reason, environment);
+        &reason);
     if (!child) {
         reason = "claude did not start: " + reason;
         return nullptr;
@@ -392,7 +389,7 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         return;
     }
     const Lang lang = arm_lang(planned.arm);
-    const Toolchain tools = run_toolchain(planned.arm, settings.tools);  // build and grading env
+    const Toolchain& tools = settings.tools;  // build and grading
     std::optional<std::string> failure;
     for (std::size_t round = 1; round <= max_rounds; ++round) {
         const RoundRead read =
@@ -730,15 +727,8 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
         std::optional<std::string> failure =
             prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings,
                               unit_workspace != nullptr);
-        if (!failure && (unit_workspace == nullptr || planned.starting_code)) {
-            // azri-named-all: the starting code is converted before round 1 (not the model's own
-            // program of a later chain step); every other arm keeps it unchanged.
-            failure = convert_start_program(
-                planned.arm, paths.workspace / utf8_path(source_name(arm_lang(planned.arm))));
-        }
         if (!failure && !settings.opencode.empty()) {
-            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri,
-                                                 arm_environment(planned.arm));
+            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
         }
         if (failure) {
             fail_run(record, std::move(*failure));

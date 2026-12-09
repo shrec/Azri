@@ -27,39 +27,25 @@
 
 namespace azri::ai {
 
-enum class Arm {
-    python,
-    cpp,
-    azri_text,
-    azri_mcp,
-    azri_skel,
-    azri_compact,
-    azri_named_all,
-    azri_optional_names
-};
+enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel, azri_compact };
 
-// The default arm list of `run`: the four arms of the first measurement. azri-skel,
-// azri-compact, azri-named-all and azri-optional-names are opt-in (`--arms <arm>`), so they
-// are not here.
+// The default arm list of `run`: the four arms of the first measurement. azri-skel and
+// azri-compact are opt-in (`--arms <arm>`), so they are not here.
 inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
 // Every arm that `--arms` accepts.
-inline constexpr std::array<Arm, 8> known_arms{Arm::python,       Arm::cpp,
-                                               Arm::azri_text,    Arm::azri_mcp,
-                                               Arm::azri_skel,    Arm::azri_compact,
-                                               Arm::azri_named_all, Arm::azri_optional_names};
+inline constexpr std::array<Arm, 6> known_arms{Arm::python,    Arm::cpp,       Arm::azri_text,
+                                               Arm::azri_mcp, Arm::azri_skel, Arm::azri_compact};
 inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
                                                                 "claude-sonnet-5-5"};
 inline constexpr std::size_t max_rounds = 4;
 inline constexpr std::chrono::seconds round_limit{900};
 inline constexpr std::chrono::seconds exit_limit{30};
 
-// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact | azri-named-all |
-// azri-optional-names (bench/ai/arm.cpp)
+// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact (bench/ai/arm.cpp)
 std::string_view arm_name(Arm arm);
 std::optional<Arm> parse_arm(std::string_view name);  // over known_arms
 Lang arm_lang(Arm arm);
-// Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact, azri-named-all,
-// azri-optional-names.
+// Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact.
 bool is_azri_arm(Arm arm);
 bool is_mcp_arm(Arm arm);  // runs through `azri mcp`: azri-mcp, azri-skel
 
@@ -101,9 +87,6 @@ struct Planned {
     std::string task;
     std::string key;  // <model>/<arm>/<task>
     std::size_t order = 0;
-    // A chain step whose workspace program comes from the corpus (the first step, or the
-    // step after a reset), not from the model: azri-named-all converts it before round 1.
-    bool starting_code = false;
 };
 
 // models x arms x tasks (duplicates dropped), sorted by (model, arm name, task),
@@ -233,18 +216,12 @@ struct RunSettings {
     std::string reference;
     // Docs/reference/azri-compact.md: the reference of azri-compact, whatever `reference` is.
     std::string compact_reference;
-    // The variant references of azri-named-all and azri-optional-names
-    // (Docs/reference/azri-compact-named-all.md, azri-compact-optional-names.md), whatever
-    // `reference` is. Each is read only when its arm is scheduled.
-    std::string named_all_reference;
-    std::string optional_names_reference;
     bool keep = false;      // keep the workspace after the run
     std::chrono::milliseconds round_timeout = round_limit;
 };
 
-// The reference an AZRI arm reads: azri-compact, azri-named-all and azri-optional-names
-// each their own (compact_reference, named_all_reference, optional_names_reference), every
-// other AZRI arm `reference`. The text first_message and the record's reference_bytes use.
+// The reference an AZRI arm reads: azri-compact its own (compact_reference), every other
+// AZRI arm `reference`. The text first_message and the record's reference_bytes use.
 const std::string& reference_text(Arm arm, const RunSettings& settings);
 
 // One run: workspace, claude, up to 4 rounds judged on the hidden cases, then

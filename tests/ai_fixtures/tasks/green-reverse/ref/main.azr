@@ -7,7 +7,7 @@ effects: io.stdout, process
     let mut index: Int64 = words.length()
     while index > 0 {
         index = index - 1
-        print(words[index].clone())
+        print(text: words[index].clone())
     }
     return ExitCode.Success
 }
