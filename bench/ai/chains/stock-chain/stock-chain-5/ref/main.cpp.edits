@@ -1,0 +1,52 @@
+<<<<<<< FIND
+    if (words.size() != 2) {
+        throw StockError{fail_at(line, "wrong field count")};
+=======
+    std::size_t allowed = 2;
+    if (words[0] == "fill") {
+        allowed = 3;
+    }
+    if (words.size() < 2 || words.size() > allowed) {
+        throw StockError{fail_at(line, "wrong field count")};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Record{line, words[0], "", words[1], 0, 0};
+=======
+    std::int64_t quantity = 0;
+    if (words.size() == 3) {
+        const std::optional<std::int64_t> parsed = parse_number(words[2]);
+        if (!parsed) {
+            throw StockError{fail_at(line, "bad quantity")};
+        }
+        if (*parsed < 1 || *parsed > 1000000) {
+            throw StockError{fail_at(line, "bad quantity")};
+        }
+        quantity = *parsed;
+    }
+    return Record{line, words[0], "", words[1], quantity, 0};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (record.kind == "fill") {
+        take_from_hand(item, order.quantity, record.line);
+    }
+    item.reserved = item.reserved - order.quantity;
+    order.open = false;
+=======
+    std::int64_t quantity = order.quantity;
+    if (record.kind == "fill") {
+        if (record.quantity > quantity) {
+            throw StockError{fail_at(record.line, "fill exceeds order " + record.key)};
+        }
+        if (record.quantity > 0) {
+            quantity = record.quantity;
+        }
+        take_from_hand(item, quantity, record.line);
+    }
+    item.reserved = item.reserved - quantity;
+    order.quantity = order.quantity - quantity;
+    if (order.quantity == 0) {
+        order.open = false;
+    }
+>>>>>>> REPLACE

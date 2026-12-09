@@ -1,0 +1,3 @@
+[
+  {"name": "take-ship-all", "args": ["levels", "j.txt"], "files": {"j.txt": "item A 1 9\nreceive A 4\nship A 4\n"}, "stdout": "A on_hand 0 on_order 0 reserved 0\n", "exit": 0}
+]

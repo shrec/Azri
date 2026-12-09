@@ -1,0 +1,72 @@
+<<<<<<< FIND
+    std::int64_t cost = 0;
+=======
+    std::int64_t cost = 0;
+    std::int64_t damaged = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (kind == "receive" || kind == "ship" || kind == "return" || kind == "buy" || kind == "count" || kind == "price") {
+=======
+    if (kind == "receive" || kind == "ship" || kind == "return" || kind == "buy" || kind == "count" || kind == "price" || kind == "damage") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+    } else if (record.kind == "buy") {
+=======
+    } else if (record.kind == "return") {
+        item.on_hand = item.on_hand + record.quantity;
+    } else if (record.kind == "damage") {
+        if (record.quantity > item.on_hand) {
+            throw StockError{fail_at(record.line, "not enough " + record.sku)};
+        }
+        item.on_hand = item.on_hand - record.quantity;
+        item.damaged = item.damaged + record.quantity;
+    } else if (record.kind == "buy") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        std::cout << item.sku << " on_hand " << item.on_hand << " on_order " << item.on_order << " reserved " << item.reserved << "\n";
+=======
+        std::cout << item.sku << " on_hand " << item.on_hand << " on_order " << item.on_order << " reserved " << item.reserved;
+        if (item.damaged > 0) {
+            std::cout << " damaged " << item.damaged;
+        }
+        std::cout << "\n";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::int64_t total_reserved = 0;
+=======
+    std::int64_t total_reserved = 0;
+    std::int64_t total_damaged = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total_reserved = total_reserved + item.reserved;
+=======
+        total_reserved = total_reserved + item.reserved;
+        total_damaged = total_damaged + item.damaged;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "reserved " << total_reserved << "\n";
+=======
+    std::cout << "reserved " << total_reserved << "\n";
+    if (total_damaged > 0) {
+        std::cout << "damaged " << total_damaged << "\n";
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "unit_cost " << format_cents(store.items[index].cost) << "\n";
+    std::cout << "open_orders " << open_orders << "\n";
+=======
+    std::cout << "unit_cost " << format_cents(store.items[index].cost) << "\n";
+    std::cout << "open_orders " << open_orders << "\n";
+    if (store.items[index].damaged > 0) {
+        std::cout << "damaged " << store.items[index].damaged << "\n";
+    }
+>>>>>>> REPLACE

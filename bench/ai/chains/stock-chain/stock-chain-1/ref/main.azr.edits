@@ -1,0 +1,79 @@
+<<<<<<< FIND
+struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64 }
+=======
+struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64 }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (kind == "receive") || (kind == "ship") || (kind == "return") || (kind == "buy") || (kind == "count") || (kind == "price") {
+=======
+    if (kind == "receive") || (kind == "ship") || (kind == "return") || (kind == "buy") || (kind == "count") || (kind == "price") || (kind == "damage") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+=======
+    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if record.kind == "return" {
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+    } else if record.kind == "buy" {
+=======
+    } else if record.kind == "return" {
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+    } else if record.kind == "damage" {
+        if record.quantity > store.items[index].on_hand {
+            return Error(fail_at(line: record.line, message: "not enough ".concat(record.sku.clone())))
+        }
+        store.items[index].on_hand = store.items[index].on_hand - record.quantity
+        store.items[index].damaged = store.items[index].damaged + record.quantity
+    } else if record.kind == "buy" {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string()))
+=======
+        let mut text: String = item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string())
+        if item.damaged > 0 {
+            text = text.concat(" damaged ").concat(item.damaged.to_string())
+        }
+        print(text.clone())
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut total_reserved: Int64 = 0
+=======
+    let mut total_reserved: Int64 = 0
+    let mut total_damaged: Int64 = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total_reserved = total_reserved + item.reserved
+=======
+        total_reserved = total_reserved + item.reserved
+        total_damaged = total_damaged + item.damaged
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("reserved ".concat(total_reserved.to_string()))
+    print("open_orders ".concat(open_orders.to_string()))
+=======
+    print("reserved ".concat(total_reserved.to_string()))
+    if total_damaged > 0 {
+        print("damaged ".concat(total_damaged.to_string()))
+    }
+    print("open_orders ".concat(open_orders.to_string()))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("unit_cost ".concat(format_cents(cents: store.items[index].cost)))
+    print("open_orders ".concat(open_orders.to_string()))
+=======
+    print("unit_cost ".concat(format_cents(cents: store.items[index].cost)))
+    print("open_orders ".concat(open_orders.to_string()))
+    if store.items[index].damaged > 0 {
+        print("damaged ".concat(store.items[index].damaged.to_string()))
+    }
+>>>>>>> REPLACE

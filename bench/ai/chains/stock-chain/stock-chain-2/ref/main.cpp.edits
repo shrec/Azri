@@ -1,0 +1,45 @@
+<<<<<<< FIND
+    std::int64_t damaged = 0;
+=======
+    std::int64_t damaged = 0;
+    std::int64_t lost = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.damaged = item.damaged + record.quantity;
+=======
+        item.damaged = item.damaged + record.quantity;
+        item.lost = item.lost + record.quantity * item.cost;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::int64_t total = 0;
+=======
+    std::int64_t total = 0;
+    std::int64_t total_damaged = 0;
+    std::int64_t total_lost = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total = total + worth;
+=======
+        total = total + worth;
+        total_damaged = total_damaged + item.damaged;
+        total_lost = total_lost + item.lost;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::cout << "total " << format_cents(total) << "\n";
+=======
+    std::cout << "total " << format_cents(total) << "\n";
+    if (total_damaged > 0) {
+        std::cout << "lost " << format_cents(total_lost) << "\n";
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        std::cout << "damaged " << store.items[index].damaged << "\n";
+=======
+        std::cout << "damaged " << store.items[index].damaged << "\n";
+        std::cout << "lost " << format_cents(store.items[index].lost) << "\n";
+>>>>>>> REPLACE

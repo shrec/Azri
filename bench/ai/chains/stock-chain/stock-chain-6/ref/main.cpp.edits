@@ -1,0 +1,20 @@
+<<<<<<< FIND
+void apply_record(Store& store, const Record& record) {
+=======
+void check_capacity(const Store& store, std::int64_t line) {
+    for (const Item& item : store.items) {
+        if (item.on_hand + item.on_order + item.damaged > 1000000) {
+            throw StockError{fail_at(line, "over capacity " + item.sku)};
+        }
+    }
+}
+
+void apply_record(Store& store, const Record& record) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        apply_movement(store, record);
+=======
+        apply_movement(store, record);
+        check_capacity(store, record.line);
+>>>>>>> REPLACE

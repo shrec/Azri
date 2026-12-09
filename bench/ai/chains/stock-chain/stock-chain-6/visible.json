@@ -1,0 +1,3 @@
+[
+  {"name": "cap-return-over", "args": ["levels", "j.txt"], "files": {"j.txt": "item A 1 9\nreceive A 1000000\nreturn A 1\n"}, "stdout": "error line 3: over capacity A\n", "exit": 1}
+]

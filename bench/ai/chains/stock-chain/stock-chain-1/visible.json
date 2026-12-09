@@ -1,0 +1,3 @@
+[
+  {"name": "damage-levels", "args": ["levels", "j.txt"], "files": {"j.txt": "item A 1 9\nreceive A 5\ndamage A 2\n"}, "stdout": "A on_hand 3 on_order 0 reserved 0 damaged 2\n", "exit": 0}
+]

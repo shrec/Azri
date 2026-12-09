@@ -1,0 +1,3 @@
+[
+  {"name": "onorder-receive-more", "args": ["levels", "j.txt"], "files": {"j.txt": "item A 1 9\nbuy A 3\nreceive A 5\n"}, "stdout": "A on_hand 5 on_order 0 reserved 0\n", "exit": 0}
+]

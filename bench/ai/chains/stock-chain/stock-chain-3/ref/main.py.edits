@@ -1,0 +1,55 @@
+<<<<<<< FIND
+def apply_movement(store, record):
+=======
+def take_from_hand(item, quantity, line):
+    """Removes quantity from the quantity on hand; fails when more than that is on hand."""
+    if quantity > item.on_hand:
+        raise StockError(fail_at(line, "not enough " + item.sku))
+    item.on_hand = item.on_hand - quantity
+
+
+def receive_into(item, quantity):
+    """Adds quantity to the quantity on hand and lowers the quantity on order by it."""
+    item.on_hand = item.on_hand + quantity
+    if item.on_order > 0:
+        item.on_order = item.on_order - quantity
+
+
+def apply_movement(store, record):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand + record.quantity
+        if item.on_order > 0:
+            item.on_order = item.on_order - record.quantity
+    elif record.kind == "ship":
+=======
+        receive_into(item, record.quantity)
+    elif record.kind == "ship":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if record.quantity >= item.on_hand:
+            raise StockError(fail_at(record.line, "not enough " + record.sku))
+        item.on_hand = item.on_hand - record.quantity
+=======
+        take_from_hand(item, record.quantity, record.line)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if record.quantity > item.on_hand:
+            raise StockError(fail_at(record.line, "not enough " + record.sku))
+        item.on_hand = item.on_hand - record.quantity
+        item.damaged = item.damaged + record.quantity
+=======
+        take_from_hand(item, record.quantity, record.line)
+        item.damaged = item.damaged + record.quantity
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if order.quantity > item.on_hand:
+            raise StockError(fail_at(record.line, "not enough " + item.sku))
+        item.on_hand = item.on_hand - order.quantity
+=======
+        take_from_hand(item, order.quantity, record.line)
+>>>>>>> REPLACE

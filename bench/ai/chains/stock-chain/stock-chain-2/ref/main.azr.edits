@@ -1,0 +1,50 @@
+<<<<<<< FIND
+struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64 }
+=======
+struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64, lost: Int64 }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+=======
+    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0, lost: 0 })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        store.items[index].damaged = store.items[index].damaged + record.quantity
+=======
+        store.items[index].damaged = store.items[index].damaged + record.quantity
+        store.items[index].lost = store.items[index].lost + record.quantity * store.items[index].cost
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut total: Int64 = 0
+    for item: Ref<Item> in store.items {
+=======
+    let mut total: Int64 = 0
+    let mut total_damaged: Int64 = 0
+    let mut total_lost: Int64 = 0
+    for item: Ref<Item> in store.items {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total = total + worth
+    }
+    print("total ".concat(format_cents(cents: total)))
+=======
+        total = total + worth
+        total_damaged = total_damaged + item.damaged
+        total_lost = total_lost + item.lost
+    }
+    print("total ".concat(format_cents(cents: total)))
+    if total_damaged > 0 {
+        print("lost ".concat(format_cents(cents: total_lost)))
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print("damaged ".concat(store.items[index].damaged.to_string()))
+=======
+        print("damaged ".concat(store.items[index].damaged.to_string()))
+        print("lost ".concat(format_cents(cents: store.items[index].lost)))
+>>>>>>> REPLACE

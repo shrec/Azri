@@ -1,0 +1,42 @@
+<<<<<<< FIND
+    if len(words) != 2:
+        raise StockError(fail_at(line, "wrong field count"))
+=======
+    allowed = 2
+    if words[0] == "fill":
+        allowed = 3
+    if len(words) < 2 or len(words) > allowed:
+        raise StockError(fail_at(line, "wrong field count"))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Record(line, words[0], "", words[1], 0, 0)
+=======
+    quantity = 0
+    if len(words) == 3:
+        quantity = parse_number(words[2])
+        if quantity is None:
+            raise StockError(fail_at(line, "bad quantity"))
+        if quantity < 1 or quantity > 1000000:
+            raise StockError(fail_at(line, "bad quantity"))
+    return Record(line, words[0], "", words[1], quantity, 0)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if record.kind == "fill":
+        take_from_hand(item, order.quantity, record.line)
+    item.reserved = item.reserved - order.quantity
+    order.open = False
+=======
+    quantity = order.quantity
+    if record.kind == "fill":
+        if record.quantity > quantity:
+            raise StockError(fail_at(record.line, "fill exceeds order " + record.key))
+        if record.quantity > 0:
+            quantity = record.quantity
+        take_from_hand(item, quantity, record.line)
+    item.reserved = item.reserved - quantity
+    order.quantity = order.quantity - quantity
+    if order.quantity == 0:
+        order.open = False
+>>>>>>> REPLACE

@@ -1,0 +1,11 @@
+<<<<<<< FIND
+    if store.items[index].on_order > 0 {
+        store.items[index].on_order = store.items[index].on_order - quantity
+    }
+=======
+    if store.items[index].on_order > quantity {
+        store.items[index].on_order = store.items[index].on_order - quantity
+    } else {
+        store.items[index].on_order = 0
+    }
+>>>>>>> REPLACE

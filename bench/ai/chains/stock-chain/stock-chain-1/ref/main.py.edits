@@ -1,0 +1,68 @@
+<<<<<<< FIND
+        self.cost = 0
+=======
+        self.cost = 0
+        self.damaged = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if kind == "receive" or kind == "ship" or kind == "return" or kind == "buy" or kind == "count" or kind == "price":
+=======
+    if kind == "receive" or kind == "ship" or kind == "return" or kind == "buy" or kind == "count" or kind == "price" or kind == "damage":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    elif record.kind == "return":
+        item.on_hand = item.on_hand + record.quantity
+    elif record.kind == "buy":
+=======
+    elif record.kind == "return":
+        item.on_hand = item.on_hand + record.quantity
+    elif record.kind == "damage":
+        if record.quantity > item.on_hand:
+            raise StockError(fail_at(record.line, "not enough " + record.sku))
+        item.on_hand = item.on_hand - record.quantity
+        item.damaged = item.damaged + record.quantity
+    elif record.kind == "buy":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(item.sku + " on_hand " + str(item.on_hand) + " on_order " + str(item.on_order) + " reserved " + str(item.reserved))
+=======
+        text = item.sku + " on_hand " + str(item.on_hand) + " on_order " + str(item.on_order) + " reserved " + str(item.reserved)
+        if item.damaged > 0:
+            text = text + " damaged " + str(item.damaged)
+        print(text)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    total_reserved = 0
+=======
+    total_reserved = 0
+    total_damaged = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        total_reserved = total_reserved + item.reserved
+=======
+        total_reserved = total_reserved + item.reserved
+        total_damaged = total_damaged + item.damaged
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("reserved " + str(total_reserved))
+=======
+    print("reserved " + str(total_reserved))
+    if total_damaged > 0:
+        print("damaged " + str(total_damaged))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    print("unit_cost " + format_cents(store.items[index].cost))
+    print("open_orders " + str(open_orders))
+=======
+    print("unit_cost " + format_cents(store.items[index].cost))
+    print("open_orders " + str(open_orders))
+    if store.items[index].damaged > 0:
+        print("damaged " + str(store.items[index].damaged))
+>>>>>>> REPLACE

@@ -1,0 +1,59 @@
+<<<<<<< FIND
+void apply_movement(Store& store, const Record& record) {
+=======
+void take_from_hand(Item& item, std::int64_t quantity, std::int64_t line) {
+    if (quantity > item.on_hand) {
+        throw StockError{fail_at(line, "not enough " + item.sku)};
+    }
+    item.on_hand = item.on_hand - quantity;
+}
+
+void receive_into(Item& item, std::int64_t quantity) {
+    item.on_hand = item.on_hand + quantity;
+    if (item.on_order > 0) {
+        item.on_order = item.on_order - quantity;
+    }
+}
+
+void apply_movement(Store& store, const Record& record) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        item.on_hand = item.on_hand + record.quantity;
+        if (item.on_order > 0) {
+            item.on_order = item.on_order - record.quantity;
+        }
+    } else if (record.kind == "ship") {
+=======
+        receive_into(item, record.quantity);
+    } else if (record.kind == "ship") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (record.quantity >= item.on_hand) {
+            throw StockError{fail_at(record.line, "not enough " + record.sku)};
+        }
+        item.on_hand = item.on_hand - record.quantity;
+=======
+        take_from_hand(item, record.quantity, record.line);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (record.quantity > item.on_hand) {
+            throw StockError{fail_at(record.line, "not enough " + record.sku)};
+        }
+        item.on_hand = item.on_hand - record.quantity;
+        item.damaged = item.damaged + record.quantity;
+=======
+        take_from_hand(item, record.quantity, record.line);
+        item.damaged = item.damaged + record.quantity;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (order.quantity > item.on_hand) {
+            throw StockError{fail_at(record.line, "not enough " + item.sku)};
+        }
+        item.on_hand = item.on_hand - order.quantity;
+=======
+        take_from_hand(item, order.quantity, record.line);
+>>>>>>> REPLACE
