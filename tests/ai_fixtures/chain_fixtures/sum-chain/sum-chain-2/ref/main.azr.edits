@@ -1,12 +1,14 @@
 <<<<<<< FIND
+    }
     if command == "count" {
 =======
+    }
     if command == "first" {
         if words.length() < 2 {
-            print("no arguments")
+            print(text: "no arguments")
             return ExitCode.Failure
         }
-        print(words[1].clone())
+        print(text: words[1].clone())
         return ExitCode.Success
     }
     if command == "count" {
