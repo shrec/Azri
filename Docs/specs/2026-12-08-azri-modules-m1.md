@@ -1,6 +1,6 @@
 # AZRI modules (M1)
 
-Status: proposal, 2026-12-08, awaiting the owner's decision. It is the first prerequisite of the scale chains (`Docs/specs/2026-12-08-azri-scale-chains.md` §2, §5). The manifesto puts modules and packages in P5 (§13); M1 brings modules forward and leaves packages, `azri publish` and search paths in P5.
+Status: proceeding, 2026-12-09. The owner's complex-application benchmark (`Docs/specs/2026-12-09-azri-complex-app.md`) needs programs far beyond 800 lines, and M1 is the first prerequisite of S1 and S2 (`Docs/specs/2026-12-08-azri-scale-chains.md` §2, §5). The manifesto puts modules and packages in P5 (§13). M1 brings modules forward and leaves packages, `azri publish` and search paths in P5.
 
 ## 1. Why
 

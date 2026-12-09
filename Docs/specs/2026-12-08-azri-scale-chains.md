@@ -1,6 +1,6 @@
 # AZRI scale chains (S1)
 
-Status: design, 2026-12-08. Follows chains-1 (`Docs/measurements/2026-12-07-p3.md`, section "Results: chains-1"). The measures, their order and their rules are those of `Docs/plans/2026-12-08-azri-p3-long-horizon.md`, H-LH1–6. Nothing here changes them.
+Status: design, 2026-12-08. Follows chains-1 (`Docs/measurements/2026-12-07-p3.md`, section "Results: chains-1"). The measures, their order and their rules are those of `Docs/plans/2026-12-08-azri-p3-long-horizon.md`, H-LH1–6, and nothing here changes them. On 2026-12-09, `Docs/specs/2026-12-09-azri-complex-app.md` (S2) replaced the project `depot` with `exchange`. The rest of this spec (B1, the step kinds, the case rules, the ceiling rule) stays in force.
 
 ## 1. Why
 
