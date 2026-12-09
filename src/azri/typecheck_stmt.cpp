@@ -454,7 +454,7 @@ Type Checker::node(const ast::TryExpr& n, const ast::Expr& e, const Type*) {
                 }
             }
             if (matching.size() == 1) {
-                const std::string call = ".map_error(" + to.name + "." + matching.front() + ")";
+                const std::string call = ".map_error(c: " + to.name + "." + matching.front() + ")";
                 fix = insertion_fix("append `" + call + "`", {{n.operand->span.end, call}});
             }
         }

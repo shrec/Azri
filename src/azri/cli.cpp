@@ -432,16 +432,8 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
 
 }  // namespace
 
-int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
-            std::optional<std::string_view> call_rule) {
-    CheckOptions options;
-    if (call_rule) {
-        const std::optional<CallRule> rule = parse_call_rule(*call_rule);
-        if (!rule) {
-            return usage_error(err, unknown_call_rule_reason(*call_rule));
-        }
-        options.call_rule = *rule;
-    }
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err) {
+    const CheckOptions options{};
     if (args.empty()) {
         err << usage;
         return exit_usage;
@@ -466,11 +458,6 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
     }
     const SourceFile source(invocation.path, std::move(text));
     return dispatch(invocation, source, out, err, options);
-}
-
-std::string unknown_call_rule_reason(std::string_view value) {
-    return "unknown AZRI_CALL_RULE value '" + std::string(value) +
-           "' (expected named-user, named-all or optional-names)";
 }
 
 int run_command(Command command, const SourceFile& source,

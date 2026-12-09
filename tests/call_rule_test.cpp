@@ -1,5 +1,7 @@
-// The call rules behind AZRI_CALL_RULE (Docs/specs/2026-12-09-azri-regularity.md §3):
-// named-user (today's rule), named-all and optional-names. Experiment only.
+// The one call rule (Docs/specs/2026-12-09-azri-regularity.md §3, Docs/plans/2026-12-09-azri-r1-3-named-all.md):
+// every call of a user function, built-in function, built-in method or string method
+// names its arguments in declaration order. Variant constructors and patterns stay
+// positional.
 
 #include <algorithm>
 #include <cstddef>
@@ -10,8 +12,8 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <doctest.h>
@@ -25,18 +27,8 @@
 #include "azri/parser.hpp"
 #include "azri/source.hpp"
 #include "azri/token.hpp"
-#include "azri/typecheck.hpp"
 
 namespace {
-
-using azri::CallRule;
-using azri::CheckOptions;
-
-CheckOptions rule_options(CallRule rule) {
-    CheckOptions options;
-    options.call_rule = rule;
-    return options;
-}
 
 // The canonical layout of `text` (reference §1.8), so a program written here is
 // never rejected for its layout; unchanged when it does not parse.
@@ -53,11 +45,11 @@ struct Outcome {
     std::vector<azri::Diagnostic> diagnostics;
 };
 
-Outcome check(const std::string& text, CallRule rule) {
+Outcome check(const std::string& text) {
     Outcome outcome;
     outcome.text = canonical(text);
     const azri::SourceFile source("main.azr", outcome.text);
-    outcome.diagnostics = azri::check_source(source, rule_options(rule)).diagnostics;
+    outcome.diagnostics = azri::check_source(source).diagnostics;
     return outcome;
 }
 
@@ -108,35 +100,33 @@ struct Kind {
     const char* positional;  // the call statement written positionally
     const char* named;       // the same call statement written with names
     const char* effects;
-    bool user;               // a user function: named already under named-user
 };
 
 const std::vector<Kind>& kinds() {
     static const std::vector<Kind> table{
         {"user function", "", "let total: Int64 = add(1, 2)", "let total: Int64 = add(a: 1, b: 2)",
-         "none", true},
+         "none"},
         {"built-in function", "let x: Int64 = 1\nlet y: Int64 = 2",
          "let sum: Option<Int64> = checked_add(x, y)",
-         "let sum: Option<Int64> = checked_add(a: x, b: y)", "none", false},
+         "let sum: Option<Int64> = checked_add(a: x, b: y)", "none"},
         {"unary built-in function", "let x: Int64 = 1", "let flipped: Int64 = wrapping_neg(x)",
-         "let flipped: Int64 = wrapping_neg(a: x)", "none", false},
+         "let flipped: Int64 = wrapping_neg(a: x)", "none"},
         {"built-in function with an effect", "", "print(\"hi\")", "print(text: \"hi\")",
-         "io.stdout", false},
+         "io.stdout"},
         {"is_ascii function", "let code: Int64 = 65", "let digit: Bool = is_ascii_digit(code)",
-         "let digit: Bool = is_ascii_digit(byte: code)", "none", false},
+         "let digit: Bool = is_ascii_digit(byte: code)", "none"},
         {"string method", "let text: String = \"hello world\"",
          "let part: String = text.slice(0, 5)", "let part: String = text.slice(start: 0, end: 5)",
-         "none", false},
+         "none"},
         {"string method with a string", "let text: String = \"hello\"",
          "let both: String = text.concat(\" world\")",
-         "let both: String = text.concat(other: \" world\")", "none", false},
+         "let both: String = text.concat(other: \" world\")", "none"},
         {"vector method", "let mut v: Vector<Int64> = Vector<Int64>.empty()", "v.push(1)",
-         "v.push(x: 1)", "none", false},
+         "v.push(x: 1)", "none"},
         {"type-qualified operation", "let small: Int32 = 7",
-         "let wide: Int64 = Int64.from(small)", "let wide: Int64 = Int64.from(x: small)", "none",
-         false},
+         "let wide: Int64 = Int64.from(small)", "let wide: Int64 = Int64.from(x: small)", "none"},
         {"checked_from", "let big: Int64 = 5", "let small: Option<Int32> = Int32.checked_from(big)",
-         "let small: Option<Int32> = Int32.checked_from(x: big)", "none", false},
+         "let small: Option<Int32> = Int32.checked_from(x: big)", "none"},
     };
     return table;
 }
@@ -145,8 +135,8 @@ std::string statements_of(const Kind& kind, bool named) {
     return std::string(kind.setup) + "\n" + (named ? kind.named : kind.positional);
 }
 
-Outcome check_kind(const Kind& kind, bool named, CallRule rule) {
-    return check(program(statements_of(kind, named), kind.effects), rule);
+Outcome check_kind(const Kind& kind, bool named) {
+    return check(program(statements_of(kind, named), kind.effects));
 }
 
 // A call written wrongly, and the text its fix must produce (empty: no fix expected).
@@ -159,75 +149,48 @@ struct Wrong {
 
 }  // namespace
 
-TEST_CASE("call rule: named-user is the transitional rule and the default") {
+TEST_CASE("call rule: every kind of call takes named arguments") {
     for (const Kind& kind : kinds()) {
         INFO(kind.name);
-        const Outcome positional = check_kind(kind, false, CallRule::named_user);
-        const Outcome named = check_kind(kind, true, CallRule::named_user);
-        if (kind.user) {
-            CHECK_MESSAGE(!has_errors(named), describe(named));
-            const azri::Diagnostic* wrong = find_code(positional, "AZ-E0107");
-            REQUIRE_MESSAGE(wrong != nullptr, describe(positional));
-            CHECK(wrong->message.find("takes named arguments") != std::string::npos);
-        } else {
-            // A built-in call is all positional or all named.
-            CHECK_MESSAGE(!has_errors(positional), describe(positional));
-            CHECK_MESSAGE(!has_errors(named), describe(named));
-        }
-    }
-    // A mix of the two forms is refused on each built-in kind that takes two arguments.
-    const std::vector<Wrong> mixed{
-        {"built-in function", "let x: Int64 = 1\nlet y: Int64 = 2",
-         "let sum: Option<Int64> = checked_add(x, b: y)", ""},
-        {"string method", "let text: String = \"hello world\"",
-         "let part: String = text.slice(0, end: 5)", ""},
-    };
-    for (const Wrong& wrong : mixed) {
-        INFO(wrong.name);
-        const Outcome outcome =
-            check(program(std::string(wrong.setup) + "\n" + wrong.written), CallRule::named_user);
-        const azri::Diagnostic* diagnostic = find_code(outcome, "AZ-E0107");
-        REQUIRE_MESSAGE(diagnostic != nullptr, describe(outcome));
-        CHECK(diagnostic->message.find("takes all positional or all named arguments") !=
-              std::string::npos);
-    }
-    // No options at all is the same check as named-user.
-    const std::string text = canonical(program("let total: Int64 = add(1, 2)"));
-    const azri::SourceFile source("main.azr", text);
-    const std::vector<azri::Diagnostic> defaulted = azri::check_source(source).diagnostics;
-    const std::vector<azri::Diagnostic> explicit_rule =
-        azri::check_source(source, rule_options(CallRule::named_user)).diagnostics;
-    REQUIRE(defaulted.size() == explicit_rule.size());
-    for (std::size_t i = 0; i < defaulted.size(); ++i) {
-        CHECK(defaulted[i].code == explicit_rule[i].code);
-        CHECK(defaulted[i].message == explicit_rule[i].message);
-    }
-}
-
-TEST_CASE("call rule: parse_call_rule knows exactly three values") {
-    CHECK(azri::parse_call_rule("named-user") == CallRule::named_user);
-    CHECK(azri::parse_call_rule("named-all") == CallRule::named_all);
-    CHECK(azri::parse_call_rule("optional-names") == CallRule::optional_names);
-    for (const char* unknown : {"", "named", "named_all", "Named-All", "named-all ", "positional"}) {
-        CHECK_FALSE(azri::parse_call_rule(unknown).has_value());
-    }
-}
-
-TEST_CASE("call rule: named-all takes named arguments on every kind of call") {
-    for (const Kind& kind : kinds()) {
-        INFO(kind.name);
-        const Outcome named = check_kind(kind, true, CallRule::named_all);
+        const Outcome named = check_kind(kind, true);
         CHECK_MESSAGE(!has_errors(named), describe(named));
-        const Outcome positional = check_kind(kind, false, CallRule::named_all);
+        const Outcome positional = check_kind(kind, false);
         const azri::Diagnostic* wrong = find_code(positional, "AZ-E0107");
         REQUIRE_MESSAGE(wrong != nullptr, describe(positional));
         CHECK(wrong->message.find("takes named arguments") != std::string::npos);
+        CHECK(wrong->message.find("all positional or all named") == std::string::npos);
         // The fix adds the parameter names: exactly the named spelling.
-        CHECK(apply_first_fix(positional, "AZ-E0107") == canonical(program(statements_of(kind, true), kind.effects)));
+        CHECK(apply_first_fix(positional, "AZ-E0107") ==
+              canonical(program(statements_of(kind, true), kind.effects)));
     }
 }
 
-TEST_CASE("call rule: named-all reports wrong names as AZ-E0108 and keeps AZ-E0308 for the count") {
+TEST_CASE("call rule: a mix of positional and named arguments is AZ-E0107 and the fix names them") {
+    const std::vector<Wrong> cases{
+        {"user function, name last", "", "let total: Int64 = add(1, b: 2)",
+         "let total: Int64 = add(a: 1, b: 2)"},
+        {"user function, name first", "", "let total: Int64 = add(a: 1, 2)",
+         "let total: Int64 = add(a: 1, b: 2)"},
+        {"string method", "let text: String = \"hello world\"",
+         "let part: String = text.slice(0, end: 5)",
+         "let part: String = text.slice(start: 0, end: 5)"},
+        {"built-in function", "let x: Int64 = 1\nlet y: Int64 = 2",
+         "let sum: Option<Int64> = checked_add(x, b: y)",
+         "let sum: Option<Int64> = checked_add(a: x, b: y)"},
+    };
+    for (const Wrong& wrong : cases) {
+        INFO(wrong.name);
+        const Outcome outcome = check(program(std::string(wrong.setup) + "\n" + wrong.written));
+        const azri::Diagnostic* mixed = find_code(outcome, "AZ-E0107");
+        REQUIRE_MESSAGE(mixed != nullptr, describe(outcome));
+        CHECK(mixed->message.find("takes named arguments") != std::string::npos);
+        const std::string expected =
+            canonical(program(std::string(wrong.setup) + "\n" + wrong.fixed));
+        CHECK(apply_first_fix(outcome, "AZ-E0107") == expected);
+    }
+}
+
+TEST_CASE("call rule: wrong or misordered names are AZ-E0108; AZ-E0308 keeps the count") {
     const std::vector<Wrong> cases{
         {"user function, unknown names", "", "let total: Int64 = add(x: 1, y: 2)", ""},
         {"user function, misordered", "", "let total: Int64 = add(b: 2, a: 1)",
@@ -240,30 +203,34 @@ TEST_CASE("call rule: named-all reports wrong names as AZ-E0108 and keeps AZ-E03
          "let part: String = text.slice(start: 0, end: 5)"},
         {"built-in function, unknown name", "let x: Int64 = 1\nlet y: Int64 = 2",
          "let sum: Option<Int64> = checked_add(a: x, c: y)", ""},
+        {"built-in function, misordered", "let x: Int64 = 1\nlet y: Int64 = 2",
+         "let sum: Option<Int64> = checked_add(b: y, a: x)",
+         "let sum: Option<Int64> = checked_add(a: x, b: y)"},
     };
-    for (const CallRule rule : {CallRule::named_all, CallRule::optional_names}) {
-        for (const Wrong& wrong : cases) {
-            INFO(wrong.name);
-            const Outcome outcome =
-                check(program(std::string(wrong.setup) + "\n" + wrong.written), rule);
-            CHECK_MESSAGE(find_code(outcome, "AZ-E0108") != nullptr, describe(outcome));
-            CHECK(find_code(outcome, "AZ-E0107") == nullptr);
-            if (std::string_view(wrong.fixed).empty()) {
-                continue;
-            }
-            const std::string expected =
-                canonical(program(std::string(wrong.setup) + "\n" + wrong.fixed));
-            CHECK(apply_first_fix(outcome, "AZ-E0108") == expected);
+    for (const Wrong& wrong : cases) {
+        INFO(wrong.name);
+        const Outcome outcome = check(program(std::string(wrong.setup) + "\n" + wrong.written));
+        CHECK_MESSAGE(find_code(outcome, "AZ-E0108") != nullptr, describe(outcome));
+        CHECK(find_code(outcome, "AZ-E0107") == nullptr);
+        if (std::string_view(wrong.fixed).empty()) {
+            CHECK_FALSE(find_code(outcome, "AZ-E0108")->fix.has_value());
+            continue;
         }
-        const Outcome count = check(program("let total: Int64 = add(a: 1)"), rule);
-        CHECK_MESSAGE(find_code(count, "AZ-E0308") != nullptr, describe(count));
+        const std::string expected =
+            canonical(program(std::string(wrong.setup) + "\n" + wrong.fixed));
+        CHECK(apply_first_fix(outcome, "AZ-E0108") == expected);
     }
-    // A positional call with the wrong count is the form error first under named-all.
-    const Outcome form = check(program("let total: Int64 = add(1)"), CallRule::named_all);
-    CHECK_MESSAGE(find_code(form, "AZ-E0107") != nullptr, describe(form));
+    const Outcome count = check(program("let total: Int64 = add(a: 1)"));
+    CHECK_MESSAGE(find_code(count, "AZ-E0308") != nullptr, describe(count));
+    // A positional call with the wrong count is the form error first, and has no fix.
+    const Outcome form = check(program("let total: Int64 = add(1)"));
+    const azri::Diagnostic* wrong_form = find_code(form, "AZ-E0107");
+    REQUIRE_MESSAGE(wrong_form != nullptr, describe(form));
+    CHECK_FALSE(wrong_form->fix.has_value());
+    CHECK(find_code(form, "AZ-E0308") == nullptr);
 }
 
-TEST_CASE("call rule: variant constructors and patterns stay positional under every rule") {
+TEST_CASE("call rule: variant constructors and patterns stay positional") {
     const std::string statements =
         "let shape: Shape = Shape.Circle(4)\n"
         "let found: Option<Int64> = Some(3)\n"
@@ -294,93 +261,48 @@ TEST_CASE("call rule: variant constructors and patterns stay positional under ev
         "}";
     std::string text = program(statements);
     text.insert(text.find("fn add"), "enum Shape { Circle(Int64), Empty }\n\n");
-    for (const CallRule rule : {CallRule::named_user, CallRule::named_all, CallRule::optional_names}) {
-        const Outcome outcome = check(text, rule);
-        CHECK_MESSAGE(!has_errors(outcome), describe(outcome));
-    }
-}
-
-TEST_CASE("call rule: optional-names accepts all-positional and all-named calls of every kind") {
-    for (const Kind& kind : kinds()) {
-        INFO(kind.name);
-        for (const bool named : {false, true}) {
-            const Outcome outcome = check_kind(kind, named, CallRule::optional_names);
-            CHECK_MESSAGE(!has_errors(outcome), describe(outcome));
-        }
-    }
-}
-
-TEST_CASE("call rule: optional-names rejects a mix of positional and named arguments") {
-    const std::vector<Wrong> cases{
-        {"user function, name last", "", "let total: Int64 = add(1, b: 2)",
-         "let total: Int64 = add(a: 1, b: 2)"},
-        {"user function, name first", "", "let total: Int64 = add(a: 1, 2)",
-         "let total: Int64 = add(a: 1, b: 2)"},
-        {"string method", "let text: String = \"hello world\"",
-         "let part: String = text.slice(0, end: 5)",
-         "let part: String = text.slice(start: 0, end: 5)"},
-        {"built-in function", "let x: Int64 = 1\nlet y: Int64 = 2",
-         "let sum: Option<Int64> = checked_add(x, b: y)",
-         "let sum: Option<Int64> = checked_add(a: x, b: y)"},
-    };
-    for (const Wrong& wrong : cases) {
-        INFO(wrong.name);
-        const Outcome outcome =
-            check(program(std::string(wrong.setup) + "\n" + wrong.written), CallRule::optional_names);
-        const azri::Diagnostic* mixed = find_code(outcome, "AZ-E0107");
-        REQUIRE_MESSAGE(mixed != nullptr, describe(outcome));
-        CHECK(mixed->message.find("all positional or all named") != std::string::npos);
-        const std::string expected = canonical(program(std::string(wrong.setup) + "\n" + wrong.fixed));
-        CHECK(apply_first_fix(outcome, "AZ-E0107") == expected);
-    }
-    const Outcome count = check(program("let total: Int64 = add(1)"), CallRule::optional_names);
-    CHECK_MESSAGE(find_code(count, "AZ-E0308") != nullptr, describe(count));
-    CHECK(find_code(count, "AZ-E0107") == nullptr);
+    const Outcome outcome = check(text);
+    CHECK_MESSAGE(!has_errors(outcome), describe(outcome));
 }
 
 namespace {
 
-// Calls of every kind of built-in; the user function is named under every rule.
-std::string run_statements(bool named) {
-    const auto call = [named](const char* positional, const char* by_name) {
-        return std::string(named ? by_name : positional);
-    };
+// Calls of every kind of built-in, written with names; the user function too.
+std::string run_statements() {
     std::string out;
     out += "let text: String = \"  hello, world  \"\n";
     out += "let trimmed: String = text.trim()\n";
     out += "let size: Int64 = trimmed.length()\n";
-    out += "let part: String = trimmed.slice(" + call("0, 5", "start: 0, end: 5") + ")\n";
-    out += "let joined: String = part.concat(" + call("\", azri\"", "other: \", azri\"") + ")\n";
-    out += "let at: Option<Int64> = joined.find(" + call("\"azri\"", "part: \"azri\"") + ")\n";
-    out += "let code: Int64 = trimmed.byte_at(" + call("1", "index: 1") + ")\n";
-    out += "let digit: Bool = is_ascii_digit(" + call("code", "byte: code") + ")\n";
+    out += "let part: String = trimmed.slice(start: 0, end: 5)\n";
+    out += "let joined: String = part.concat(other: \", azri\")\n";
+    out += "let at: Option<Int64> = joined.find(part: \"azri\")\n";
+    out += "let code: Int64 = trimmed.byte_at(index: 1)\n";
+    out += "let digit: Bool = is_ascii_digit(byte: code)\n";
     out += "let x: Int64 = 40\n";
     out += "let y: Int64 = 2\n";
-    out += "let sum: Option<Int64> = checked_add(" + call("x, y", "a: x, b: y") + ")\n";
-    out += "let flipped: Int64 = wrapping_neg(" + call("x", "a: x") + ")\n";
+    out += "let sum: Option<Int64> = checked_add(a: x, b: y)\n";
+    out += "let flipped: Int64 = wrapping_neg(a: x)\n";
     out += "let small: Int32 = 7\n";
-    out += "let wide: Int64 = Int64.from(" + call("small", "x: small") + ")\n";
-    out += "let narrow: Option<Int32> = Int32.checked_from(" + call("wide", "x: wide") + ")\n";
+    out += "let wide: Int64 = Int64.from(x: small)\n";
+    out += "let narrow: Option<Int32> = Int32.checked_from(x: wide)\n";
     out += "let csv: String = \"a,b,c\"\n";
-    out += "let pieces: Vector<String> = csv.split(" + call("\",\"", "separator: \",\"") + ")\n";
+    out += "let pieces: Vector<String> = csv.split(separator: \",\")\n";
     out += "let mut v: Vector<Int64> = Vector<Int64>.empty()\n";
-    out += "v.push(" + call("1", "x: 1") + ")\n";
-    out += "v.push(" + call("2", "x: 2") + ")\n";
+    out += "v.push(x: 1)\n";
+    out += "v.push(x: 2)\n";
     out += "let last: Option<Int64> = v.pop()\n";
     out += "let total: Int64 = add(a: 10, b: 32)\n";
-    out += "print(" + call("joined", "text: joined") + ")\n";
-    out += "print(" + call("size.to_string()", "text: size.to_string()") + ")\n";
-    out += "print(" + call("pieces.join(\"-\")", "text: pieces.join(separator: \"-\")") + ")\n";
-    out += "print(" + call("digit.to_string()", "text: digit.to_string()") + ")\n";
-    out += "print(" + call("flipped.to_string()", "text: flipped.to_string()") + ")\n";
-    out += "print(" + call("total.to_string()", "text: total.to_string()") + ")\n";
+    out += "print(text: joined)\n";
+    out += "print(text: size.to_string())\n";
+    out += "print(text: pieces.join(separator: \"-\"))\n";
+    out += "print(text: digit.to_string())\n";
+    out += "print(text: flipped.to_string())\n";
+    out += "print(text: total.to_string())\n";
     const std::vector<std::pair<const char*, const char*>> options{
         {"at", "found"}, {"sum", "added"}, {"narrow", "converted"}, {"last", "popped"}};
     for (const auto& [name, binder] : options) {
-        const std::string shown = std::string(binder) + ".to_string()";
-        out += std::string("match ") + name + " {\n    Some(" + binder + ") => print(" +
-               (named ? "text: " : "") + shown + ")\n    None => print(" +
-               (named ? "text: " : "") + "\"none\")\n}\n";
+        out += std::string("match ") + name + " {\n    Some(" + binder +
+               ") => print(text: " + binder + ".to_string())\n    None => print(text: \"none\")\n}\n";
     }
     return out;
 }
@@ -391,79 +313,45 @@ struct Run {
     std::string err;
 };
 
-Run run_program(const std::string& text, CallRule rule) {
+Run run_program(const std::string& text) {
     const std::string canonical_text = canonical(text);
     const azri::SourceFile source("main.azr", canonical_text);
     std::ostringstream out;
     std::ostringstream err;
     const int code = azri::run_command(azri::Command::run, source,
-                                       std::span<const std::string_view>{}, false, out, err, {},
-                                       rule_options(rule));
+                                       std::span<const std::string_view>{}, false, out, err);
     return Run{code, out.str(), err.str()};
 }
 
 }  // namespace
 
-TEST_CASE("call rule: named built-in calls run with the results of positional ones") {
-    const std::string positional = program(run_statements(false), "io.stdout");
-    const std::string named = program(run_statements(true), "io.stdout");
-    const Run baseline = run_program(positional, CallRule::named_user);
-    INFO(baseline.err);
-    REQUIRE(baseline.code == 0);
-    CHECK_FALSE(baseline.out.empty());
-    for (const CallRule rule : {CallRule::named_all, CallRule::optional_names}) {
-        const Run by_name = run_program(named, rule);
-        INFO(by_name.err);
-        CHECK(by_name.code == 0);
-        CHECK(by_name.out == baseline.out);
-    }
-    const Run optional_positional = run_program(positional, CallRule::optional_names);
-    INFO(optional_positional.err);
-    CHECK(optional_positional.code == 0);
-    CHECK(optional_positional.out == baseline.out);
-    // Each rule refuses the other's spelling before running anything.
-    const Run refused = run_program(positional, CallRule::named_all);
+TEST_CASE("call rule: named built-in calls run, and a positional call is refused before running") {
+    const Run named = run_program(program(run_statements(), "io.stdout"));
+    INFO(named.err);
+    CHECK(named.code == 0);
+    CHECK_FALSE(named.out.empty());
+    const Run refused = run_program(program("print(\"hi\")", "io.stdout"));
     CHECK(refused.code == 3);
     CHECK(refused.out.empty());
     CHECK(refused.err.find("AZ-E0107") != std::string::npos);
 }
 
-TEST_CASE("call rule: azri check and run go through the configured rule") {
-    const std::string text = canonical(program("print(\"hi\")", "io.stdout"));
-    const azri::SourceFile source("main.azr", text);
+TEST_CASE("call rule: azri check and run go through the one rule") {
+    const std::string positional = canonical(program("print(\"hi\")", "io.stdout"));
+    const std::string named = canonical(program("print(text: \"hi\")", "io.stdout"));
     for (const azri::Command command : {azri::Command::check, azri::Command::run}) {
         std::ostringstream out;
         std::ostringstream err;
-        const int by_reference =
-            azri::run_command(command, source, std::span<const std::string_view>{}, false, out, err);
-        CHECK(by_reference == 0);
-        std::ostringstream out_all;
-        std::ostringstream err_all;
-        const int named_all =
-            azri::run_command(command, source, std::span<const std::string_view>{}, false, out_all,
-                              err_all, {}, rule_options(CallRule::named_all));
-        CHECK(named_all == 3);
-        CHECK(err_all.str().find("AZ-E0107") != std::string::npos);
+        const azri::SourceFile good("main.azr", named);
+        CHECK(azri::run_command(command, good, std::span<const std::string_view>{}, false, out,
+                                err) == 0);
+        std::ostringstream out_bad;
+        std::ostringstream err_bad;
+        const azri::SourceFile bad("main.azr", positional);
+        CHECK(azri::run_command(command, bad, std::span<const std::string_view>{}, false, out_bad,
+                                err_bad) == 3);
+        CHECK(err_bad.str().find("AZ-E0107") != std::string::npos);
     }
-}
-
-TEST_CASE("call rule: an unknown AZRI_CALL_RULE value is a usage error") {
-    const std::vector<std::string_view> args{"check", AZRI_SOURCE_DIR "/examples/calculator.azr"};
-    for (const char* unknown : {"bogus", "", "Named-All", "named_all"}) {
-        std::ostringstream out;
-        std::ostringstream err;
-        CHECK(azri::run_cli(args, out, err, std::string_view(unknown)) == 2);
-        CHECK(err.str().find("AZRI_CALL_RULE") != std::string::npos);
-        CHECK(out.str().empty());
-    }
-    for (const char* known : {"named-user", "named-all", "optional-names"}) {
-        std::ostringstream out;
-        std::ostringstream err;
-        CHECK(azri::run_cli(args, out, err, std::string_view(known)) != 2);
-    }
-    std::ostringstream out;
-    std::ostringstream err;
-    CHECK(azri::run_cli(args, out, err) == 0);
 }
 
 namespace {
@@ -500,45 +388,16 @@ std::vector<std::filesystem::path> bench_programs() {
 
 }  // namespace
 
-TEST_CASE("call rule: applying the AZ-E0107 fixes converts each bench project program to named-all") {
+TEST_CASE("call rule: each bench project program already names every argument") {
     const std::vector<std::filesystem::path> programs = bench_programs();
     REQUIRE_FALSE(programs.empty());
-    constexpr std::size_t max_passes = 4000;
-    std::size_t total_fixes = 0;
     for (const std::filesystem::path& path : programs) {
         INFO(path.string());
-        std::string text = read_text(path);
+        const std::string text = read_text(path);
         REQUIRE_FALSE(text.empty());
-        const Outcome before = check(text, CallRule::named_user);
-        CHECK_MESSAGE(!has_errors(before), describe(before));
-        bool converged = false;
-        std::size_t fixes = 0;
-        for (std::size_t pass = 0; pass < max_passes && !converged; ++pass) {
-            const azri::SourceFile source("main.azr", text);
-            const azri::CheckResult checked =
-                azri::check_source(source, rule_options(CallRule::named_all));
-            const azri::Diagnostic* next = nullptr;
-            for (const azri::Diagnostic& diagnostic : checked.diagnostics) {
-                if (diagnostic.code == "AZ-E0107" && diagnostic.fix) {
-                    next = &diagnostic;
-                    break;
-                }
-            }
-            if (next == nullptr) {
-                converged = true;
-                continue;
-            }
-            std::string fixed = azri::apply_fix(text, *next->fix);
-            REQUIRE_MESSAGE(fixed != text, ("a fix that changes nothing: " + next->message));
-            text = std::move(fixed);
-            ++fixes;
-        }
-        REQUIRE_MESSAGE(converged,
-                        ("AZ-E0107 fixes still pending after " + std::to_string(max_passes)));
-        const Outcome after = check(text, CallRule::named_all);
-        CHECK_MESSAGE(!has_errors(after), describe(after));
-        CHECK(after.text == text);  // the converted program is already in canonical layout
-        total_fixes += fixes;
+        const Outcome outcome = check(text);
+        CHECK_MESSAGE(!has_errors(outcome), describe(outcome));
+        CHECK(find_code(outcome, "AZ-E0107") == nullptr);
+        CHECK(outcome.text == text);  // the program is already in canonical layout
     }
-    CHECK(total_fixes == 0);  // convert-calls (R1-3) already made the projects named-all
 }

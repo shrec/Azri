@@ -352,7 +352,7 @@ Type Checker::user_call(const ast::CallExpr& n, const ast::Expr& e, const ast::I
     }
     const std::vector<ParamSig> params = found->second.params;
     const Type result = found->second.result;
-    check_args(n.args, params, arg_form(true), e, n.callee.name);
+    check_args(n.args, params, e, n.callee.name);
     Signature signature;
     signature.function = &function;
     signature.params = params;
@@ -377,7 +377,7 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
     for (const std::string& entry : builtin->params) {
         params.push_back(param(entry, make_type(byte ? TypeTag::int64 : TypeTag::string)));
     }
-    check_args(n.args, params, arg_form(false), e, std::string(name));
+    check_args(n.args, params, e, std::string(name));
     Signature signature;
     signature.op = builtin->op;
     signature.params = std::move(params);
@@ -434,7 +434,7 @@ Type Checker::generic_integer_call(const ast::CallExpr& n, const ast::Expr& e,
     for (const std::string& entry : builtin.params) {
         params.push_back(param(entry, integer));
     }
-    const bool shape_ok = check_arg_shape(n.args, params, arg_form(false), e, n.callee.name);
+    const bool shape_ok = check_arg_shape(n.args, params, e, n.callee.name);
     check_arg_values(n.args, params, shape_ok, chosen);
     const bool checked = builtin.op == BuiltinOp::checked_add || builtin.op == BuiltinOp::checked_sub ||
                          builtin.op == BuiltinOp::checked_mul || builtin.op == BuiltinOp::checked_div ||
@@ -487,7 +487,7 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
     if (signature->op == BuiltinOp::map_error) {
         return map_error_call(n, e, std::move(*signature));
     }
-    check_args(n.args, signature->params, arg_form(false), e, n.method.name);
+    check_args(n.args, signature->params, e, n.method.name);
     Type result = signature->result;
     out_.calls[&e] = std::move(*signature);
     return result;
@@ -524,7 +524,7 @@ void Checker::unknown_method(const ast::MethodCallExpr& n, const Type& receiver)
 // `o.ok_or(e)`: `E` is the argument's own type; §5.2 lists no expected type.
 Type Checker::ok_or_call(const ast::MethodCallExpr& n, const ast::Expr& e, Signature signature) {
     Type error = error_;
-    if (check_arg_shape(n.args, signature.params, arg_form(false), e, n.method.name)) {
+    if (check_arg_shape(n.args, signature.params, e, n.method.name)) {
         error = expr_ptr(n.args.front().value, nullptr);
     } else {
         check_arg_values(n.args, {}, false, no_skip);
@@ -540,7 +540,7 @@ Type Checker::map_error_call(const ast::MethodCallExpr& n, const ast::Expr& e,
                              Signature signature) {
     const Type from = signature.receiver.args.back();
     Type to = error_;
-    if (check_arg_shape(n.args, signature.params, arg_form(false), e, n.method.name)) {
+    if (check_arg_shape(n.args, signature.params, e, n.method.name)) {
         if (n.args.front().value) {
             const ast::Expr& argument = *n.args.front().value;
             if (std::optional<Converter> found = converter(argument, from)) {
@@ -578,7 +578,7 @@ Type Checker::static_call(const ast::StaticCallExpr& n, const ast::Expr& e) {
     }
     const BuiltinOp op = signature->op;
     if (op == BuiltinOp::checked_from || op == BuiltinOp::round_from) {
-        if (!check_arg_shape(n.args, signature->params, arg_form(false), e, n.method.name)) {
+        if (!check_arg_shape(n.args, signature->params, e, n.method.name)) {
             check_arg_values(n.args, {}, false, no_skip);
         } else {
             const Type found = expr_ptr(n.args.front().value, nullptr);
@@ -598,7 +598,7 @@ Type Checker::static_call(const ast::StaticCallExpr& n, const ast::Expr& e) {
             signature->params.front().type = found;
         }
     } else {
-        check_args(n.args, signature->params, arg_form(signature->named), e, n.method.name);
+        check_args(n.args, signature->params, e, n.method.name);
     }
     Type result = signature->result;
     out_.calls[&e] = std::move(*signature);

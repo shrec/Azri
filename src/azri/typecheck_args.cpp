@@ -9,11 +9,9 @@
 #include "azri/typecheck_internal.hpp"
 
 // Argument lists: the form (AZ-E0107), then the count (AZ-E0308), then the names
-// (AZ-E0108); one code per call. The default rule is transitional: user functions
-// and `create` take named arguments, every built-in function, built-in method and
-// string method is all positional or all named (names and order as under
-// `named-all`), until the corpus is converted (Docs/plans/2026-12-09-azri-r1-3-named-all.md).
-// AZRI_CALL_RULE may choose another call rule (`CallRule`, typecheck.hpp).
+// (AZ-E0108); one code per call. There is one call rule, `named-all`: every call
+// of a user function, built-in function, built-in method or string method names
+// its arguments in declaration order (Docs/plans/2026-12-09-azri-r1-3-named-all.md).
 
 namespace azri::typecheck_detail {
 
@@ -23,67 +21,37 @@ constexpr std::size_t no_skip = std::numeric_limits<std::size_t>::max();
 
 }  // namespace
 
-ArgForm Checker::arg_form(bool named_by_reference) const {
-    switch (options_.call_rule) {
-    case CallRule::named_all:
-        return ArgForm::named;
-    case CallRule::optional_names:
-        return ArgForm::either;
-    case CallRule::named_user:
-        break;
-    }
-    return named_by_reference ? ArgForm::named : ArgForm::either;
-}
-
 bool Checker::check_arg_shape(const std::vector<ast::Arg>& args,
-                              const std::vector<ParamSig>& params, ArgForm form,
-                              const ast::Expr& call, const std::string& callee) {
-    // The first argument written in the wrong form; under `either`, the first one
-    // whose form differs from the first argument's.
+                              const std::vector<ParamSig>& params, const ast::Expr& call,
+                              const std::string& callee) {
+    // The first argument written without its name.
     const ast::Arg* wrong = nullptr;
     for (const ast::Arg& arg : args) {
-        const bool unfit = form == ArgForm::either
-                               ? arg.name.has_value() != args.front().name.has_value()
-                               : arg.name.has_value() != (form == ArgForm::named);
-        if (unfit) {
+        if (!arg.name.has_value()) {
             wrong = &arg;
             break;
         }
     }
     if (wrong != nullptr) {
         std::optional<Fix> fix;
-        if (form != ArgForm::positional) {
-            if (args.size() == params.size()) {
-                Fix add{"add the parameter names", {}};
-                bool fits = true;
-                for (std::size_t i = 0; i < args.size(); ++i) {
-                    if (args[i].name) {
-                        fits = fits && args[i].name->name == params[i].name;
-                    } else if (args[i].value) {
-                        const std::uint32_t at = args[i].value->span.start;
-                        add.edits.push_back(TextEdit{Span{at, at}, params[i].name + ": "});
-                    }
-                }
-                if (fits) {
-                    fix = std::move(add);
+        if (args.size() == params.size()) {
+            Fix add{"add the parameter names", {}};
+            bool fits = true;
+            for (std::size_t i = 0; i < args.size(); ++i) {
+                if (args[i].name) {
+                    fits = fits && args[i].name->name == params[i].name;
+                } else if (args[i].value) {
+                    const std::uint32_t at = args[i].value->span.start;
+                    add.edits.push_back(TextEdit{Span{at, at}, params[i].name + ": "});
                 }
             }
-        } else {
-            Fix remove{"delete the argument names", {}};
-            for (const ast::Arg& arg : args) {
-                if (arg.name && arg.value) {
-                    remove.edits.push_back(
-                        TextEdit{Span{arg.name->span.start, arg.value->span.start}, ""});
-                }
+            if (fits) {
+                fix = std::move(add);
             }
-            fix = std::move(remove);
         }
-        const char* takes = form == ArgForm::named        ? "` takes named arguments"
-                            : form == ArgForm::positional ? "` takes positional arguments"
-                                                          : "` takes all positional or all named arguments";
         report("AZ-E0107",
-               "positional argument where named ones are required, or the reverse: `" + callee +
-                   takes,
+               "positional argument where named ones are required: `" + callee +
+                   "` takes named arguments",
                wrong->span, std::move(fix));
         return false;
     }
@@ -94,8 +62,8 @@ bool Checker::check_arg_shape(const std::vector<ast::Arg>& args,
                call.span);
         return false;
     }
-    if (args.empty() || !args.front().name) {
-        return true;  // all positional: nothing to match by name
+    if (args.empty()) {
+        return true;
     }
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i].name->name != params[i].name) {
@@ -145,8 +113,8 @@ void Checker::check_arg_values(const std::vector<ast::Arg>& args,
 }
 
 bool Checker::check_args(const std::vector<ast::Arg>& args, const std::vector<ParamSig>& params,
-                         ArgForm form, const ast::Expr& call, const std::string& callee) {
-    const bool shape_ok = check_arg_shape(args, params, form, call, callee);
+                         const ast::Expr& call, const std::string& callee) {
+    const bool shape_ok = check_arg_shape(args, params, call, callee);
     check_arg_values(args, params, shape_ok, no_skip);
     return shape_ok;
 }

@@ -267,7 +267,7 @@ TEST_CASE("AZ-E0315 try error type differs; the fix appends map_error when uniqu
         in_function(error_items, {"let v: Int64 = try inner()", "return Ok(v)"}, "none",
                     "Result<Int64, Outer>");
     CHECK(fixed_clean(text, only(text, "AZ-E0315"))
-              .find("try inner().map_error(Outer.Wrap)") != std::string::npos);
+              .find("try inner().map_error(c: Outer.Wrap)") != std::string::npos);
     CHECK_FALSE(only(in_function(error_items, {"let v: Int64 = try inner()", "return Ok(v)"},
                                  "none", "Result<Int64, Twice>"),
                      "AZ-E0315")

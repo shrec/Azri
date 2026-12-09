@@ -75,14 +75,10 @@ struct CallSite {
     bool converter = false;  // a `map_error` converter reference, not a call
 };
 
-// How the arguments of one call are written: all positional, all named, or
-// either of the two (CallRule::optional_names); a mix is AZ-E0107 in every form.
-enum class ArgForm : std::uint8_t { positional, named, either };
-
 class Checker {
 public:
     Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-            DiagnosticSink& sink, const CheckOptions& options = {});
+            DiagnosticSink& sink, const CheckOptions& = {});
     TypedProgram run();
 
 private:
@@ -172,13 +168,11 @@ private:
     std::optional<Converter> converter(const ast::Expr& argument, const Type& error);
     Type static_call(const ast::StaticCallExpr& node, const ast::Expr& expr);
     std::optional<Signature> static_signature(const ast::StaticCallExpr& node, const Type& type);
-    // typecheck_args.cpp: the argument form each call kind takes under the
-    // configured call rule, and the argument lists themselves.
-    ArgForm arg_form(bool named_by_reference) const;
+    // typecheck_args.cpp: the argument lists, which every call kind writes by name.
     bool check_args(const std::vector<ast::Arg>& args, const std::vector<ParamSig>& params,
-                    ArgForm form, const ast::Expr& call, const std::string& callee);
+                    const ast::Expr& call, const std::string& callee);
     bool check_arg_shape(const std::vector<ast::Arg>& args, const std::vector<ParamSig>& params,
-                         ArgForm form, const ast::Expr& call, const std::string& callee);
+                         const ast::Expr& call, const std::string& callee);
     void check_arg_values(const std::vector<ast::Arg>& args, const std::vector<ParamSig>& params,
                           bool shape_ok, std::size_t skip);
     std::optional<Fix> reorder_fix(const std::vector<Span>& spans,
@@ -211,7 +205,6 @@ private:
     const ResolvedProgram& program_;
     const SourceFile* source_;
     DiagnosticSink& sink_;
-    CheckOptions options_;
     TypedProgram out_;
     Type error_;
     std::unordered_map<const ast::TypeExpr*, bool> resolved_;

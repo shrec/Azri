@@ -449,7 +449,7 @@ Type Checker::int_literal(const ast::Expr& literal, const ast::Expr& whole, bool
         if (source_ != nullptr && base != nullptr && is_integer(*base) && value.valid &&
             int_fits(*base, value.magnitude, negative)) {
             fix = insertion_fix("wrap in `" + hint->name + ".from`",
-                                {{whole.span.start, hint->name + ".from("}, {whole.span.end, ")"}});
+                                {{whole.span.start, hint->name + ".from(x: "}, {whole.span.end, ")"}});
         }
         report("AZ-E0301",
                "type mismatch: expected `" + type_text(*hint) + "`, found an integer literal",
@@ -509,7 +509,7 @@ void Checker::mismatch(const ast::Expr& value, const Type& found, const Type& ex
         }
         if (!wrapper.empty()) {
             fix = insertion_fix("wrap in `" + wrapper + ".from`",
-                                {{value.span.start, wrapper + ".from("}, {value.span.end, ")"}});
+                                {{value.span.start, wrapper + ".from(x: "}, {value.span.end, ")"}});
         }
     }
     report("AZ-E0301",

@@ -110,22 +110,6 @@ std::string fixed(const std::string& text, const azri::Diagnostic& diagnostic,
     return out;
 }
 
-// Like `fixed`, for the `from` wrap fix of AZ-E0301. The fix writes the converter call
-// with a positional argument (`Int64.from(a)`); whether the call rule then accepts it is
-// the call rule's business (AZ-E0107), so that code is not counted here.
-std::string fixed_any_form(const std::string& text, const azri::Diagnostic& diagnostic) {
-    REQUIRE(diagnostic.fix.has_value());
-    const std::string out = azri::apply_fix(text, *diagnostic.fix);
-    CAPTURE(out);
-    CHECK(out != text);
-    const Run result = run(out);
-    CHECK(result.earlier.empty());
-    Codes rest = codes_of(result.diagnostics);
-    rest.erase(std::remove(rest.begin(), rest.end(), "AZ-E0107"), rest.end());
-    CHECK(rest.empty());
-    return out;
-}
-
 bool clean(const std::string& text) {
     const Run result = run(text);
     return result.earlier.empty() && result.diagnostics.empty();
@@ -144,16 +128,15 @@ TEST_CASE("AZ-E0301 type mismatch, with the ref, from and semantic fixes") {
     const std::string ref = in_function(unit_fn("g(x: Ref<Int64>)"), {"let a: Int64 = 1", "g(x: a)"});
     CHECK(fixed(ref, only(ref, "AZ-E0301")).find("g(x: ref a)") != std::string::npos);
     const std::string widen = in_function("", {"let a: Int32 = 1", "let b: Int64 = a"});
-    CHECK(fixed_any_form(widen, only(widen, "AZ-E0301")).find("Int64.from(a)") !=
-          std::string::npos);
+    CHECK(fixed(widen, only(widen, "AZ-E0301")).find("Int64.from(x: a)") != std::string::npos);
     const std::string to_float = in_function("", {"let a: Int32 = 1", "let b: Float64 = a"});
-    CHECK(fixed_any_form(to_float, only(to_float, "AZ-E0301")).find("Float64.from(a)") !=
+    CHECK(fixed(to_float, only(to_float, "AZ-E0301")).find("Float64.from(x: a)") !=
           std::string::npos);
     const std::string wrap = in_function(semantic_items, {"let a: UInt64 = 1", "let b: UserId = a"});
-    CHECK(fixed_any_form(wrap, only(wrap, "AZ-E0301")).find("UserId.from(a)") !=
-          std::string::npos);
+    CHECK(fixed(wrap, only(wrap, "AZ-E0301")).find("UserId.from(x: a)") != std::string::npos);
     const std::string literal = in_function(semantic_items, {"let b: UserId = 5"});
-    fixed_any_form(literal, only(literal, "AZ-E0301"));
+    CHECK(fixed(literal, only(literal, "AZ-E0301")).find("UserId.from(x: 5)") !=
+          std::string::npos);
     CHECK_FALSE(only(in_function("", {"let a: String = true"}), "AZ-E0301").fix.has_value());
     CHECK_FALSE(only(in_function("", {"let a: Int64 = 1", "let b: UInt64 = a"}), "AZ-E0301")
                     .fix.has_value());
@@ -275,12 +258,14 @@ TEST_CASE("AZ-E0320 result in requires, or in ensures of a Unit function") {
                 "    let result: Int64 = a + 1\n    return result\n}\n"));
 }
 
-TEST_CASE("AZ-E0107 positional arguments where named ones are required, or the reverse") {
+TEST_CASE("AZ-E0107 positional arguments where named ones are required") {
     const std::string named = in_function(unit_fn("g(a: Int64, b: Int64)"), {"g(1, 2)"});
     CHECK(fixed(named, only(named, "AZ-E0107")).find("g(a: 1, b: 2)") != std::string::npos);
-    // Under the transitional default a built-in call is all positional or all named: a
-    // named one is clean, a mix is AZ-E0107.
+    // Every built-in call takes named arguments too; a mix is AZ-E0107 as well.
     CHECK(clean(in_function("", {"panic(message: \"x\")"})));
+    const std::string builtin = in_function("", {"panic(\"x\")"});
+    CHECK(fixed(builtin, only(builtin, "AZ-E0107")).find("panic(message: \"x\")") !=
+          std::string::npos);
     const std::string mixed = in_function(
         "", {"let one: Int64 = 1", "let sum: Option<Int64> = checked_add(one, b: one)"});
     CHECK(fixed(mixed, only(mixed, "AZ-E0107")).find("checked_add(a: one, b: one)") !=

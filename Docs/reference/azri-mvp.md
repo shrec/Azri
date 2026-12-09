@@ -155,7 +155,7 @@ postfix = primary { "." ValueName [ args ] | "[" expr "]" } ;
 primary = literal
   | ValueName [ args ] (* variable, function call, function reference *)
   | type_ref "." TypeName [ "(" expr ")" ] (* enum variant value or constructor *)
-  | type_ref "." ValueName args (* static built-in call: Int64.from(x) *)
+  | type_ref "." ValueName args (* static built-in call: Int64.from(x: n) *)
   | ( "Some" | "Ok" | "Error" ) "(" expr ")" | "None"
   | TypeName "{" [ ValueName ":" expr { "," ValueName ":" expr } ] "}" (* struct literal *)
   | "(" expr ")" | "hole" ;
@@ -169,10 +169,10 @@ Disambiguation:
 
 - In expressions `TypeName <` always opens type arguments: `Vector<Token>.empty()` is one primary.
 - In the `expr` after `if`, `while` or `match`, `TypeName {` is no struct literal; parenthesize the literal.
-- An `arg` starting `ValueName :` is named. User functions and `Own<T>.create`/`Shared<T>.create` take only named arguments, in declaration order; other built-ins only positional ones. Breaking this is AZ-E0107; a missing, unknown, duplicate or misordered name AZ-E0108.
+- An `arg` starting `ValueName :` is named. Every call of a user function, built-in function, method or `Own<T>.create`/`Shared<T>.create` names all its arguments, in declaration order; a positional argument there is AZ-E0107 (fix: add the parameter names), a missing, unknown, duplicate or misordered name AZ-E0108. Variant constructors and patterns take their payload positionally.
 - Struct literals name every field once, in declaration order, else AZ-E0109.
 - A bare `ValueName` naming a function, or a bare `Enum.Variant` with a payload, is a converter reference, legal only as the `map_error` argument (§4.6), else AZ-E0319.
-- `try` stands only as a `let`'s whole initializer, an assignment's whole right side, `return`'s operand, or a whole expression statement, else AZ-E0105; its operand is the full postfix chain: `try a.b(c).map_error(E.V)`.
+- `try` stands only as a `let`'s whole initializer, an assignment's whole right side, `return`'s operand, or a whole expression statement, else AZ-E0105; its operand is the full postfix chain: `try a.b(c: c).map_error(c: E.V)`.
 - `expect` only inside a test `case`, and no `return` there, else AZ-E0110.
 - `if` and `match` are statements, not expressions.
 
@@ -298,7 +298,7 @@ A copy type is duplicated when used by value; any other type moves (§5.5).
 
 ### 4.5 Semantic types
 
-`S.from(x)` wraps an `x` of exactly type `B`; `s.raw()` unwraps it. Arithmetic and `B`'s methods on `S` are AZ-E0303; equality: §4.3.
+`S.from(x: v)` wraps a `v` of exactly type `B`; `s.raw()` unwraps it. Arithmetic and `B`'s methods on `S` are AZ-E0303; equality: §4.3.
 
 ```azri
 type UserId = semantic UInt64
@@ -383,7 +383,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
 - An expression statement must have type `Unit`, else AZ-E0314 (fix: `let _: T = expr`, destroying the value at the statement's end).
 - `match` [spec: over enums, `Option` and `Result`]: the scrutinee must be an enum, `Option` or `Result`; a pattern naming another enum, a binder on a payload-less variant or none on a payload variant is AZ-E0311. Every variant appears exactly once, no wildcard arm: missing is AZ-E0309, duplicate AZ-E0310 (fix: delete the later arm). Binders of a copy scrutinee are copies; a non-copy scrutinee must be a temporary, `move x` (binders own) or `ref x` (binders are `Ref<P>`), else AZ-E0602. `match r` on a `Ref<E>`/`Mut<E>` is AZ-E0311 (fix: insert `ref `).
-- `try e` [spec: propagation only when error types match]: `e` is `Result<T, E>` in a function returning `Result<U, E>` with identical `E`, or `Option<T>` in one returning `Option<U>`; its value is `T`, else it returns `Error(err)` or `None` at once. A different `E` is AZ-E0315 (fix: append `.map_error(Enum.Variant)` when exactly one variant of the function's error enum has payload type `E`); a non-`Result`/`Option` operand, or a kind unlike the return type, AZ-E0316.
+- `try e` [spec: propagation only when error types match]: `e` is `Result<T, E>` in a function returning `Result<U, E>` with identical `E`, or `Option<T>` in one returning `Option<U>`; its value is `T`, else it returns `Error(err)` or `None` at once. A different `E` is AZ-E0315 (fix: append `.map_error(c: Enum.Variant)` when exactly one variant of the function's error enum has payload type `E`); a non-`Result`/`Option` operand, or a kind unlike the return type, AZ-E0316.
 
 ```azri
 // Token, LexError and tokenize are declared as in examples/calculator.azr

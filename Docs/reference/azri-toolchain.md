@@ -23,7 +23,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0104 | `let` without a type | insert the computed `: T` |
 | AZ-E0105 | `try` outside the allowed positions | none |
 | AZ-E0106 | module line missing, or not matching the file stem | insert or replace with the expected name |
-| AZ-E0107 | positional argument where named ones are required, or the reverse | add parameter names when the count matches, or delete the names |
+| AZ-E0107 | positional argument where named ones are required: every call of a function, built-in function or method names its arguments (§2) | add the parameter names when the count matches |
 | AZ-E0108 | named arguments missing, unknown, duplicated or out of order | reorder when the name set matches |
 | AZ-E0109 | struct literal fields missing, unknown, duplicated or out of order | reorder when the field set matches |
 | AZ-E0110 | `expect` outside a test case, or `return` inside one | none |
@@ -35,7 +35,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0204 | identifier violates the naming shape | rename all occurrences, if collision-free |
 | AZ-E0205 | user enum variant not qualified | qualify it with its unique enum |
 | AZ-E0206 | test target is not a declared function | none |
-| AZ-E0301 | type mismatch: expected and found types differ | `ref `, lossless `from`, or semantic `S.from` (§5.2) |
+| AZ-E0301 | type mismatch: expected and found types differ | `ref `, lossless `from`, or semantic `S.from` (§5.2), written `S.from(x: v)` |
 | AZ-E0302 | non-`Bool` condition or logic operand | none |
 | AZ-E0303 | operator or method not defined for the operand type; never used for logic operands (AZ-E0302) or for equality and ordering (AZ-E0304, AZ-E0318) | for `-L.m(...)` with a literal `L` (§1.4): `(-L).m(...)`; otherwise none |
 | AZ-E0304 | `==`, `!=` or an ordering between different types | none |
@@ -49,7 +49,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0312 | non-`Unit` function can finish without `return` | none |
 | AZ-E0313 | unreachable statement | delete the unreachable statements |
 | AZ-E0314 | non-`Unit` value discarded | prefix `let _: T = ` |
-| AZ-E0315 | `try` error type differs from the function's error type | append `.map_error(Enum.Variant)` when unique |
+| AZ-E0315 | `try` error type differs from the function's error type | append `.map_error(c: Enum.Variant)` when unique |
 | AZ-E0316 | `try` operand is not a `Result`/`Option`, or the kind differs from the return type | none |
 | AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | none |
 | AZ-E0318 | equality or ordering on a type that lacks it | none |
@@ -134,8 +134,6 @@ azri mcp   [<dir>]
 - `skeleton` inserts the structure of a tested template into a function whose body is `hole`, deterministically; §8.5 is its contract [proposal].
 - `mcp` serves the workspace at `<dir>` (default: the current directory) to an MCP host: JSON-RPC 2.0 over stdin and stdout, one message per line, until stdin ends; then it exits 0 [spec §6.2]. Its eight tools (`read`, `edit`, `transaction`, `check`, `test`, `run`, `explain`, `skeleton`) are the only way the host changes a program; `Docs/reference/azri-mcp.md` is their contract. stdout carries only protocol messages. A second argument, or a `<dir>` that is not a directory, is a usage error on stderr (`usage: azri mcp [<dir>]`), exit 2, before anything is served. `run` and `test` through `mcp` stop after 100,000,000 VM instructions with AZ-P0010; the commands above have no such limit [proposal].
 - `azri --version` prints `azri <version>` to stdout and exits 0. `<version>` is `<project version>+<commit>`: `<commit>` is the first 12 hex digits of git HEAD of the source tree, captured on every build (not at configure time), with `.dirty` appended when tracked files differ from HEAD; without git or a repository it is `unknown` (`azri 0.0.0+0123456789ab`, `azri 0.0.0+0123456789ab.dirty`, `azri 0.0.0+unknown`). A build where nothing changed rewrites nothing. This lets an agent tell a stale binary from the current source. A missing or unknown command keeps P0's usage error, exit 2; the usage text lists the file commands only [proposal: P0 contract kept].
-
-**Experiment only: `AZRI_CALL_RULE`** [proposal, `Docs/specs/2026-12-09-azri-regularity.md`; the experiment's decision removes it]. The `azri` program reads this environment variable once at start-up and passes its value to the type checker as an option, with no global state; `check`, `run`, `test` and `azri mcp` all use it (`azri skeleton` does not read it). Unset or `named-user` is the rule of the reference, made transitional for the migration to `named-all` (`Docs/plans/2026-12-09-azri-r1-3-named-all.md`): user functions and `create` take named arguments, and every built-in function, built-in method or string method is all positional or all named (names and order as under `named-all`; a mix is AZ-E0107). `named-all`: every call of a user function, built-in function, built-in method or string method takes named arguments in declaration order, with the parameter names of the built-in tables of the reference (§4.6); a positional argument is AZ-E0107 and a missing, unknown, duplicate or misordered name is AZ-E0108, each with its usual fix. `optional-names`: a call is all positional or all named; all named follows the AZ-E0108 rules of `named-all`, and a mix of the two is AZ-E0107. Enum variant constructors and patterns (`Some(x)`, `Ok(x)`, `Error(e)`, `Enum.Variant(x)`) stay positional under every value. Any other value, the empty string included, is a usage error (§8.2, exit 2) before any command or server starts. Under the two variants the reference of the language is `Docs/reference/azri-compact-named-all.md` or `Docs/reference/azri-compact-optional-names.md`.
 
 ### 8.2 Exit codes
 

@@ -5,6 +5,6 @@ entry main() -> ExitCode
 effects: none
 {
     let one: Int64 = 1
-    let sum: Option<Int64> = checked_add(one, b: one)
+    let sum: Option<Int64> = checked_add(one, one)
     return ExitCode.Success
 }

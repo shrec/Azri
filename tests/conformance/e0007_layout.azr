@@ -4,6 +4,6 @@ module E0007Layout
 entry main() -> ExitCode
 effects: io.stdout
 {
-  print("hello")
+  print(text: "hello")
   return ExitCode.Success
 }
