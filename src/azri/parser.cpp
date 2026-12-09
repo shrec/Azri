@@ -23,8 +23,9 @@ std::string describe(const Token& token, std::string_view spelling) {
 }
 
 bool starts_item(TokenKind kind) {
-    return kind == TokenKind::kw_fn || kind == TokenKind::kw_entry || kind == TokenKind::kw_struct ||
-           kind == TokenKind::kw_enum || kind == TokenKind::kw_type || kind == TokenKind::kw_test;
+    return kind == TokenKind::kw_pub || kind == TokenKind::kw_fn || kind == TokenKind::kw_entry ||
+           kind == TokenKind::kw_struct || kind == TokenKind::kw_enum || kind == TokenKind::kw_type ||
+           kind == TokenKind::kw_test;
 }
 
 }  // namespace
@@ -190,7 +191,8 @@ void Parser::sync_item(std::size_t start) {
         const TokenKind k = kind();
         if (k == TokenKind::newline && depth == 0 && pos_ >= failed_at) {
             advance();
-            if (starts_item(kind())) {
+            // A `use` line starts a new line of the file too: it is parsed, not skipped.
+            if (starts_item(kind()) || at(TokenKind::kw_use)) {
                 return;
             }
             continue;
@@ -216,13 +218,25 @@ ast::File Parser::parse_file() {
     while (accept(TokenKind::newline)) {
     }
     parse_module_line(out);
+    bool item_seen = false;
     while (!at(TokenKind::end_of_file)) {
         if (accept(TokenKind::newline)) {
             continue;
         }
         const std::size_t start = pos_;
+        if (at(TokenKind::kw_use)) {
+            // A failed `use` line is skipped to its line end: the next line is parsed on.
+            try {
+                out.uses.push_back(parse_use(item_seen));
+            } catch (const ParseFailure&) {
+                sync_statement(start);
+            }
+            continue;
+        }
         try {
             ast::Item item = parse_item();
+            // Only a parsed item closes the `use` block: a garbage line is not one.
+            item_seen = true;
             expect_line_end();
             out.items.push_back(std::move(item));
         } catch (const ParseFailure&) {

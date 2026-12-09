@@ -63,10 +63,10 @@ const std::vector<std::string_view>& builtin_names() {
         // keywords
         "module", "fn", "entry", "struct", "enum", "type", "semantic", "test", "case", "expect",
         "let", "mut", "ref", "move", "if", "else", "while", "for", "in", "match", "return", "try",
-        "requires", "ensures", "effects", "true", "false",
+        "requires", "ensures", "effects", "true", "false", "pub", "use",
         // reserved words
         "break", "continue", "loop", "hole", "unsafe", "interface", "impl", "async", "await", "as",
-        "pub", "use", "import", "self", "const", "static", "where"};
+        "import", "self", "const", "static", "where"};
     return names;
 }
 

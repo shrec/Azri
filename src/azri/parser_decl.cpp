@@ -110,10 +110,56 @@ void Parser::parse_module_line(ast::File& out) {
     }
 }
 
+// `use = "use" TypeName NL`: one module name and nothing else. An alias, a path,
+// a brace list, a wildcard or a lower-case name is AZ-E0101 at the offending
+// token, as is a `use` line after the first item (reference §2).
+ast::UseDecl Parser::parse_use(bool after_item) {
+    const Token keyword = peek();
+    if (after_item) {
+        report("AZ-E0101",
+               "unexpected `use` after an item; `use TypeName` lines go between the module line "
+               "and the first item",
+               keyword.span);
+        fail_silently();
+    }
+    advance();
+    if (!at(TokenKind::identifier) || !starts_with_capital(text(peek().span))) {
+        report_unexpected(peek(), "a module name: a `use` line is `use TypeName`");
+        fail_silently();
+    }
+    const Token name = advance();
+    if (!at(TokenKind::newline) && !at(TokenKind::end_of_file)) {
+        report_unexpected(peek(),
+                          "end of line: a `use` line holds one module name, with no alias, path, "
+                          "braces or wildcard");
+        fail_silently();
+    }
+    ast::UseDecl use;
+    use.module = ast::Identifier{std::string(text(name.span)), name.span};
+    use.span = span_from(keyword.span.start);
+    expect_line_end();
+    return use;
+}
+
 ast::Item Parser::parse_item() {
     const std::uint32_t start = start_offset();
     hole_statements_.clear();
     ast::Item item;
+    if (at(TokenKind::kw_pub)) {
+        const TokenKind next = kind(1);
+        if (next != TokenKind::kw_fn && next != TokenKind::kw_struct &&
+            next != TokenKind::kw_enum && next != TokenKind::kw_type) {
+            const bool word = next != TokenKind::newline && next != TokenKind::end_of_file;
+            report("AZ-E0101",
+                   std::string("unexpected `pub`") +
+                       (word ? " before `" + std::string(text(peek(1).span)) + "`" : std::string()) +
+                       "; `pub` may precede only `fn`, `struct`, `enum` and `type`",
+                   peek().span);
+            fail_silently();
+        }
+        item.is_pub = true;
+        item.pub_span = advance().span;
+    }
     switch (kind()) {
     case TokenKind::kw_fn:
         item.node = parse_fn();

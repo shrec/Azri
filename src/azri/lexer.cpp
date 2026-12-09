@@ -17,7 +17,7 @@ struct WordEntry {
     TokenKind kind;
 };
 
-// Reference §1.3: the 28 keywords.
+// Reference §1.3: the 30 keywords.
 constexpr WordEntry kKeywords[] = {
     {"module", TokenKind::kw_module},     {"fn", TokenKind::kw_fn},
     {"entry", TokenKind::kw_entry},       {"struct", TokenKind::kw_struct},
@@ -33,12 +33,13 @@ constexpr WordEntry kKeywords[] = {
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
     {"false", TokenKind::kw_false},       {"hole", TokenKind::kw_hole},
+    {"pub", TokenKind::kw_pub},           {"use", TokenKind::kw_use},
 };
 
 // Reference §1.3: reserved words, which have no MVP meaning (AZ-E0006).
 constexpr std::string_view kReserved[] = {
     "break", "continue", "loop",   "unsafe", "interface", "impl",   "async", "await",
-    "as",    "pub",      "use",    "import", "self",  "const",     "static", "where",
+    "as",    "import",   "self",   "const",  "static", "where",
 };
 
 // Reference §1.6: tokens of two bytes (with the invalid `--`) and of one byte.

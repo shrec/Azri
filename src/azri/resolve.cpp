@@ -30,15 +30,16 @@ constexpr std::array<std::string_view, 19> builtin_functions{
     "read_text_file", "write_text_file", "args",          "panic",
     "is_ascii_digit", "is_ascii_letter", "is_ascii_space"};
 
-constexpr std::array<std::string_view, 27> keywords{
+constexpr std::array<std::string_view, 29> keywords{
     "module", "fn",    "entry",    "struct",  "enum",  "type",   "semantic",
     "test",   "case",  "expect",   "let",     "mut",   "ref",    "move",
     "if",     "else",  "while",    "for",     "in",    "match",  "return",
-    "try",    "requires", "ensures", "effects", "true", "false"};
+    "try",    "requires", "ensures", "effects", "true", "false",  "pub",
+    "use"};
 
-constexpr std::array<std::string_view, 17> reserved_words{
+constexpr std::array<std::string_view, 15> reserved_words{
     "break", "continue", "loop",  "hole",   "unsafe", "interface", "impl",   "async", "await",
-    "as",    "pub",      "use",   "import", "self",   "const",     "static", "where"};
+    "as",    "import",   "self",  "const",  "static", "where"};
 
 struct BuiltinVariantRow {
     std::string_view enum_name;

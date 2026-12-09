@@ -247,3 +247,136 @@ TEST_CASE("layout is checked after the run-only AZ-E0701") {
     CHECK(has_code(run, "AZ-E0701"));
     CHECK_FALSE(has_code(run, "AZ-E0007"));
 }
+
+namespace {
+
+// M1-1 (Docs/specs/2026-12-08-azri-modules-m1.md D3): in a one-file program `pub`
+// changes nothing. The text is canonical, so `check` reports no AZ-E0007.
+const std::string kWithPub = program({
+    "module Test",
+    "",
+    "pub struct Pair { left: Int64, right: Int64 }",
+    "",
+    "pub enum Mode { Fast, Slow }",
+    "",
+    "pub type Count = semantic Int64",
+    "",
+    "pub fn sum(pair: Pair) -> Int64",
+    "effects: none",
+    "{",
+    "    return pair.left + pair.right",
+    "}",
+    "",
+    "fn twice(value: Int64) -> Int64",
+    "effects: none",
+    "{",
+    "    return value * 2",
+    "}",
+    "",
+    "test sum {",
+    "    case \"adds\":",
+    "        let pair: Pair = Pair { left: 1, right: 2 }",
+    "        expect sum(pair: pair) == 3",
+    "}",
+    "",
+    "test twice {",
+    "    case \"doubles\":",
+    "        let one: Int64 = 1",
+    "        expect twice(value: one) == 2",
+    "}",
+    "",
+    "entry main() -> ExitCode",
+    "effects: io.stdout",
+    "{",
+    "    let pair: Pair = Pair { left: 20, right: 1 }",
+    "    let total: Int64 = twice(value: sum(pair: pair))",
+    "    print(text: total.to_string())",
+    "    return ExitCode.Success",
+    "}",
+});
+
+std::string without_pub(std::string text) {
+    for (std::size_t at = text.find("pub "); at != std::string::npos; at = text.find("pub ", at)) {
+        text.erase(at, 4);
+    }
+    return text;
+}
+
+struct Outcome {
+    std::vector<std::string> diagnostics;  // code and message of each, no spans
+    int exit_code = -1;
+    std::string out;
+    std::vector<int> test_statuses;
+};
+
+// `check`, then `run` and `test` of the same text: what the three commands report.
+Outcome outcome_of(const std::string& text) {
+    Outcome outcome;
+    const azri::SourceFile source("test.azr", text);
+    const auto collect = [&outcome](const azri::CheckResult& result) {
+        for (const azri::Diagnostic& diagnostic : result.diagnostics) {
+            outcome.diagnostics.push_back(diagnostic.code + " " + diagnostic.message);
+        }
+    };
+    collect(azri::check_source(source));
+    collect(azri::check_source_for_run(source));
+    collect(azri::check_source_for_test(source));
+    const azri::CheckResult run = azri::check_source_for_run(source);
+    REQUIRE_FALSE(run.has_errors());
+    const azri::ir::Module module = azri::lower(source, *run.file, *run.resolved, *run.typed);
+    std::ostringstream out;
+    std::ostringstream err;
+    outcome.exit_code = azri::run_module(module, {}, out, err).exit_code;
+    outcome.out = out.str();
+
+    const azri::CheckResult tested = azri::check_source_for_test(source);
+    REQUIRE_FALSE(tested.has_errors());
+    const azri::ir::Module test_module =
+        azri::lower(source, *tested.file, *tested.resolved, *tested.typed);
+    REQUIRE(test_module.tests.size() == 2);
+    for (std::size_t index = 0; index < test_module.tests.size(); ++index) {
+        std::ostringstream test_out;
+        std::ostringstream test_err;
+        const azri::TestCaseResult result =
+            azri::run_test_case(test_module, index, test_out, test_err);
+        outcome.test_statuses.push_back(static_cast<int>(result.status));
+    }
+    return outcome;
+}
+
+}  // namespace
+
+TEST_CASE("`pub` on items changes nothing for check, run and test in a one-file program") {
+    const std::string plain = without_pub(kWithPub);
+    REQUIRE(plain.find("pub") == std::string::npos);
+    const Outcome with = outcome_of(kWithPub);
+    const Outcome without = outcome_of(plain);
+    CHECK(with.diagnostics == without.diagnostics);
+    CHECK(with.exit_code == 0);
+    CHECK(with.exit_code == without.exit_code);
+    CHECK(with.out == "42\n");
+    CHECK(with.out == without.out);
+    CHECK(with.test_statuses == std::vector<int>{0, 0});
+    CHECK(with.test_statuses == without.test_statuses);
+}
+
+TEST_CASE("a `use` line is parsed and kept, and a one-file check does not resolve it") {
+    const azri::SourceFile source("books.azr", program({
+        "module Books",
+        "",
+        "use Ledger",
+        "use Stock",
+        "",
+        "entry main() -> ExitCode",
+        "effects: none",
+        "{",
+        "    return ExitCode.Success",
+        "}",
+    }));
+    const azri::CheckResult result = azri::check_source(source);
+    CHECK(result.diagnostics.empty());
+    REQUIRE(result.file != nullptr);
+    REQUIRE(result.file->uses.size() == 2);
+    CHECK(result.file->uses[0].module.name == "Ledger");
+    CHECK(result.file->uses[1].module.name == "Stock");
+}

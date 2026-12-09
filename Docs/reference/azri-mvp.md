@@ -23,14 +23,14 @@ Files: sources use `.azr` [spec]. The human annotation sidecar of `name.azr` is 
 
 ### 1.3 Keywords and reserved names
 
-Keywords (28), never identifiers:
+Keywords (30), never identifiers:
 
 ```text
 module fn entry struct enum type semantic test case expect let mut ref move
-if else while for in match return try requires ensures effects true false hole
+if else while for in match return try requires ensures effects true false hole pub use
 ```
 
-- Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as pub use import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
+- Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 19 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
@@ -89,10 +89,10 @@ The lexer emits `NL` at each line end where the `(`/`[` nesting depth is zero; c
 
 ### 1.8 Canonical layout
 
-The only acceptable layout is the formatter's output [spec], made by `azri fmt`; any byte difference is AZ-E0007 (fix: replace the file with it). The formatter is idempotent and changes only whitespace and line breaks, keeping tokens, literal spellings, parentheses and comments, except that a prefix `-` whose operand starts with a prefix `-` gets one parenthesis pair: `- -x` prints as `-(-x)`, never `--`.
+The only acceptable layout is the formatter's output [spec], made by `azri fmt`; any byte difference is AZ-E0007 (fix: replace the file with it). The formatter is idempotent and changes only whitespace and line breaks, keeping tokens, literal spellings, parentheses and comments, except that a prefix `-` whose operand starts with a prefix `-` gets one parenthesis pair: `- -x` prints as `-(-x)`, never `--`. The one other exception: it sorts the `use` lines (L2), each with its own comments, and changes no other token order.
 
 - L1. LF line endings; a CR, a tab outside strings, or a trailing space is a violation; exactly one final LF.
-- L2. Line 1 is `module Name`; exactly one blank line follows it and separates top-level items; none inside an item.
+- L2. Line 1 is `module Name`; exactly one blank line follows it and separates top-level items; none inside an item. `use` lines come after it, one per line, sorted bytewise, then one blank line.
 - L3. 4 spaces per indentation level, opened by each line-ending `{` and by a test `case` body.
 - L4. `fn`/`entry`: the header line `fn name(a: T, b: U) -> R`, each clause on its own line at the item's indentation, `{` alone, the body, `}` alone.
 - L5. Struct and enum declarations and struct literals are one line, `Name { a: T, b: U }`, one space inside each brace; empty: `Name {}`.
@@ -110,8 +110,9 @@ The constructs are [spec]: `module`, `fn`, `entry`, typed `let`, `struct`, `enum
 Grammar error codes: a non-matching token sequence gets exactly one code, the most specific §7.4 code whose condition holds (the lower of two), else the fallback AZ-E0101. Specific: the lexical AZ-E0001 to AZ-E0006 (`;` and `?` included), AZ-E0102 to AZ-E0110, AZ-E0204 (wrong-shape IDENT in a TypeName or ValueName slot), AZ-E0205 (unqualified user variant), AZ-E0311 (invalid pattern, wildcard or nested included), AZ-E0611 (`ref`/`mut`/`move` on a non-place).
 
 ```text
-file = [ NL ] "module" TypeName NL { item } ;
-item = ( fn_decl | entry_decl | struct_decl | enum_decl | type_decl | test_decl ) NL ;
+file = [ NL ] "module" TypeName NL { use } { item } ;
+use = "use" TypeName NL ;
+item = ( [ "pub" ] ( fn_decl | struct_decl | enum_decl | type_decl ) | entry_decl | test_decl ) NL ;
 
 fn_decl = "fn" ValueName "(" [ param { "," param } ] ")" "->" type NL clauses block ;
 entry_decl = "entry" "main" "(" ")" "->" "ExitCode" NL clauses block ;
@@ -175,6 +176,7 @@ Disambiguation:
 - `try` stands only as a `let`'s whole initializer, an assignment's whole right side, `return`'s operand, or a whole expression statement, else AZ-E0105; its operand is the full postfix chain: `try a.b(c: c).map_error(c: E.V)`.
 - `expect` only inside a test `case`, and no `return` there, else AZ-E0110.
 - `if` and `match` are statements, not expressions.
+- `use` takes one TypeName and nothing else, and stands before every item; `pub` precedes only `fn`, `struct`, `enum` and `type`. Any other form is AZ-E0101.
 
 Example [spec: manifesto, valid as written]:
 
@@ -360,7 +362,7 @@ The checker enforces this section; a program with any error never runs, in any m
 
 ### 5.1 Program structure and names
 
-- A file is one module whose first item is `module Name` [spec], `Name` being the file stem with each `_`-separated part capitalized (`word_count.azr`: `WordCount`), else AZ-E0106. No imports.
+- A file is one module whose first item is `module Name` [spec], `Name` being the file stem with each `_`-separated part capitalized (`word_count.azr`: `WordCount`), else AZ-E0106. No imports yet: a `use` line is parsed, not resolved, and `pub` has no effect.
 - Namespaces: types (structs, enums, semantic and built-in types) and values (functions, built-in functions, parameters, locals, pattern binders).
 - Scope: a top-level item, the whole file in any order; a local, from its declaration to its block's end; a binder, its arm.
 - Every name resolves statically: no string-based calls, runtime imports or monkeypatching [spec §6.3]. An unresolved name, field, method or variant is AZ-E0201 (fix: the real-index candidate within edit distance 2, if exactly one) [spec: suggestions only from the real index].

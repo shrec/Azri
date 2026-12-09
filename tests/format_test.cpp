@@ -385,3 +385,142 @@ TEST_CASE("`result` as a local, a field and a clause name round-trips") {
         "    return outcome.result\n}\n";
     CHECK(format_text(program) == program);
 }
+
+// M1-1 (Docs/specs/2026-12-08-azri-modules-m1.md D1, D3): `use` lines and `pub`.
+namespace {
+
+// Unsorted `use` lines, no blank line after the module line, several before the
+// first item, and `pub` on each of the four items it may precede.
+std::string use_input() {
+    return lf(R"azr(module Books
+use Stock
+use Ledger
+
+
+use Ab
+use AB
+pub fn sale() -> Int64
+effects: none
+{
+    return 1
+}
+pub   struct Sale{amount:Int64}
+struct Plain { amount: Int64 }
+pub enum Kind{Income,Expense}
+pub type Cents = semantic Int64
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}
+)azr");
+}
+
+std::string use_output() {
+    return lf(R"azr(module Books
+
+use AB
+use Ab
+use Ledger
+use Stock
+
+pub fn sale() -> Int64
+effects: none
+{
+    return 1
+}
+
+pub struct Sale { amount: Int64 }
+
+struct Plain { amount: Int64 }
+
+pub enum Kind { Income, Expense }
+
+pub type Cents = semantic Int64
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}
+)azr");
+}
+
+}  // namespace
+
+TEST_CASE("`use` lines are sorted bytewise with one blank line around the block, `pub` is printed") {
+    CHECK(format_text(use_input(), "books.azr") == use_output());
+}
+
+TEST_CASE("a canonical `use` block and `pub` items format to themselves") {
+    const std::string program = use_output();
+    CHECK(format_text(program, "books.azr") == program);
+}
+
+TEST_CASE("formatting `use` lines is idempotent") {
+    const std::string once = format_text(use_input(), "books.azr");
+    CHECK(format_text(once, "books.azr") == once);
+    const std::string only_uses = "module Books\nuse Stock\nuse Ledger\n";
+    const std::string uses_once = format_text(only_uses, "books.azr");
+    CHECK(uses_once == "module Books\n\nuse Ledger\nuse Stock\n");
+    CHECK(format_text(uses_once, "books.azr") == uses_once);
+}
+
+TEST_CASE("comments around `use` lines survive and formatting them is idempotent") {
+    const std::string program =
+        "module Books // after module\n\n// first\nuse Stock // stock\nuse Ledger // ledger\n\n"
+        "// before fn\npub fn sale() -> Int64 // header\neffects: none\n{\n    return 1\n}\n";
+    const std::string once = format_text(program, "books.azr");
+    CAPTURE(once);
+    std::size_t comments = 0;
+    for (std::size_t at = once.find("//"); at != std::string::npos; at = once.find("//", at + 2)) {
+        ++comments;
+    }
+    CHECK(comments == 6);
+    CHECK(once.find("use Ledger") < once.find("use Stock"));
+    CHECK(format_text(once, "books.azr") == once);
+}
+
+namespace {
+
+const char* const kUseMain = "entry main() -> ExitCode\neffects: none\n{\n    return ExitCode.Success\n}\n";
+
+// `input` formats to exactly `expected`, and `expected` is a fixed point.
+void expect_use_format(const std::string& input, const std::string& expected) {
+    const std::string once = format_text(input, "books.azr");
+    CAPTURE(once);
+    CHECK(once == expected);
+    CHECK(format_text(once, "books.azr") == once);
+}
+
+}  // namespace
+
+TEST_CASE("a whole-line comment above an unsorted `use` moves with that line") {
+    expect_use_format(
+        std::string("module Books\n\nuse Stock\n// the ledger\nuse Ledger\n\n") + kUseMain,
+        std::string("module Books\n\n// the ledger\nuse Ledger\nuse Stock\n\n") + kUseMain);
+    expect_use_format(
+        std::string("module Books\n\n// the stock\nuse Stock\n// the ledger\nuse Ledger\n\n") +
+            kUseMain,
+        std::string("module Books\n\n// the ledger\nuse Ledger\n// the stock\nuse Stock\n\n") +
+            kUseMain);
+}
+
+TEST_CASE("a trailing comment on an unsorted `use` stays on its line") {
+    expect_use_format(
+        std::string("module Books\n\nuse Stock // stock\nuse Ledger\n\n") + kUseMain,
+        std::string("module Books\n\nuse Ledger\nuse Stock // stock\n\n") + kUseMain);
+    expect_use_format(
+        std::string("module Books\n\nuse Stock // stock\nuse Ledger // ledger\n\n") + kUseMain,
+        std::string("module Books\n\nuse Ledger // ledger\nuse Stock // stock\n\n") + kUseMain);
+}
+
+TEST_CASE("leading and trailing comments on unsorted `use` lines each keep their own line") {
+    expect_use_format(
+        std::string("module Books // module\n\n// the stock\nuse Stock // stock\n// the ledger\n"
+                    "use Ledger // ledger\n\n// the main item\n") +
+            kUseMain,
+        std::string("module Books // module\n\n// the ledger\nuse Ledger // ledger\n// the stock\n"
+                    "use Stock // stock\n\n// the main item\n") +
+            kUseMain);
+}

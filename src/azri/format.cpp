@@ -3,6 +3,7 @@
 
 #include "azri/format.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -110,16 +111,18 @@ private:
     void line(int indent, const std::string& content, std::uint32_t flush_limit,
               std::uint32_t trail_from);
     void flush(int indent, std::uint32_t limit);
+    std::string take_trailing(std::uint32_t from);
     void trail(std::uint32_t from);
     void separator();
     std::uint32_t after_brace(std::uint32_t from) const;
     std::string expr(const ast::ExprPtr& value) const;
 
     // Items.
+    void use_lines(const std::vector<ast::UseDecl>& uses);
     void item(const ast::Item& it);
     void declaration_tail(const std::string& header, Span header_span, const ast::Clauses& clauses,
                           const ast::Block& body);
-    void fn_item(const ast::FnDecl& decl);
+    void fn_item(const ast::FnDecl& decl, std::string_view prefix);
     void entry_item(const ast::EntryDecl& decl);
     void test_item(const ast::TestDecl& decl, const ast::Item& it);
     std::string struct_text(const ast::StructDecl& decl) const;
@@ -161,24 +164,33 @@ void Formatter::flush(int indent, std::uint32_t limit) {
     }
 }
 
-// Appends the next pending comment when it sits on the same source line as
-// `from`, after nothing but blanks (and the `:` of a `case` line).
-void Formatter::trail(std::uint32_t from) {
+// Takes the next pending comment when it sits on the same source line as
+// `from`, after nothing but blanks (and the `:` of a `case` line); empty when
+// there is none (a comment's text is never empty).
+std::string Formatter::take_trailing(std::uint32_t from) {
     if (from == kNoTrail || next_ >= comments_.size()) {
-        return;
+        return {};
     }
     const Comment& comment = comments_[next_];
     if (comment.own_line || comment.offset < from) {
-        return;
+        return {};
     }
     for (std::size_t i = from; i < comment.offset; ++i) {
         if (!is_blank(text_[i]) && text_[i] != ':') {
-            return;
+            return {};
         }
     }
-    out_ += ' ';
-    out_ += comment.text;
     ++next_;
+    return comment.text;
+}
+
+// Appends the trailing comment of the source line ending at `from`, if any.
+void Formatter::trail(std::uint32_t from) {
+    const std::string comment = take_trailing(from);
+    if (!comment.empty()) {
+        out_ += ' ';
+        out_ += comment;
+    }
 }
 
 void Formatter::separator() {
@@ -201,6 +213,7 @@ std::string Formatter::run(const ast::File& tree) {
     if (tree.module_name) {
         line(0, "module " + tree.module_name->name, tree.module_span.end, tree.module_span.end);
     }
+    use_lines(tree.uses);
     for (const ast::Item& it : tree.items) {
         item(it);
     }
@@ -211,22 +224,68 @@ std::string Formatter::run(const ast::File& tree) {
     return std::move(out_);
 }
 
+// The `use` block (L2): one blank line after the module line, the lines sorted
+// bytewise by module name (stable, so a duplicate keeps its order), no blank
+// line inside; the blank line after it is the separator of the first item.
+// Each line carries the comments of its own source lines, taken in source
+// order before the sort: the whole-line comments directly above it move with
+// it and a trailing comment stays on its line, so formatting is idempotent.
+void Formatter::use_lines(const std::vector<ast::UseDecl>& uses) {
+    if (uses.empty()) {
+        return;
+    }
+    struct Entry {
+        const ast::UseDecl* use;
+        std::vector<std::string> leading;
+        std::string trailing;
+    };
+    std::vector<Entry> entries;
+    for (const ast::UseDecl& use : uses) {
+        Entry entry{&use, {}, {}};
+        while (next_ < comments_.size() && comments_[next_].offset < use.span.end) {
+            entry.leading.push_back(comments_[next_].text);
+            ++next_;
+        }
+        entry.trailing = take_trailing(use.span.end);
+        entries.push_back(std::move(entry));
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        return a.use->module.name < b.use->module.name;
+    });
+    separator();
+    for (const Entry& entry : entries) {
+        for (const std::string& comment : entry.leading) {
+            out_ += comment;
+            out_ += '\n';
+        }
+        out_ += "use " + entry.use->module.name;
+        if (!entry.trailing.empty()) {
+            out_ += ' ';
+            out_ += entry.trailing;
+        }
+        out_ += '\n';
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Items (L2, L4, L5).
 
 void Formatter::item(const ast::Item& it) {
     separator();
     const std::uint32_t end = it.span.end;
+    const std::string_view prefix = it.is_pub ? "pub " : "";
     if (const auto* decl = std::get_if<ast::FnDecl>(&it.node)) {
-        fn_item(*decl);
+        fn_item(*decl, prefix);
     } else if (const auto* entry = std::get_if<ast::EntryDecl>(&it.node)) {
         entry_item(*entry);
     } else if (const auto* decl_struct = std::get_if<ast::StructDecl>(&it.node)) {
-        line(0, struct_text(*decl_struct), end, end);
+        line(0, std::string(prefix) + struct_text(*decl_struct), end, end);
     } else if (const auto* decl_enum = std::get_if<ast::EnumDecl>(&it.node)) {
-        line(0, enum_text(*decl_enum), end, end);
+        line(0, std::string(prefix) + enum_text(*decl_enum), end, end);
     } else if (const auto* decl_type = std::get_if<ast::TypeDecl>(&it.node)) {
-        line(0, "type " + decl_type->name.name + " = semantic " + fd::format_type(decl_type->base),
+        line(0,
+             std::string(prefix) + "type " + decl_type->name.name + " = semantic " +
+                 fd::format_type(decl_type->base),
              end, end);
     } else if (const auto* decl_test = std::get_if<ast::TestDecl>(&it.node)) {
         test_item(*decl_test, it);
@@ -291,8 +350,8 @@ void Formatter::declaration_tail(const std::string& header, Span header_span,
     line(0, "}", kNoFlush, body.span.end);
 }
 
-void Formatter::fn_item(const ast::FnDecl& decl) {
-    std::string header = "fn " + decl.name.name + "(";
+void Formatter::fn_item(const ast::FnDecl& decl, std::string_view prefix) {
+    std::string header = std::string(prefix) + "fn " + decl.name.name + "(";
     for (std::size_t i = 0; i < decl.params.size(); ++i) {
         if (i > 0) {
             header += ", ";

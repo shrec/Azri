@@ -12,6 +12,7 @@
 #include "azri/diag.hpp"
 #include "azri/lexer.hpp"
 #include "azri/source.hpp"
+#include "azri/parser.hpp"
 #include "azri/token.hpp"
 
 namespace {
@@ -156,12 +157,12 @@ const Word kKeywordTable[] = {
     {"requires", TokenKind::kw_requires}, {"ensures", TokenKind::kw_ensures},
     {"effects", TokenKind::kw_effects},   {"true", TokenKind::kw_true},
     {"false", TokenKind::kw_false},       {"hole", TokenKind::kw_hole},
+    {"pub", TokenKind::kw_pub},           {"use", TokenKind::kw_use},
 };
 
-const char* const kReservedTable[] = {"break", "continue", "loop",  "unsafe", "interface",
-                                      "impl",  "async",    "await", "as",     "pub",
-                                      "use",   "import",   "self",  "const",  "static",
-                                      "where"};
+const char* const kReservedTable[] = {"break", "continue", "loop",   "unsafe", "interface",
+                                      "impl",  "async",    "await",  "as",     "import",
+                                      "self",  "const",    "static", "where"};
 
 const Word kOperatorTable[] = {
     {"+", TokenKind::plus},       {"-", TokenKind::minus},      {"*", TokenKind::star},
@@ -204,7 +205,7 @@ TEST_CASE("`result` is an identifier, not a keyword (§1.3)") {
 }
 
 TEST_CASE("every keyword lexes to its own kind") {
-    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 28);
+    CHECK(sizeof(kKeywordTable) / sizeof(kKeywordTable[0]) == 30);
     for (const Word& word : kKeywordTable) {
         const std::string spelling(word.text);
         CAPTURE(spelling);
@@ -599,7 +600,7 @@ TEST_CASE("AZ-E0005 malformed numeric literal") {
 }
 
 TEST_CASE("AZ-E0006 reserved word used as an identifier") {
-    CHECK(sizeof(kReservedTable) / sizeof(kReservedTable[0]) == 16);
+    CHECK(sizeof(kReservedTable) / sizeof(kReservedTable[0]) == 14);
     for (const char* word : kReservedTable) {
         CAPTURE(word);
         const std::string text = std::string(word) + "\n";
@@ -613,6 +614,36 @@ TEST_CASE("AZ-E0006 reserved word used as an identifier") {
     CHECK(lex_text("looper break_ asx\n").diagnostics.empty());
     // Keywords lex as keywords; the parser decides where an identifier was required.
     CHECK(lex_text("let match = 1\n").diagnostics.empty());
+}
+
+// M1: `pub` and `use` moved from the reserved words to the keywords; `as` stays reserved.
+TEST_CASE("`pub` and `use` are keywords, `as` stays reserved") {
+    expect_kinds("pub\n", {TokenKind::kw_pub, TokenKind::newline, TokenKind::end_of_file});
+    expect_kinds("use\n", {TokenKind::kw_use, TokenKind::newline, TokenKind::end_of_file});
+    CHECK(lex_text("pub use\n").diagnostics.empty());
+    expect_one("as\n", "AZ-E0006", 0, 2);
+    expect_kinds("as\n", {TokenKind::reserved_word, TokenKind::newline, TokenKind::end_of_file});
+    // A word that merely starts with one of them is an identifier.
+    expect_kinds("public user\n", {TokenKind::identifier, TokenKind::identifier,
+                                   TokenKind::newline, TokenKind::end_of_file});
+}
+
+// Using either keyword as an identifier is still AZ-E0006, reported by the parser
+// in a name slot, as for every keyword.
+TEST_CASE("`pub` and `use` as identifiers are AZ-E0006") {
+    for (const char* word : {"pub", "use"}) {
+        CAPTURE(word);
+        const std::string text = std::string("module Test\n\nfn f(") + word +
+                                 ": Int64) -> Unit\neffects: none\n{\n    let " + word +
+                                 ": Int64 = 1\n}\n";
+        const azri::SourceFile file("test.azr", text);
+        azri::DiagnosticSink sink;
+        const std::vector<azri::Token> tokens = azri::lex(file, sink);
+        CHECK(sink.all().empty());
+        (void)azri::parse(file, tokens, sink);
+        CHECK(count_code(Lexed{tokens, sink.all()}, "AZ-E0006") == 2);
+        CHECK(sink.has_errors());
+    }
 }
 
 TEST_CASE("lexical diagnostics other than the BOM and `;` offer no fix") {

@@ -1,0 +1,11 @@
+// expect: AZ-E0006
+// expect: AZ-E0101
+module E0101UseAlias
+
+use Ledger as Books
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

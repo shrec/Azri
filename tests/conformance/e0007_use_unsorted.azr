@@ -1,0 +1,11 @@
+// expect: AZ-E0007
+module E0007UseUnsorted
+
+use Stock
+use Ledger
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

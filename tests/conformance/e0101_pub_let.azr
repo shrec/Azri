@@ -1,0 +1,9 @@
+// expect: AZ-E0101
+module E0101PubLet
+
+entry main() -> ExitCode
+effects: none
+{
+    pub let total: Int64 = 1
+    return ExitCode.Success
+}

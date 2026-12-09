@@ -78,6 +78,18 @@ void Parser::parse_stmt_lines(std::vector<ast::StmtPtr>& out, bool case_body) {
 
 ast::StmtPtr Parser::parse_stmt() {
     switch (kind()) {
+    case TokenKind::kw_pub:
+        report("AZ-E0101",
+               "unexpected `pub` in a body; `pub` may precede only the items `fn`, `struct`, `enum` "
+               "and `type`, never a statement",
+               peek().span);
+        fail_silently();
+    case TokenKind::kw_use:
+        report("AZ-E0101",
+               "unexpected `use` in a body; a `use TypeName` line goes between the module line and "
+               "the first item",
+               peek().span);
+        fail_silently();
     case TokenKind::kw_let:
         return parse_let();
     case TokenKind::kw_if:

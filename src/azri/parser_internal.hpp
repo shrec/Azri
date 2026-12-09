@@ -89,6 +89,8 @@ public:
 
     // ---- parser_decl.cpp ----
     void parse_module_line(ast::File& out);
+    // `use TypeName NL`; `after_item` is true once an item was seen (AZ-E0101).
+    ast::UseDecl parse_use(bool after_item);
     ast::Item parse_item();
     void report_misplaced_holes(const ast::Item& item);
     ast::FnDecl parse_fn();

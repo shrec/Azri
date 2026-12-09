@@ -1,0 +1,9 @@
+// expect: AZ-E0101
+module E0101UseInBody
+
+entry main() -> ExitCode
+effects: none
+{
+    use Ledger
+    return ExitCode.Success
+}

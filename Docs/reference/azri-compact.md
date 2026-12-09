@@ -85,8 +85,8 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `args` | `() -> Vector<String>`; `process` |
 | `panic` | `(message: String) -> Unit`; P0006, ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |
-| `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` | keywords |
-| `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `pub` `use` `import` `self` `const` `static` `where` | reserved words |
+| `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
+| `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |
 
 - Nominal: `type UserId = semantic UInt64` differs from `UInt64`; only an identical type fits a place or parameter (no widening, automatic `ref` or dereference) E0301. `==` `!=` across types E0304; `==` or ord without the capability E0318. Struct, enum: copy, `==` if every field or payload is, no ord. Semantic `S`: arithmetic or `B`'s methods E0303.
 - 1 type argument for `Option` `Vector` `Own` `Shared` `Ref` `Mut`, 2 for `Result`; other arity or unknown type E0317.

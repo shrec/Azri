@@ -1,0 +1,14 @@
+// expect: AZ-E0101
+module E0101PubTest
+
+fn double(value: Int64) -> Int64
+effects: none
+{
+    return value * 2
+}
+
+pub test double {
+    case "twice":
+        let two: Int64 = 2
+        expect double(value: two) == 4
+}

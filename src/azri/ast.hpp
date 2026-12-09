@@ -406,16 +406,30 @@ struct TestDecl {
     std::vector<TestCase> cases;
 };
 
+// `span` starts at `pub` when the item has it. `is_pub` is set only on `fn`,
+// `struct`, `enum` and `type` items (the parser reports AZ-E0101 for any other
+// `pub`); a one-file program treats `pub` as a no-op (modules, M1).
 struct Item {
     Span span{};
     std::variant<FnDecl, EntryDecl, StructDecl, EnumDecl, TypeDecl, TestDecl> node;
+    bool is_pub = false;
+    Span pub_span{};  // the `pub` token; empty when `is_pub` is false
 };
 
-// `file = [ NL ] "module" TypeName NL { item }`. `module_name` is empty when
-// the module line is missing (the parser reported AZ-E0106).
+// `"use" TypeName NL`: one imported module, kept in source order. `span` runs
+// from `use` to the end of the module name; `module.span` is the name alone.
+struct UseDecl {
+    Identifier module;
+    Span span{};
+};
+
+// `file = [ NL ] "module" TypeName NL { use } { item }`. `module_name` is empty
+// when the module line is missing (the parser reported AZ-E0106). `uses` is in
+// source order; nothing resolves it yet (M1-2).
 struct File {
     std::optional<Identifier> module_name;
     Span module_span{};
+    std::vector<UseDecl> uses;
     std::vector<Item> items;
     Span span{};
 };

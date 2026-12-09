@@ -1,0 +1,10 @@
+// expect: AZ-E0101
+module E0101UseValueName
+
+use ledger
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

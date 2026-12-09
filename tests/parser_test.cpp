@@ -633,3 +633,161 @@ TEST_CASE("valid arm bodies still parse without diagnostics") {
     }));
     CHECK(codes(parsed).empty());
 }
+
+// M1-1 (Docs/specs/2026-12-08-azri-modules-m1.md D1, D3, D7): `use` lines and `pub`.
+// `pub test` and a `use` line in a body are tests/conformance/e0101_*.azr files.
+namespace {
+
+constexpr const char* kBooksFile = "books.azr";
+
+const std::string kMainItem =
+    "entry main() -> ExitCode\neffects: none\n{\n    return ExitCode.Success\n}\n";
+
+// `module Books`, a blank line, the `use_lines`, a blank line and `kMainItem`.
+std::string books_with(std::initializer_list<std::string_view> use_lines) {
+    std::string out = "module Books\n\n";
+    for (const std::string_view use_line : use_lines) {
+        out += use_line;
+        out += '\n';
+    }
+    return out + "\n" + kMainItem;
+}
+
+std::vector<azri::Diagnostic> with_code(const Parsed& parsed, std::string_view code) {
+    std::vector<azri::Diagnostic> out;
+    for (const azri::Diagnostic& diagnostic : parsed.diagnostics) {
+        if (diagnostic.code == code) {
+            out.push_back(diagnostic);
+        }
+    }
+    return out;
+}
+
+// Exactly one AZ-E0101 in `text`, on the token `token`, whose message holds `needle`.
+void expect_syntax_error(const std::string& text, std::string_view token,
+                         std::string_view needle) {
+    const Parsed parsed = parse_text(text, kBooksFile);
+    CAPTURE(text);
+    const std::vector<azri::Diagnostic> found = with_code(parsed, "AZ-E0101");
+    REQUIRE(found.size() == 1);
+    CHECK(slice(text, found[0].span) == token);
+    CHECK(found[0].message.find(needle) != std::string::npos);
+    CHECK_FALSE(found[0].fix.has_value());
+}
+
+}  // namespace
+
+TEST_CASE("`module`, `use` lines and the four `pub` items parse; the AST keeps both") {
+    const std::string text =
+        "module Books\n\nuse Ledger\nuse Stock\n\n"
+        "pub fn sale_total(amount: Int64) -> Int64\neffects: none\n{\n    return amount\n}\n\n"
+        "pub struct Sale { amount: Int64 }\n\npub enum Kind { Income, Expense }\n\n"
+        "pub type Cents = semantic Int64\n\nfn helper() -> Unit\neffects: none\n{\n}\n\n" +
+        kMainItem;
+    const Parsed parsed = parse_text(text, kBooksFile);
+    CHECK(codes(parsed).empty());
+    REQUIRE(parsed.file.uses.size() == 2);
+    CHECK(parsed.file.uses[0].module.name == "Ledger");
+    CHECK(slice(text, parsed.file.uses[0].module.span) == "Ledger");
+    CHECK(slice(text, parsed.file.uses[0].span) == "use Ledger");
+    CHECK(parsed.file.uses[1].module.name == "Stock");
+    CHECK(slice(text, parsed.file.uses[1].span) == "use Stock");
+    REQUIRE(parsed.file.items.size() == 6);
+    const std::vector<bool> expected_pub = {true, true, true, true, false, false};
+    for (std::size_t index = 0; index < parsed.file.items.size(); ++index) {
+        CAPTURE(index);
+        const ast::Item& item = parsed.file.items[index];
+        CHECK(item.is_pub == expected_pub[index]);
+        if (item.is_pub) {
+            CHECK(slice(text, item.pub_span) == "pub");
+            CHECK(slice(text, item.span).substr(0, 4) == "pub ");
+        }
+    }
+    CHECK(item_as<ast::FnDecl>(parsed, 0).name.name == "sale_total");
+    CHECK(item_as<ast::StructDecl>(parsed, 1).name.name == "Sale");
+    CHECK(item_as<ast::EnumDecl>(parsed, 2).name.name == "Kind");
+    CHECK(item_as<ast::TypeDecl>(parsed, 3).name.name == "Cents");
+}
+
+TEST_CASE("`use` lines are kept in source order, sorted or not, and none is also fine") {
+    const Parsed parsed = parse_text(books_with({"use Stock", "use Ledger"}), kBooksFile);
+    CHECK(codes(parsed).empty());
+    REQUIRE(parsed.file.uses.size() == 2);
+    CHECK(parsed.file.uses[0].module.name == "Stock");
+    CHECK(parsed.file.uses[1].module.name == "Ledger");
+    const Parsed none = parse_text(books_with({}), kBooksFile);
+    CHECK(codes(none).empty());
+    CHECK(none.file.uses.empty());
+    REQUIRE(none.file.items.size() == 1);
+    CHECK_FALSE(none.file.items[0].is_pub);
+}
+
+TEST_CASE("`use` forms beyond one module name are AZ-E0101 at the offending token") {
+    const std::string held = "no alias, path, braces or wildcard";
+    // `use X.y`, `use X.{a}` and `use X.*`: the `.` is the first token that does not belong.
+    expect_syntax_error(books_with({"use Ledger.post"}), ".", held);
+    expect_syntax_error(books_with({"use Ledger.{post}"}), ".", held);
+    expect_syntax_error(books_with({"use Ledger.*"}), ".", held);
+    // `use x`: a ValueName names no module; `use` alone has no name.
+    expect_syntax_error(books_with({"use ledger"}), "ledger", "a `use` line is `use TypeName`");
+    expect_syntax_error(books_with({"use"}), "\n", "a `use` line is `use TypeName`");
+}
+
+TEST_CASE("`use X as Y` is AZ-E0101 at `as`, which stays a reserved word (AZ-E0006)") {
+    const std::string text = books_with({"use Ledger as Books"});
+    const Parsed parsed = parse_text(text, kBooksFile);
+    const std::vector<azri::Diagnostic> syntax = with_code(parsed, "AZ-E0101");
+    REQUIRE(syntax.size() == 1);
+    CHECK(slice(text, syntax[0].span) == "as");
+    CHECK(syntax[0].message.find("no alias, path, braces or wildcard") != std::string::npos);
+    const std::vector<azri::Diagnostic> reserved = with_code(parsed, "AZ-E0006");
+    REQUIRE(reserved.size() == 1);
+    CHECK(slice(text, reserved[0].span) == "as");
+    CHECK(parsed.diagnostics.size() == 2);
+    // The failed line is skipped and the next `use` line is still parsed.
+    const Parsed next = parse_text(books_with({"use Ledger as Books", "use Stock"}), kBooksFile);
+    REQUIRE(next.file.uses.size() == 1);
+    CHECK(next.file.uses[0].module.name == "Stock");
+}
+
+TEST_CASE("a `use` line after the first item is AZ-E0101 at `use`") {
+    const std::string needle = "between the module line and the first item";
+    expect_syntax_error("module Books\n\n" + kMainItem + "\nuse Ledger\n", "use", needle);
+    const Parsed parsed = parse_text("module Books\n\n" + kMainItem + "\nuse Ledger\nuse Stock\n", kBooksFile);
+    CHECK(with_code(parsed, "AZ-E0101").size() == 2);
+    CHECK(parsed.file.uses.empty());
+    CHECK(parsed.file.items.size() == 1);
+}
+
+TEST_CASE("`pub` before `entry` or a statement is AZ-E0101 at `pub`, naming the four items") {
+    const std::string allowed = "`pub` may precede only `fn`, `struct`, `enum` and `type`";
+    expect_syntax_error("module Books\n\npub " + kMainItem, "pub", allowed);
+    expect_syntax_error("module Books\n\npub " + kMainItem, "pub", "before `entry`");
+    const std::string body = in_function({"pub let x: Int64 = 1", "return"});
+    const Parsed parsed = parse_text(body);
+    REQUIRE(codes(parsed) == std::vector<std::string>{"AZ-E0101"});
+    CHECK(slice(body, parsed.diagnostics[0].span) == "pub");
+    CHECK(parsed.diagnostics[0].message.find("`fn`, `struct`, `enum` and `type`") != std::string::npos);
+    CHECK(item_as<ast::FnDecl>(parsed, 0).body.stmts.size() == 1);  // the failed line is skipped
+}
+
+TEST_CASE("a `use` line in a body is AZ-E0101 at `use`") {
+    const std::string body = in_function({"use Ledger", "return"});
+    const Parsed parsed = parse_text(body);
+    REQUIRE(codes(parsed) == std::vector<std::string>{"AZ-E0101"});
+    CHECK(slice(body, parsed.diagnostics[0].span) == "use");
+    CHECK(parsed.diagnostics[0].message.find("between the module line and the first item") !=
+          std::string::npos);
+    CHECK(item_as<ast::FnDecl>(parsed, 0).body.stmts.size() == 1);  // the failed line is skipped
+}
+
+TEST_CASE("a garbage top-level line does not make the `use` lines after it an error") {
+    const std::string text = "module Books\n\nbogus\nuse Ledger\nuse Stock\n\n" + kMainItem;
+    const Parsed parsed = parse_text(text, kBooksFile);
+    REQUIRE(codes(parsed) == std::vector<std::string>{"AZ-E0101"});
+    CHECK(slice(text, parsed.diagnostics[0].span) == "bogus");
+    REQUIRE(parsed.file.uses.size() == 2);
+    CHECK(parsed.file.uses[0].module.name == "Ledger");
+    CHECK(parsed.file.uses[1].module.name == "Stock");
+    CHECK(parsed.file.items.size() == 1);
+}
