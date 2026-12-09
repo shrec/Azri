@@ -1,0 +1,12 @@
+module Tally
+
+pub fn share(total: Int64, people: Int64) -> Int64
+effects: none
+{
+    return total / people
+}
+
+test share {
+    case "splits evenly":
+        expect share(total: 10, people: 2) == 5
+}

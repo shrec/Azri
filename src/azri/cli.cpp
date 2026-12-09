@@ -148,11 +148,10 @@ void emit_program(const Job& job, const Program& program) {
     }
 }
 
-// The static check, then lowering. After an error nothing is lowered: the
-// diagnostics are printed and the result is empty. Lowering links one module
-// (modules M1-3 links several), so a clean program of several modules is
-// refused with a reason line and `refused` set, never run in part.
-std::optional<ir::Module> compile(const Job& job, bool for_run, bool& refused) {
+// The static check, then lowering: every module of the program is linked into
+// one ir::Module (lower_program, modules M1-3). After an error nothing is
+// lowered: the diagnostics are printed and the result is empty.
+std::optional<ir::Module> compile(const Job& job, bool for_run) {
     // Both refuse a program with a hole (AZ-E0111); `check` alone lists it.
     const Program program =
         check_program(job.source, for_run ? CheckMode::run : CheckMode::test, job.options);
@@ -160,15 +159,7 @@ std::optional<ir::Module> compile(const Job& job, bool for_run, bool& refused) {
     if (program.has_errors()) {
         return std::nullopt;
     }
-    if (program.modules.size() > 1) {
-        job.err << "azri: `" << (for_run ? "run" : "test")
-                << "` of a program of several modules is not supported yet; `azri check` "
-                   "checks it\n";
-        refused = true;
-        return std::nullopt;
-    }
-    const ProgramModule& root = program.modules.front();
-    return lower(job.source, *root.file, *root.resolved, *root.typed);
+    return lower_program(program);
 }
 
 int command_check(const Job& job) {
@@ -181,10 +172,9 @@ int command_check(const Job& job) {
 // exit code 4.
 int command_run(const Job& job, std::span<const std::string_view> program_args,
                 const RunHooks& hooks) {
-    bool refused = false;
-    const std::optional<ir::Module> module = compile(job, true, refused);
+    const std::optional<ir::Module> module = compile(job, true);
     if (!module) {
-        return refused ? exit_failure : exit_diagnostics;
+        return exit_diagnostics;
     }
     return run_module(*module, program_args, job.out, job.err, hooks).exit_code;
 }
@@ -193,32 +183,35 @@ void print_case(std::ostream& out, std::string_view verdict, const ir::TestCase&
     out << verdict << ' ' << test_case.target << " \"" << test_case.label << '"';
 }
 
+// One line per case (reference §8.3): a failed case ends with ` at
+// <file>:<line>:<column>` of its expect. In a program of several modules every
+// other line ends with ` in <file>`, the module file that holds the case.
 int command_test(const Job& job, const RunHooks& hooks) {
-    bool refused = false;
-    const std::optional<ir::Module> module = compile(job, false, refused);
+    const std::optional<ir::Module> module = compile(job, false);
     if (!module) {
-        return refused ? exit_failure : exit_diagnostics;
+        return exit_diagnostics;
     }
     std::ostream& out = job.out;
+    const bool several = !module->files.empty();
     std::size_t passed = 0;
     std::size_t failed = 0;
     for (std::size_t index = 0; index < module->tests.size(); ++index) {
         const ir::TestCase& test_case = module->tests[index];
+        const std::uint32_t file = module->functions[test_case.function].file;
         const TestCaseResult result = run_test_case(*module, index, out, job.err, hooks);
         if (result.status == TestStatus::panicked) {
             // A panic aborts the whole run (§6.3); its report is already on `err`.
             return exit_panic;
         }
-        if (result.status == TestStatus::passed) {
-            ++passed;
-            print_case(out, "pass", test_case);
-        } else {
-            ++failed;
-            print_case(out, "fail", test_case);
-            if (result.failure) {
-                const LineColumn at = job.source.location(result.failure->start);
-                out << " at " << job.source.path() << ':' << at.line << ':' << at.column;
-            }
+        const bool pass = result.status == TestStatus::passed;
+        (pass ? passed : failed) += 1;
+        print_case(out, pass ? "pass" : "fail", test_case);
+        if (!pass && result.failure) {
+            const SourceFile source(ir::file_path(*module, file), ir::file_text(*module, file));
+            const LineColumn at = source.location(result.failure->start);
+            out << " at " << source.path() << ':' << at.line << ':' << at.column;
+        } else if (several) {
+            out << " in " << ir::file_path(*module, file);
         }
         out << '\n';
     }

@@ -1,0 +1,28 @@
+module Pricing
+
+pub enum Tier { Regular, Member }
+
+fn discount(tier: Tier) -> Int64
+effects: none
+{
+    match tier {
+        Tier.Regular => return 0
+        Tier.Member => return 10
+    }
+}
+
+pub fn price_for(price: Int64, tier: Tier) -> Int64
+effects: none
+{
+    let percent: Int64 = discount(tier: tier)
+    let scaled: Int64 = price * percent
+    let off: Int64 = scaled / 100
+    return price - off
+}
+
+test price_for {
+    case "regular pays the list price":
+        expect price_for(price: 1200, tier: Tier.Regular) == 1200
+    case "a member saves ten percent":
+        expect price_for(price: 1200, tier: Tier.Member) == 1080
+}

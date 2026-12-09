@@ -1,0 +1,48 @@
+module Stock
+
+pub enum Outcome { Sold, OutOfStock }
+
+pub fn opening() -> Dictionary<Int64, Int64>
+effects: none
+{
+    let mut copies: Dictionary<Int64, Int64> = Dictionary<Int64, Int64>.empty()
+    copies.add(key: 1, value: 2)
+    copies.add(key: 2, value: 1)
+    return move copies
+}
+
+pub fn sell(copies: Mut<Dictionary<Int64, Int64>>, id: Int64) -> Outcome
+effects: none
+{
+    if !copies.contains_key(key: id) {
+        return Outcome.OutOfStock
+    }
+    let left: Int64 = copies[id]
+    if left == 0 {
+        return Outcome.OutOfStock
+    }
+    copies[id] = left - 1
+    return Outcome.Sold
+}
+
+pub fn on_hand(copies: Ref<Dictionary<Int64, Int64>>, id: Int64) -> Int64
+effects: none
+{
+    if copies.contains_key(key: id) {
+        return copies[id]
+    }
+    return 0
+}
+
+test sell {
+    case "the last copy sells once":
+        let mut copies: Dictionary<Int64, Int64> = opening()
+        expect sell(copies: mut copies, id: 2) == Outcome.Sold
+        expect sell(copies: mut copies, id: 2) == Outcome.OutOfStock
+}
+
+test on_hand {
+    case "an unknown id has none":
+        let copies: Dictionary<Int64, Int64> = opening()
+        expect on_hand(copies: ref copies, id: 5) == 0
+}

@@ -1,13 +1,8 @@
 #include "azri/vm.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cerrno>
-#include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <stdexcept>
-#include <system_error>
 #include <utility>
 
 // The execution engine: frames, locals and destruction, control flow, calls,
@@ -87,113 +82,7 @@ using ir::Op;
 constexpr std::size_t kMaxFrames = 10000;  // reference §6.1
 constexpr int kPanicExit = 4;              // reference §8.2
 
-bool is_valid_utf8(std::string_view text) {
-    static constexpr std::array<std::uint32_t, 5> kSmallest{0, 0, 0x80, 0x800, 0x10000};
-    std::size_t index = 0;
-    while (index < text.size()) {
-        const auto lead = static_cast<unsigned char>(text[index]);
-        std::size_t length = 1;
-        std::uint32_t code = lead;
-        if (lead >= 0x80U) {
-            if ((lead & 0xE0U) == 0xC0U) {
-                length = 2;
-                code = lead & 0x1FU;
-            } else if ((lead & 0xF0U) == 0xE0U) {
-                length = 3;
-                code = lead & 0x0FU;
-            } else if ((lead & 0xF8U) == 0xF0U) {
-                length = 4;
-                code = lead & 0x07U;
-            } else {
-                return false;
-            }
-            if (index + length > text.size()) {
-                return false;
-            }
-            for (std::size_t k = 1; k < length; ++k) {
-                const auto next = static_cast<unsigned char>(text[index + k]);
-                if ((next & 0xC0U) != 0x80U) {
-                    return false;
-                }
-                code = (code << 6U) | (next & 0x3FU);
-            }
-            if (code < kSmallest[length] || code > 0x10FFFFU ||
-                (code >= 0xD800U && code <= 0xDFFFU)) {
-                return false;
-            }
-        }
-        index += length;
-    }
-    return true;
-}
-
-// Paths are UTF-8 on every platform; std::filesystem converts them on Windows.
-std::filesystem::path to_path(const std::string& text) {
-    std::u8string bytes;
-    bytes.reserve(text.size());
-    for (const char c : text) {
-        bytes.push_back(static_cast<char8_t>(c));
-    }
-    return std::filesystem::path(bytes);
-}
-
-Value io_error(std::uint32_t tag) {
-    std::vector<Value> payload;
-    payload.push_back(vm_detail::make_aggregate(tag, {}));
-    return vm_detail::make_aggregate(ir::kErrorTag, std::move(payload));
-}
-
-// The failed open reports its cause through errno on every supported C library.
-std::uint32_t io_error_tag(int code) {
-    if (code == ENOENT || code == ENOTDIR) {
-        return ir::kIoNotFoundTag;
-    }
-    if (code == EACCES || code == EPERM) {
-        return ir::kIoPermissionDeniedTag;
-    }
-    return ir::kIoOtherTag;
-}
-
-Value ok_value(Value value) {
-    std::vector<Value> payload;
-    payload.push_back(std::move(value));
-    return vm_detail::make_aggregate(ir::kOkTag, std::move(payload));
-}
-
-Value read_text_file(const std::string& path) {
-    const std::filesystem::path file = to_path(path);
-    std::error_code ignored;
-    if (std::filesystem::is_directory(file, ignored)) {
-        return io_error(ir::kIoOtherTag);
-    }
-    errno = 0;
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return io_error(io_error_tag(errno));
-    }
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    if (in.bad()) {
-        return io_error(ir::kIoOtherTag);
-    }
-    if (!is_valid_utf8(text)) {
-        return io_error(ir::kIoInvalidUtf8Tag);
-    }
-    return ok_value(vm_detail::make_string(std::move(text)));
-}
-
-Value write_text_file(const std::string& path, const std::string& text) {
-    errno = 0;
-    std::ofstream out(to_path(path), std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return io_error(io_error_tag(errno));
-    }
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    out.close();
-    if (!out) {
-        return io_error(ir::kIoOtherTag);
-    }
-    return ok_value(vm_detail::make_unit());
-}
+// read_text_file and write_text_file are in vm_files.cpp.
 
 bool truth(const Value& value) {
     if (value.kind != Kind::boolean) {
@@ -330,14 +219,26 @@ Value Machine::execute(std::uint32_t function) {
 Diagnostic Machine::report(const vm_detail::Panic& panic) {
     out_.flush();
     Diagnostic diagnostic{panic.code, Severity::panic, panic.message, panic.span, {}, std::nullopt};
-    const SourceFile file(module_.path, module_.text);
+    // The spans of a frame index the source of its function: in a linked program
+    // (modules M1-3) the module file that holds it (ir::Function::file).
+    std::vector<SourceFile> files;
+    files.reserve(module_.files.size() + 1);
+    for (std::uint32_t index = 0; index <= module_.files.size(); ++index) {
+        files.emplace_back(ir::file_path(module_, index), ir::file_text(module_, index));
+    }
+    const auto source_of = [&](std::size_t depth) -> const SourceFile& {
+        return depth == 0 ? files.front() : files[frames_[depth - 1]->function->file];
+    };
+    const SourceFile& file = source_of(frames_.size());
     if (hooks_.json_panic) {
         // One object, one line: the call stack is its notes, innermost first, one
         // `at <function>` note per frame, the same frames and spans as the text report.
         Diagnostic json = diagnostic;
         for (std::size_t depth = frames_.size(); depth > 0; --depth) {
             const Span where = depth == frames_.size() ? panic.span : frames_[depth]->call_span;
-            json.notes.push_back(Note{"at " + frames_[depth - 1]->function->name, where});
+            const SourceFile& frame_file = source_of(depth);
+            json.notes.push_back(Note{"at " + frames_[depth - 1]->function->name, where,
+                                      &frame_file == &file ? nullptr : &frame_file});
         }
         err_ << render_json(file, {json});
         err_.flush();
@@ -347,8 +248,9 @@ Diagnostic Machine::report(const vm_detail::Panic& panic) {
     // Innermost first: the panic site, then each caller at its call site.
     for (std::size_t depth = frames_.size(); depth > 0; --depth) {
         const Span where = depth == frames_.size() ? panic.span : frames_[depth]->call_span;
-        const LineColumn at = file.location(where.start);
-        text += "  at " + frames_[depth - 1]->function->name + " " + file.path() + ":" +
+        const SourceFile& frame_file = source_of(depth);
+        const LineColumn at = frame_file.location(where.start);
+        text += "  at " + frames_[depth - 1]->function->name + " " + frame_file.path() + ":" +
                 std::to_string(at.line) + ":" + std::to_string(at.column) + "\n";
     }
     err_ << text;
@@ -639,12 +541,13 @@ void Machine::host_builtin(const ir::Instruction& in) {
         }
         case Builtin::read_text_file: {
             const Value path = pop();
-            return push(read_text_file(vm_detail::view(path).text));
+            return push(vm_detail::read_text_file(vm_detail::view(path).text));
         }
         case Builtin::write_text_file: {
             const Value text = pop();
             const Value path = pop();
-            return push(write_text_file(vm_detail::view(path).text, vm_detail::view(text).text));
+            return push(vm_detail::write_text_file(vm_detail::view(path).text,
+                                                   vm_detail::view(text).text));
         }
         case Builtin::args: {
             Value list;

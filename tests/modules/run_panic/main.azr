@@ -1,0 +1,12 @@
+module Main
+
+use Tally
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: "before")
+    let each: Int64 = Tally.share(total: 10, people: 0)
+    print(text: each.to_string())
+    return ExitCode.Success
+}

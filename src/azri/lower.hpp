@@ -5,6 +5,7 @@
 
 #include "azri/ast.hpp"
 #include "azri/ir.hpp"
+#include "azri/program.hpp"
 #include "azri/resolve.hpp"
 #include "azri/source.hpp"
 #include "azri/typecheck.hpp"
@@ -42,10 +43,26 @@
 //
 // A tree that violates these preconditions is an internal compiler error:
 // lower throws std::logic_error naming the construct.
+//
+// A program of several modules (modules M1-3, program.hpp) is linked into one
+// ir::Module by lower_program. Every module is lowered as above in
+// Program::order (dependencies first, the root last): first the declarations of
+// every module, then the functions of every module, then the test cases of
+// every module. `M.f(...)` calls the one function of `f`, and a struct or enum
+// of another module has one declaration, so it is the same type everywhere.
+// Each function records its source file (ir::Function::file): 0 is the root,
+// whose path and text are Module::path and text; the other modules are
+// Module::files in that order. Their functions are named `M.f`; the root's keep
+// their own names. Loading a module runs nothing: there is no code outside
+// functions. A program of one module lowers exactly as `lower` lowers its root.
 namespace azri {
 
 ir::Module lower(const SourceFile& source, const ast::File& file, const ResolvedProgram& resolved,
                  const TypedProgram& typed);
+
+// `program` must have checked without an error (check_program), so every module
+// holds its tree, ResolvedProgram and TypedProgram.
+ir::Module lower_program(const Program& program);
 
 // The value of a STRING token, quotes included in `literal` (§1.4 escapes).
 std::string decode_string_literal(std::string_view literal);

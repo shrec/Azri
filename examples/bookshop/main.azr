@@ -1,0 +1,48 @@
+module Main
+
+use Catalog
+use Pricing
+use Stock
+
+fn outcome_text(outcome: Stock.Outcome) -> String
+effects: none
+{
+    match outcome {
+        Stock.Outcome.Sold => return "sold"
+        Stock.Outcome.OutOfStock => return "out of stock"
+    }
+}
+
+fn sell_line(copies: Mut<Dictionary<Int64, Int64>>, id: Int64, tier: Pricing.Tier) -> String
+effects: none
+{
+    let found: Option<Catalog.Book> = Catalog.book_by_id(id: id)
+    match found {
+        Some(book) => {
+            let price: Int64 = Catalog.sale_price(book: ref book, tier: tier)
+            let outcome: Stock.Outcome = Stock.sell(copies: mut copies, id: id)
+            let head: String = Catalog.genre_name(genre: book.genre).concat(other: " ")
+            let priced: String = head.concat(other: price.to_string()).concat(other: " ")
+            return priced.concat(other: outcome_text(outcome: outcome))
+        }
+        None => return "no book ".concat(other: id.to_string())
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let mut copies: Dictionary<Int64, Int64> = Stock.opening()
+    print(text: sell_line(copies: mut copies, id: 1, tier: Pricing.Tier.Member))
+    print(text: sell_line(copies: mut copies, id: 2, tier: Pricing.Tier.Regular))
+    print(text: sell_line(copies: mut copies, id: 2, tier: Pricing.Tier.Member))
+    print(text: sell_line(copies: mut copies, id: 7, tier: Pricing.Tier.Regular))
+    let left: Int64 = Stock.on_hand(copies: ref copies, id: 1)
+    print(text: "copies of book 1 left: ".concat(other: left.to_string()))
+    return ExitCode.Success
+}
+
+test outcome_text {
+    case "names a sale":
+        expect outcome_text(outcome: Stock.Outcome.Sold) == "sold"
+}

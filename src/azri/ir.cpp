@@ -119,8 +119,20 @@ Type make_decl_type(TypeKind kind, std::uint32_t decl) {
     return type;
 }
 
+const std::string& file_path(const Module& module, std::uint32_t file) {
+    return file == 0 ? module.path : module.files.at(file - 1).path;
+}
+
+const std::string& file_text(const Module& module, std::uint32_t file) {
+    return file == 0 ? module.text : module.files.at(file - 1).text;
+}
+
 std::optional<std::string> verify(const Module& module) {
     for (const Function& function : module.functions) {
+        if (function.file > module.files.size()) {
+            return "function '" + function.name + "': source file " +
+                   std::to_string(function.file) + " out of range";
+        }
         if (auto problem = check_function(module, function)) {
             return problem;
         }

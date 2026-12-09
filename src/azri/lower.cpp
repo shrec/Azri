@@ -120,7 +120,7 @@ ir::Function lower_callable(Context& cx, const ast::Item& item, const std::strin
     // reference bound to lookup()'s result when an argument is a temporary.
     const FunctionInfo* info =
         &lookup(cx.typed.functions, &item, "a function without checked types");
-    FunctionLowerer lowerer(cx, name, info->result);
+    FunctionLowerer lowerer(cx, cx.prefix + name, info->result);
     for (const ast::Param& param : params) {
         lowerer.param(param);
     }
@@ -227,9 +227,42 @@ std::size_t unicode_escape(std::string_view body, std::size_t at, std::string& o
 
 }  // namespace
 
+// Every declaration and function of every module is numbered before any is
+// lowered, so a call or a type that names an item of another module finds its
+// index. `files[i]` is the tree of `contexts[i]`, in dependency order.
+void lower_all(std::vector<Context>& contexts, const std::vector<const ast::File*>& files) {
+    if (contexts.size() != files.size()) {
+        internal_error("a module without its tree");
+    }
+    for (std::size_t i = 0; i < contexts.size(); ++i) {
+        number_items(contexts[i], *files[i]);
+    }
+    for (std::size_t i = 0; i < contexts.size(); ++i) {
+        fill_declarations(contexts[i], *files[i]);
+    }
+    for (std::size_t i = 0; i < contexts.size(); ++i) {
+        lower_functions(contexts[i], *files[i]);
+    }
+    for (std::size_t i = 0; i < contexts.size(); ++i) {
+        lower_tests(contexts[i], *files[i]);
+    }
+}
+
 Context::Context(const SourceFile& source_file, const ResolvedProgram& resolved_program,
-                 const TypedProgram& typed_program, ir::Module& target)
-    : source(source_file), resolved(resolved_program), typed(typed_program), module(target) {}
+                 const TypedProgram& typed_program, ir::Module& target, Links& links,
+                 std::uint32_t file_index, std::string name_prefix)
+    : source(source_file),
+      resolved(resolved_program),
+      typed(typed_program),
+      module(target),
+      file(file_index),
+      prefix(std::move(name_prefix)),
+      functions(links.functions),
+      structs(links.structs),
+      enums(links.enums),
+      semantics(links.semantics),
+      exit_code_enum(links.exit_code_enum),
+      io_error_enum(links.io_error_enum) {}
 
 ir::Type Context::ir_type(const Type& type) const {
     std::vector<ir::Type> args;
@@ -339,6 +372,7 @@ FunctionLowerer::FunctionLowerer(Context& context, std::string name, Type result
     : cx_(context), result_(std::move(result)) {
     fn_.name = std::move(name);
     fn_.result = cx_.ir_type(result_);
+    fn_.file = cx_.file;
 }
 
 void FunctionLowerer::param(const ast::Param& param) {
@@ -456,11 +490,43 @@ ir::Module lower(const SourceFile& source, const ast::File& file, const Resolved
     ir::Module module;
     module.path = source.path();
     module.text = std::string(source.text());
-    lower_detail::Context cx(source, resolved, typed, module);
-    lower_detail::number_items(cx, file);
-    lower_detail::fill_declarations(cx, file);
-    lower_detail::lower_functions(cx, file);
-    lower_detail::lower_tests(cx, file);
+    lower_detail::Links links;
+    std::vector<lower_detail::Context> contexts;
+    contexts.emplace_back(source, resolved, typed, module, links, 0, std::string());
+    lower_detail::lower_all(contexts, {&file});
+    return module;
+}
+
+ir::Module lower_program(const Program& program) {
+    if (program.modules.empty() || program.order.size() != program.modules.size()) {
+        lower_detail::internal_error("a program without its dependency order");
+    }
+    const ProgramModule& root = program.modules.front();
+    ir::Module module;
+    module.path = root.source->path();
+    module.text = std::string(root.source->text());
+    lower_detail::Links links;
+    std::vector<lower_detail::Context> contexts;
+    std::vector<const ast::File*> files;
+    contexts.reserve(program.order.size());
+    for (const std::size_t index : program.order) {
+        const ProgramModule& part = program.modules[index];
+        if (!part.file || !part.resolved || !part.typed) {
+            lower_detail::internal_error("a module of the program that did not check");
+        }
+        std::uint32_t file = 0;
+        std::string prefix;
+        if (index != 0) {
+            module.files.push_back(
+                ir::SourceText{part.source->path(), std::string(part.source->text())});
+            file = static_cast<std::uint32_t>(module.files.size());
+            prefix = part.name + ".";
+        }
+        contexts.emplace_back(*part.source, *part.resolved, *part.typed, module, links, file,
+                              std::move(prefix));
+        files.push_back(part.file.get());
+    }
+    lower_detail::lower_all(contexts, files);
     return module;
 }
 

@@ -1,0 +1,44 @@
+module Catalog
+
+use Pricing
+
+pub enum Genre { Novel, Poetry }
+
+pub struct Book { id: Int64, genre: Genre, list_price: Int64 }
+
+pub fn book_by_id(id: Int64) -> Option<Book>
+effects: none
+{
+    if id == 1 {
+        return Some(Book { id: 1, genre: Genre.Novel, list_price: 1200 })
+    } else if id == 2 {
+        return Some(Book { id: 2, genre: Genre.Poetry, list_price: 800 })
+    }
+    return None
+}
+
+pub fn genre_name(genre: Genre) -> String
+effects: none
+{
+    match genre {
+        Genre.Novel => return "novel"
+        Genre.Poetry => return "poetry"
+    }
+}
+
+pub fn sale_price(book: Ref<Book>, tier: Pricing.Tier) -> Int64
+effects: none
+{
+    return Pricing.price_for(price: book.list_price, tier: tier)
+}
+
+test book_by_id {
+    case "an unknown id finds nothing":
+        expect book_by_id(id: 9).is_none()
+}
+
+test sale_price {
+    case "a member pays less":
+        let book: Book = Book { id: 3, genre: Genre.Novel, list_price: 1000 }
+        expect sale_price(book: ref book, tier: Pricing.Tier.Member) == 900
+}

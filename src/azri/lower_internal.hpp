@@ -22,22 +22,38 @@ namespace azri::lower_detail {
 // An input that breaks lower's preconditions: throws std::logic_error.
 [[noreturn]] void internal_error(std::string_view problem);
 
-// Module-wide tables: the checked program and the index of every declaration
-// inside the ir::Module under construction.
-struct Context {
-    Context(const SourceFile& source_file, const ResolvedProgram& resolved_program,
-            const TypedProgram& typed_program, ir::Module& target);
-
-    const SourceFile& source;
-    const ResolvedProgram& resolved;
-    const TypedProgram& typed;
-    ir::Module& module;
+// The index of every declaration inside the ir::Module under construction,
+// shared by the Context of every module linked into it (modules M1-3): an item
+// of another module, which a call or a type names, has its index here.
+struct Links {
     std::unordered_map<const ast::Item*, std::uint32_t> functions;  // fn and entry items
     std::unordered_map<const ast::Item*, std::uint32_t> structs;
     std::unordered_map<const ast::Item*, std::uint32_t> enums;
     std::unordered_map<const ast::Item*, std::uint32_t> semantics;
     std::optional<std::uint32_t> exit_code_enum;  // appended on the first ExitCode name()
     std::optional<std::uint32_t> io_error_enum;   // appended on the first IoError name()
+};
+
+// Module-wide tables: the checked module and the shared Links. `file` is the
+// ir::Function::file of its functions; `prefix` starts their names (empty for
+// the root, `Ledger.` for the module Ledger of a program).
+struct Context {
+    Context(const SourceFile& source_file, const ResolvedProgram& resolved_program,
+            const TypedProgram& typed_program, ir::Module& target, Links& links,
+            std::uint32_t file_index, std::string name_prefix);
+
+    const SourceFile& source;
+    const ResolvedProgram& resolved;
+    const TypedProgram& typed;
+    ir::Module& module;
+    std::uint32_t file;
+    std::string prefix;
+    std::unordered_map<const ast::Item*, std::uint32_t>& functions;
+    std::unordered_map<const ast::Item*, std::uint32_t>& structs;
+    std::unordered_map<const ast::Item*, std::uint32_t>& enums;
+    std::unordered_map<const ast::Item*, std::uint32_t>& semantics;
+    std::optional<std::uint32_t>& exit_code_enum;
+    std::optional<std::uint32_t>& io_error_enum;
 
     ir::Type ir_type(const Type& type) const;
     const Type& type_of(const ast::Expr& expr) const;
@@ -46,6 +62,10 @@ struct Context {
     // The Module::enums index that `name()` on `type` reads its variant names from.
     std::uint32_t enum_decl(const Type& type);
 };
+
+// Lowers every module into the one ir::Module of `contexts` (lower.cpp):
+// `files[i]` is the tree of `contexts[i]`, dependencies first.
+void lower_all(std::vector<Context>& contexts, const std::vector<const ast::File*>& files);
 
 // The runtime tag of a variant: the IR fixes Option's tags (None 0, Some 1),
 // every other enum uses the declaration index.

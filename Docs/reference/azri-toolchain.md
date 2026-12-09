@@ -135,9 +135,10 @@ azri mcp   [<dir>]
 - Layout (AZ-E0007, §1.8) is the last stage: it runs only when every other stage reported no error [proposal]. A layout difference never causes a false error in another stage, so checking it first would only hide real errors behind one that `azri fmt` removes; checked last, it costs at most one extra round. Like every error, AZ-E0007 stops `run` and `test`.
 - The run-only AZ-E0701 (no `entry main`) belongs to the types stage of `run` [proposal].
 - `run` always performs the full check first and executes only when no error remains [spec]. `program-args` reach the program through `args()` [proposal].
-- `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
+- `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal]; in a program of several modules, module by module in dependency order (below).
 - A hole is a task for `check` (AZ-H0001, §7.4) and a refusal for `run` and `test` (AZ-E0111) [proposal]. The hole report is the last stage, after layout, and runs only for a program without errors, so `azri fmt` and `check` never block on a hole.
-- The file a command names is the root of a program: the root plus every module it reaches through `use` lines, all in the root's directory (`use Ledger` names `ledger.azr`; modules, `Docs/specs/2026-12-08-azri-modules-m1.md` D1, D5) [proposal]. Each module is read and parsed once; loading belongs to the syntax stage (AZ-E0207, AZ-E0209). Every later stage runs over every module, dependencies first, and only when no module had an error in an earlier stage. Diagnostics are printed in one rendering per file, the root's first, so every line names its file; a diagnostic about an item of another module also gives the definition's `file:line` (D10). A root without `use` lines reads no other file and gives exactly the output of a one-file program. `run` and `test` check the program the same way; one of several modules that checks clean is then refused with one `azri:` line on stderr and exit 1, and no part of it runs, until lowering links several modules (M1-3).
+- The file a command names is the root of a program: the root plus every module it reaches through `use` lines, all in the root's directory (`use Ledger` names `ledger.azr`; modules, `Docs/specs/2026-12-08-azri-modules-m1.md` D1, D5) [proposal]. Each module is read and parsed once; loading belongs to the syntax stage (AZ-E0207, AZ-E0209). Every later stage runs over every module, dependencies first, and only when no module had an error in an earlier stage. Diagnostics are printed in one rendering per file, the root's first, so every line names its file; a diagnostic about an item of another module also gives the definition's `file:line` (D10). A root without `use` lines reads no other file and gives exactly the output of a one-file program. `run` and `test` check the program the same way.
+- `run` and `test` then link every module of a clean program into one image (modules M1-3) [proposal]: `M.f(...)` calls `f` of the module `M`, and a struct or enum of another module is the same type at run time, so its values compare, match and move as within one file. Loading a module runs nothing (D11): a module holds only items, so no code runs before `entry main` or a test case. `run` starts the root's `entry main`; no other module may hold one (AZ-E0212). A panic report gives, for the panic and for every frame of its call stack, the `file:line` in the module file that holds that code, and the frame of a function of another module is named `M.f` (a test case's frame keeps its one-file name, `test f "label"`, and its `file:line` names its module); under `--json` each frame's note spans its own file. `test` runs the cases of every module, dependencies first (the dependency order of the `use` graph, depth first along the `use` lines, the root last), each module's cases in source order; zero executed is still not a pass.
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
 - The source path must end in `.azr` [spec: owner decision].
 - `skeleton` inserts the structure of a tested template into a function whose body is `hole`, deterministically; §8.5 is its contract [proposal].
@@ -149,7 +150,7 @@ azri mcp   [<dir>]
 | Code | Meaning | Tag |
 |---|---|---|
 | 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version`. mcp: stdin ended. skeleton: inserted, or `--list` or `--show` printed | [proposal] |
-| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. run, test: a program of several modules that checks clean, which they do not run yet (§8.1). mcp: stdout failed. skeleton: refused, nothing changed | [proposal]; "zero executed is not a pass" [spec §6.8] |
+| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. mcp: stdout failed. skeleton: refused, nothing changed | [proposal]; "zero executed is not a pass" [spec §6.8] |
 | 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode; for skeleton also a template name that is not in the catalog | [proposal] |
 | 3 | at least one error diagnostic; nothing was executed | [proposal] |
 | 4 | runtime panic | [proposal] |
@@ -174,6 +175,14 @@ error[AZ-E0101]: calc.azr:12:24-12:30: an arm takes a block, `return`, an assign
 ```text
 pass calculate "precedence"
 fail calculate "division by zero" at calc.azr:41:9
+test result: 1 passed, 1 failed, 2 executed
+```
+
+- In a program of several modules (§8.1) the report names each case's file [proposal]: a failed case keeps ` at <file>:<line>:<column>` of its `expect`, in its own module file, and every other line ends with ` in <file>`. A module's file is spelled as it was read, the root's directory as the command wrote it followed by the file name. A program of one module prints exactly the lines above. Example, `azri test shop/main.azr` where `shop/gauge.azr` holds the cases:
+
+```text
+pass double "right" in shop/gauge.azr
+fail double "wrong" at shop/gauge.azr:13:9
 test result: 1 passed, 1 failed, 2 executed
 ```
 
@@ -205,6 +214,29 @@ A tokenizer plus a recursive-descent evaluator for integer expressions. It uses 
 pass calculate "precedence"
 pass calculate "division by zero"
 test result: 2 passed, 0 failed, 2 executed
+```
+
+`examples/bookshop/main.azr` is the reference program of several modules (§8.1): the root `Main` uses `Catalog`, `Pricing` and `Stock`, and `Catalog` uses `Pricing`. Across modules it calls `pub` functions, builds and matches `pub` structs and enums (`Catalog.Book`, `Pricing.Tier.Member`, `Stock.Outcome.Sold`) and lends a `Dictionary<Int64, Int64>` to another module's functions; each module has a test block. `azri check examples/bookshop/main.azr` prints nothing and exits 0. `azri run examples/bookshop/main.azr` exits 0 with empty stderr and prints exactly:
+
+```text
+novel 1080 sold
+poetry 800 sold
+poetry 720 out of stock
+no book 7
+copies of book 1 left: 1
+```
+
+`azri test examples/bookshop/main.azr` exits 0 and prints, the dependencies first:
+
+```text
+pass price_for "regular pays the list price" in examples/bookshop/pricing.azr
+pass price_for "a member saves ten percent" in examples/bookshop/pricing.azr
+pass book_by_id "an unknown id finds nothing" in examples/bookshop/catalog.azr
+pass sale_price "a member pays less" in examples/bookshop/catalog.azr
+pass sell "the last copy sells once" in examples/bookshop/stock.azr
+pass on_hand "an unknown id has none" in examples/bookshop/stock.azr
+pass outcome_text "names a sale" in examples/bookshop/main.azr
+test result: 7 passed, 0 failed, 7 executed
 ```
 
 ### 8.5 `azri skeleton`: the template store

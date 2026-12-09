@@ -219,6 +219,12 @@ Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>&
 // one); AZ-P0013 at `span` when there is none.
 Value& dictionary_entry(Value& dictionary, const Value& key, Span span);
 
+// The host file built-ins of reference §4.6, in vm_files.cpp: the
+// Result<String, IoError> of reading `path` and the Result<Unit, IoError> of
+// writing `text` to it. Paths are UTF-8 on every platform.
+Value read_text_file(const std::string& path);
+Value write_text_file(const std::string& path, const std::string& text);
+
 // `==` on dictionaries: the same keys with equal values, in any order.
 bool dictionaries_equal(const Value& left, const Value& right);
 

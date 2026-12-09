@@ -1,5 +1,6 @@
-// Modules (M1-2, Docs/specs/2026-12-08-azri-modules-m1.md §3-§5): the program
-// loader and the resolver across modules, on the programs of tests/modules/.
+// Modules (M1-2, M1-3, Docs/specs/2026-12-08-azri-modules-m1.md §3-§5): the
+// program loader and the resolver across modules, on the programs of
+// tests/modules/, and the lowering that links a program into one image.
 // Each of AZ-E0207 to AZ-E0212 has a failing program and a passing neighbour;
 // every failing check names the exact code, file and span, and the fix where §4
 // gives one. A directory holds the roots of one code and the modules they use.
@@ -19,6 +20,8 @@
 #include "azri/cli.hpp"
 #include "azri/diag.hpp"
 #include "azri/driver.hpp"
+#include "azri/ir.hpp"
+#include "azri/lower.hpp"
 #include "azri/program.hpp"
 #include "azri/source.hpp"
 
@@ -135,15 +138,68 @@ TEST_CASE("a program of three modules checks clean across modules") {
     }
 }
 
-TEST_CASE("run and test refuse a program of several modules and run no part of it") {
+TEST_CASE("lowering links every module of a program into one image (M1-3)") {
     const azri::SourceFile root = load("three/main.azr");
-    for (const azri::Command command : {azri::Command::run, azri::Command::test}) {
-        std::ostringstream out;
-        std::ostringstream err;
-        CHECK(azri::run_command(command, root, {}, false, out, err) == 1);
-        CHECK(out.str().empty());
-        CHECK(err.str().find("several modules is not supported yet") != std::string::npos);
+    const azri::Program program = azri::check_program(root, azri::CheckMode::run);
+    CAPTURE(listing(program));
+    REQUIRE_FALSE(program.has_errors());
+    const azri::ir::Module module = azri::lower_program(program);
+    CHECK_FALSE(azri::ir::verify(module).has_value());
+    // Program::order is Ledger, Books, Main: the root keeps file 0 (`path`,
+    // `text`), the others follow in that order.
+    CHECK(module.path == root.path());
+    REQUIRE(module.files.size() == 2);
+    CHECK(file_name(module.files[0].path) == "ledger.azr");
+    CHECK(file_name(module.files[1].path) == "books.azr");
+    const std::vector<std::string> names{"Ledger.make_entry", "Ledger.signed",
+                                         "Books.sale_entry", "describe", "main"};
+    const std::vector<std::uint32_t> files{1, 1, 2, 0, 0};
+    REQUIRE(module.functions.size() == names.size());
+    for (std::size_t index = 0; index < names.size(); ++index) {
+        CHECK(module.functions[index].name == names[index]);
+        CHECK(module.functions[index].file == files[index]);
     }
+    REQUIRE(module.entry.has_value());
+    CHECK(*module.entry == 4);
+    // One declaration per type, whichever module names it: Entry and Sale, Kind,
+    // Amount. Entry's `kind` field is the one Kind.
+    REQUIRE(module.structs.size() == 2);
+    CHECK(module.structs[0].name == "Entry");
+    CHECK(module.structs[1].name == "Sale");
+    REQUIRE(module.enums.size() == 1);
+    CHECK(module.enums[0].name == "Kind");
+    CHECK(module.semantics.size() == 1);
+    REQUIRE_FALSE(module.structs[0].fields.empty());
+    CHECK(module.structs[0].fields[0].type.kind == azri::ir::TypeKind::user_enum);
+    CHECK(module.structs[0].fields[0].type.decl == 0);
+    // `M.f(...)` calls the one function of f.
+    const auto calls = [&](std::size_t caller, std::uint32_t callee) {
+        for (const azri::ir::Instruction& instruction : module.functions[caller].code) {
+            if (instruction.op == azri::ir::Op::call && instruction.a == callee) {
+                return true;
+            }
+        }
+        return false;
+    };
+    CHECK(calls(2, 0));  // Books.sale_entry -> Ledger.make_entry
+    CHECK(calls(4, 2));  // main -> Books.sale_entry
+    CHECK(calls(4, 1));  // main -> Ledger.signed
+    CHECK(calls(4, 3));  // main -> describe
+}
+
+TEST_CASE("run and test execute a program of several modules") {
+    const azri::SourceFile root = load("three/main.azr");
+    std::ostringstream out;
+    std::ostringstream err;
+    CHECK(azri::run_command(azri::Command::run, root, {}, false, out, err) == 0);
+    CHECK(out.str() == "income\n25\n");
+    CHECK(err.str().empty());
+    // No module has a test case: zero executed is still not a pass.
+    std::ostringstream test_out;
+    std::ostringstream test_err;
+    CHECK(azri::run_command(azri::Command::test, root, {}, false, test_out, test_err) == 1);
+    CHECK(test_out.str() == "test result: 0 passed, 0 failed, 0 executed\n");
+    CHECK(test_err.str().empty());
 }
 
 TEST_CASE("a root without use lines checks exactly like check_source") {

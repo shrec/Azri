@@ -125,7 +125,7 @@ void append_text_diagnostic(std::string& out, const SourceFile& file,
     }
     for (const Note& note : diagnostic.notes) {
         out += "  note: ";
-        out += span_text(file, note.span);
+        out += span_text(note.source != nullptr ? *note.source : file, note.span);
         out += ": ";
         out += note.message;
         out += '\n';
@@ -177,7 +177,8 @@ void append_json_notes(std::string& out, const SourceFile& file,
         out += "{\"message\":";
         append_json_string(out, notes[i].message);
         out += ",\"span\":";
-        append_json_span(out, file, notes[i].span);
+        append_json_span(out, notes[i].source != nullptr ? *notes[i].source : file,
+                         notes[i].span);
         out += '}';
     }
     out += ']';

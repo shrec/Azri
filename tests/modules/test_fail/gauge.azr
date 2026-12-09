@@ -1,0 +1,14 @@
+module Gauge
+
+pub fn double(value: Int64) -> Int64
+effects: none
+{
+    return value + value
+}
+
+test double {
+    case "right":
+        expect double(value: 2) == 4
+    case "wrong":
+        expect double(value: 2) == 5
+}

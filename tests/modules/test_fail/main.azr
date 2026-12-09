@@ -1,0 +1,10 @@
+module Main
+
+use Gauge
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Gauge.double(value: 3).to_string())
+    return ExitCode.Success
+}

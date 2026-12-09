@@ -3,6 +3,7 @@
 // when the test ends.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -600,4 +601,107 @@ TEST_CASE("AZ-W0002 a file changed outside the edit API warns and never changes 
     CHECK(json.err.find("AZ-W0002") != std::string::npos);
     // A file no receipt lists stays silent.
     CHECK(cli({"check", other}).err.empty());
+}
+
+namespace {
+
+// Programs of several modules (modules M1-3, reference §8.1).
+constexpr std::string_view kBookshopStdout =
+    "novel 1080 sold\n"
+    "poetry 800 sold\n"
+    "poetry 720 out of stock\n"
+    "no book 7\n"
+    "copies of book 1 left: 1\n";
+
+// The root `main.azr` of a program below the source tree, spelled with the
+// platform's separator (`\` on Windows, `/` elsewhere), and the directory prefix
+// that every module path of its program starts with.
+struct Root {
+    std::string path;
+    std::string prefix;
+};
+
+Root module_root(std::initializer_list<const char*> directories) {
+    fs::path path(AZRI_SOURCE_DIR);
+    for (const char* directory : directories) {
+        path /= directory;
+    }
+    path /= "main.azr";
+    const std::string text = path.string();
+    return Root{text, text.substr(0, text.size() - std::string_view("main.azr").size())};
+}
+
+}  // namespace
+
+TEST_CASE("run examples/bookshop/main.azr links its modules and prints the expected stdout") {
+    const Root root = module_root({"examples", "bookshop"});
+    const Outcome outcome = cli({"run", root.path});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.out == kBookshopStdout);
+    CHECK(outcome.err.empty());
+    const Outcome check = cli({"check", root.path});
+    CHECK(check.code == 0);
+    CHECK(check.out.empty());
+    CHECK(check.err.empty());
+}
+
+TEST_CASE("test examples/bookshop/main.azr runs every module's cases, dependencies first") {
+    // Program::order: Pricing, then Catalog (which uses Pricing), then Stock, then
+    // the root; each module's cases in source order, each line naming its file.
+    const Root root = module_root({"examples", "bookshop"});
+    const std::string pricing = root.prefix + "pricing.azr";
+    const std::string catalog = root.prefix + "catalog.azr";
+    const std::string stock = root.prefix + "stock.azr";
+    const Outcome outcome = cli({"test", root.path});
+    CHECK(outcome.code == 0);
+    CHECK(outcome.out ==
+          "pass price_for \"regular pays the list price\" in " + pricing + "\n" +
+              "pass price_for \"a member saves ten percent\" in " + pricing + "\n" +
+              "pass book_by_id \"an unknown id finds nothing\" in " + catalog + "\n" +
+              "pass sale_price \"a member pays less\" in " + catalog + "\n" +
+              "pass sell \"the last copy sells once\" in " + stock + "\n" +
+              "pass on_hand \"an unknown id has none\" in " + stock + "\n" +
+              "pass outcome_text \"names a sale\" in " + root.path + "\n" +
+              "test result: 7 passed, 0 failed, 7 executed\n");
+    CHECK(outcome.err.empty());
+}
+
+TEST_CASE("a panic in a module other than the root gives that module's file:line") {
+    const Root root = module_root({"tests", "modules", "run_panic"});
+    const std::string tally = root.prefix + "tally.azr";
+    const Outcome text = cli({"run", root.path});
+    CHECK(text.code == 4);
+    CHECK(text.out == "before\n");
+    CAPTURE(text.err);
+    CHECK(text.err.find("panic[AZ-P0002]: " + tally + ":6:") == 0);
+    CHECK(text.err.find("\n  at Tally.share " + tally + ":6:") != std::string::npos);
+    CHECK(text.err.find("\n  at main " + root.path + ":9:") != std::string::npos);
+    // Under --json each frame's note spans its own file.
+    const Outcome json = cli({"run", "--json", root.path});
+    CHECK(json.code == 4);
+    const std::vector<std::string> lines = lines_of(json.err);
+    REQUIRE(lines.size() == 1);
+    const std::string& line = lines.front();
+    const std::size_t inner = line.find("\"message\":\"at Tally.share\"");
+    const std::size_t outer = line.find("\"message\":\"at main\"");
+    REQUIRE(inner != std::string::npos);
+    REQUIRE(outer != std::string::npos);
+    CHECK(line.find("tally.azr\",\"start\"", inner) < outer);
+    CHECK(line.find("main.azr\",\"start\"", outer) != std::string::npos);
+}
+
+TEST_CASE("a failing case in a module other than the root is reported with its file") {
+    const Root root = module_root({"tests", "modules", "test_fail"});
+    const std::string gauge = root.prefix + "gauge.azr";
+    const std::string text = read_bytes(gauge);
+    REQUIRE_FALSE(text.empty());
+    const azri::LineColumn at = azri::SourceFile(gauge, text).location(
+        static_cast<std::uint32_t>(text.find("expect double(value: 2) == 5")));
+    const Outcome outcome = cli({"test", root.path});
+    CHECK(outcome.code == 1);
+    CHECK(outcome.out == "pass double \"right\" in " + gauge + "\n" + "fail double \"wrong\" at " +
+                             gauge + ":" + std::to_string(at.line) + ":" +
+                             std::to_string(at.column) + "\n" +
+                             "test result: 1 passed, 1 failed, 2 executed\n");
+    CHECK(outcome.err.empty());
 }

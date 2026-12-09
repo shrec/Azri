@@ -250,6 +250,7 @@ struct Function {
     std::vector<Local> locals;
     Type result;
     std::vector<Instruction> code;
+    std::uint32_t file = 0;  // the source its spans index, see file_path
 };
 
 struct StructDecl {
@@ -276,6 +277,12 @@ struct TestCase {
     std::uint32_t function = 0;
 };
 
+// The source of a module of a linked program other than the root.
+struct SourceText {
+    std::string path;
+    std::string text;
+};
+
 struct Module {
     std::string path;  // the source path as given on the command line (§7.1)
     std::string text;  // the source text, for panic locations
@@ -285,11 +292,19 @@ struct Module {
     std::vector<Function> functions;
     std::optional<std::uint32_t> entry;  // `entry main`, no parameters
     std::vector<TestCase> tests;         // in source order
+    // A program of several modules (modules M1-3) is linked into one Module:
+    // `path` and `text` are the root's, `files` the other modules' in link order.
+    std::vector<SourceText> files;
 };
 
+// The source of Function::file `file`: 0 is the root (`path`, `text`), n is
+// `files[n - 1]`. Throws std::out_of_range for an index past `files`.
+const std::string& file_path(const Module& module, std::uint32_t file);
+const std::string& file_text(const Module& module, std::uint32_t file);
+
 // Structural check of operand ranges: local slots, jump and branch targets,
-// called functions, enum indexes, entry and test functions. Returns the first
-// problem found, or nothing when the module is well formed.
+// called functions, enum indexes, entry and test functions, source files.
+// Returns the first problem found, or nothing when the module is well formed.
 std::optional<std::string> verify(const Module& module);
 
 // Instruction constructors.

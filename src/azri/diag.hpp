@@ -28,6 +28,10 @@ struct Fix {
 struct Note {
     std::string message;
     Span span;
+    // The file `span` is in when it is not the diagnostic's own: a frame of a
+    // panic's call stack in another module of a program (modules M1-3). It
+    // must outlive the rendering. `{}`: two-member initializers stay warning-free.
+    const SourceFile* source{};
 };
 
 struct Diagnostic {
