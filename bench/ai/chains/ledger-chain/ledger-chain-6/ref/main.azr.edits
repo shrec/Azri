@@ -1,0 +1,12 @@
+<<<<<<< FIND
+            transactions.push(Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
+=======
+            let made: Transaction = Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() }
+            if cents == 0 {
+                return Error(Problem { line: number, reason: "zero amount" })
+            }
+            if (cents < 0) && (classify(transaction: ref made) == "refund") {
+                return Error(Problem { line: number, reason: "refund must be positive" })
+            }
+            transactions.push(move made)
+>>>>>>> REPLACE

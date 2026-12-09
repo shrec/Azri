@@ -1,0 +1,27 @@
+<<<<<<< FIND
+    return category.size() > 7 && category.substr(0, 7) == "refund:";
+}
+=======
+    return category.size() > 7 && category.substr(0, 7) == "refund:";
+}
+
+// The category a line counts in: the refunded category for a refund.
+std::string effective_category(const Transaction& transaction) {
+    if (is_refund(transaction.category)) {
+        return transaction.category.substr(7);
+    }
+    return transaction.category;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            insert_sorted(names, transaction.category);
+=======
+            insert_sorted(names, effective_category(transaction));
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category == category) {
+=======
+        if (effective_category(transaction) == category) {
+>>>>>>> REPLACE

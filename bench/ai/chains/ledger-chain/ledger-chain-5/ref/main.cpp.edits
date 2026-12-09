@@ -1,0 +1,42 @@
+<<<<<<< FIND
+// Prints the spending of every budget category against its limit.
+=======
+// Command refunds: the refund lines with the category they refund.
+int run_refunds(const std::vector<Transaction>& transactions) {
+    std::int64_t found = 0;
+    for (const Transaction& transaction : transactions) {
+        if (classify(transaction) == "refund") {
+            std::cout << transaction.date << " " << transaction.account << " "
+                      << effective_category(transaction) << " " << format_cents(transaction.cents)
+                      << "\n";
+            found = found + 1;
+        }
+    }
+    if (found == 0) {
+        std::cout << "no refunds\n";
+    }
+    return 0;
+}
+
+// Prints the spending of every budget category against its limit.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary") {
+=======
+    if (name == "check" || name == "balance" || name == "categories" || name == "summary" ||
+        name == "refunds") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+=======
+    if (command == "summary") {
+        return run_summary(transactions);
+    }
+    if (command == "refunds") {
+        return run_refunds(transactions);
+    }
+>>>>>>> REPLACE

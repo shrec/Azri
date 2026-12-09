@@ -1,0 +1,18 @@
+<<<<<<< FIND
+    std::int64_t income = 0;
+    std::int64_t expenses = 0;
+    for (const Transaction& transaction : transactions) {
+        const std::string prefix = transaction.date.substr(0, 7);
+        if (prefix == month && classify(transaction) != "transfer") {
+            if (transaction.cents > 0) {
+                income = income + transaction.cents;
+            } else {
+                expenses = expenses + transaction.cents;
+            }
+        }
+    }
+=======
+    const std::int64_t income = sum_kind(transactions, month, "income");
+    const std::int64_t expenses =
+        sum_kind(transactions, month, "expense") + sum_kind(transactions, month, "refund");
+>>>>>>> REPLACE

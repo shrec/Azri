@@ -1,0 +1,18 @@
+<<<<<<< FIND
+def insert_sorted(names, name):
+=======
+def is_refund(category):
+    """Tells whether category is a refund: refund: followed by a non-empty name."""
+    return len(category) > 7 and category[0:7] == "refund:"
+
+
+def insert_sorted(names, name):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer":
+            if transaction.cents > 0:
+=======
+        if transaction.category != "transfer":
+            if transaction.cents > 0 and not is_refund(transaction.category):
+>>>>>>> REPLACE

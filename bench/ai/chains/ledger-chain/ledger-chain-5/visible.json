@@ -1,0 +1,3 @@
+[
+  {"name": "refunds-list", "args": ["refunds", "stmt.txt"], "files": {"stmt.txt": "2026-03-01 checking 1000.00 salary\n2026-03-02 card -40.00 food\n2026-03-05 card 12.50 refund:food\n2026-03-07 savings 4.00 refund:gift\n2026-03-09 card -15.00 fun\n"}, "stdout": "2026-03-05 card food 12.50\n2026-03-07 savings gift 4.00\n", "exit": 0}
+]

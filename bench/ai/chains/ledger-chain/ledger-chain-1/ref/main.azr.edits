@@ -1,0 +1,19 @@
+<<<<<<< FIND
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+=======
+fn is_refund(category: Ref<String>) -> Bool
+effects: none
+{
+    return (category.length() > 7) && (category.slice(0, 7) == "refund:")
+}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer" {
+            if transaction.cents > 0 {
+=======
+        if transaction.category != "transfer" {
+            if (transaction.cents > 0) && (!is_refund(category: ref transaction.category)) {
+>>>>>>> REPLACE

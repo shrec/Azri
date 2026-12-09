@@ -1,0 +1,24 @@
+<<<<<<< FIND
+    return len(category) > 7 and category[0:7] == "refund:"
+=======
+    return len(category) > 7 and category[0:7] == "refund:"
+
+
+def effective_category(transaction):
+    """The category a line counts in: the refunded category for a refund."""
+    if is_refund(transaction.category):
+        return transaction.category[7:]
+    return transaction.category
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            insert_sorted(names, transaction.category)
+=======
+            insert_sorted(names, effective_category(transaction))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category == category:
+=======
+        if effective_category(transaction) == category:
+>>>>>>> REPLACE

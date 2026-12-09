@@ -1,0 +1,10 @@
+<<<<<<< FIND
+    transactions.append(Transaction(fields[0], fields[1], amount, fields[3]))
+=======
+    made = Transaction(fields[0], fields[1], amount, fields[3])
+    if amount == 0:
+        return Problem(number, "zero amount")
+    if amount < 0 and classify(made) == "refund":
+        return Problem(number, "refund must be positive")
+    transactions.append(made)
+>>>>>>> REPLACE

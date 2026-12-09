@@ -1,0 +1,79 @@
+<<<<<<< FIND
+    return transaction.category.clone()
+}
+=======
+    return transaction.category.clone()
+}
+
+fn classify(transaction: Ref<Transaction>) -> String
+effects: none
+{
+    if effective_category(transaction: transaction) == "transfer" {
+        return "transfer"
+    }
+    if is_refund(category: ref transaction.category) {
+        return "refund"
+    }
+    if transaction.cents > 0 {
+        return "income"
+    }
+    return "expense"
+}
+
+fn sum_kind(transactions: Ref<Vector<Transaction>>, prefix: String, kind: String) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if (transaction.date.slice(0, prefix.length()) == prefix) && (classify(transaction: transaction) == kind) {
+            total = total + transaction.cents
+        }
+    }
+    return total
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer" {
+            insert_sorted(names: mut names, name: effective_category(transaction: transaction))
+=======
+        if classify(transaction: transaction) != "transfer" {
+            insert_sorted(names: mut names, name: effective_category(transaction: transaction))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (prefix == month.value) && (transaction.category != "transfer") {
+=======
+        if (prefix == month.value) && (classify(transaction: transaction) != "transfer") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        let usable: Bool = (!taken[index]) && (cents < 0) && (transactions[index].category != "transfer")
+=======
+        let usable: Bool = (!taken[index]) && (cents < 0) && (classify(transaction: ref transactions[index]) != "transfer")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut income: Int64 = 0
+    let mut expenses: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.date < first {
+=======
+    for transaction: Ref<Transaction> in transactions {
+        if transaction.date < first {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer" {
+            if (transaction.cents > 0) && (!is_refund(category: ref transaction.category)) {
+                income = income + transaction.cents
+            } else {
+                expenses = expenses + transaction.cents
+            }
+        }
+    }
+=======
+    }
+    let income: Int64 = sum_kind(transactions: transactions, prefix: "", kind: "income")
+    let expenses: Int64 = sum_kind(transactions: transactions, prefix: "", kind: "expense") + sum_kind(transactions: transactions, prefix: "", kind: "refund")
+>>>>>>> REPLACE

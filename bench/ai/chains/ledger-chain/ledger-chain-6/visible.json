@@ -1,0 +1,3 @@
+[
+  {"name": "zero-amount", "args": ["check", "stmt.txt"], "files": {"stmt.txt": "2026-03-01 checking 100.00 salary\n2026-03-02 card 0.00 food\n"}, "stdout": "error line 2: zero amount\n", "exit": 1}
+]

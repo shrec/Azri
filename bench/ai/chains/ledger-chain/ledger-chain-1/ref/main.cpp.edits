@@ -1,0 +1,18 @@
+<<<<<<< FIND
+// Inserts name into the sorted names unless it is already there.
+=======
+// Tells whether category is a refund: refund: followed by a non-empty name.
+bool is_refund(const std::string& category) {
+    return category.size() > 7 && category.substr(0, 7) == "refund:";
+}
+
+// Inserts name into the sorted names unless it is already there.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category != "transfer") {
+            if (transaction.cents > 0) {
+=======
+        if (transaction.category != "transfer") {
+            if (transaction.cents > 0 && !is_refund(transaction.category)) {
+>>>>>>> REPLACE

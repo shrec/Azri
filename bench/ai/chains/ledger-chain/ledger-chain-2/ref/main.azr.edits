@@ -1,0 +1,28 @@
+<<<<<<< FIND
+    return (category.length() > 7) && (category.slice(0, 7) == "refund:")
+}
+=======
+    return (category.length() > 7) && (category.slice(0, 7) == "refund:")
+}
+
+fn effective_category(transaction: Ref<Transaction>) -> String
+effects: none
+{
+    if is_refund(category: ref transaction.category) {
+        return transaction.category.slice(7, transaction.category.length())
+    }
+    return transaction.category.clone()
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            insert_sorted(names: mut names, name: transaction.category.clone())
+=======
+            insert_sorted(names: mut names, name: effective_category(transaction: transaction))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category == category.value {
+=======
+        if effective_category(transaction: transaction) == category.value {
+>>>>>>> REPLACE

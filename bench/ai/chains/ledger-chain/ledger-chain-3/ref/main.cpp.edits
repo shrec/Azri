@@ -1,0 +1,79 @@
+<<<<<<< FIND
+    return transaction.category;
+}
+=======
+    return transaction.category;
+}
+
+// The kind of a line: transfer, refund, income or expense.
+std::string classify(const Transaction& transaction) {
+    if (effective_category(transaction) == "transfer") {
+        return "transfer";
+    }
+    if (is_refund(transaction.category)) {
+        return "refund";
+    }
+    if (transaction.cents > 0) {
+        return "income";
+    }
+    return "expense";
+}
+
+// The sum of the amounts of one kind of line whose date starts with prefix.
+std::int64_t sum_kind(const std::vector<Transaction>& transactions, const std::string& prefix,
+                      const std::string& kind) {
+    std::int64_t total = 0;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.date.substr(0, prefix.size()) == prefix && classify(transaction) == kind) {
+            total = total + transaction.cents;
+        }
+    }
+    return total;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category != "transfer") {
+            insert_sorted(names, effective_category(transaction));
+=======
+        if (classify(transaction) != "transfer") {
+            insert_sorted(names, effective_category(transaction));
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (prefix == month && transaction.category != "transfer") {
+=======
+        if (prefix == month && classify(transaction) != "transfer") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            !taken[index] && cents < 0 && transactions[index].category != "transfer";
+=======
+            !taken[index] && cents < 0 && classify(transactions[index]) != "transfer";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::int64_t income = 0;
+    std::int64_t expenses = 0;
+    for (const Transaction& transaction : transactions) {
+        if (transaction.date < first) {
+=======
+    for (const Transaction& transaction : transactions) {
+        if (transaction.date < first) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (transaction.category != "transfer") {
+            if (transaction.cents > 0 && !is_refund(transaction.category)) {
+                income = income + transaction.cents;
+            } else {
+                expenses = expenses + transaction.cents;
+            }
+        }
+    }
+=======
+    }
+    const std::int64_t income = sum_kind(transactions, "", "income");
+    const std::int64_t expenses =
+        sum_kind(transactions, "", "expense") + sum_kind(transactions, "", "refund");
+>>>>>>> REPLACE

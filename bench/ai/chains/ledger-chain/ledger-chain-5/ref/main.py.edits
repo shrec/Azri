@@ -1,0 +1,33 @@
+<<<<<<< FIND
+def print_budgets(transactions, budgets):
+=======
+def run_refunds(transactions):
+    """Command refunds: the refund lines with the category they refund."""
+    found = 0
+    for transaction in transactions:
+        if classify(transaction) == "refund":
+            print(transaction.date + " " + transaction.account + " " + effective_category(transaction) + " " + format_cents(transaction.cents))
+            found = found + 1
+    if found == 0:
+        print("no refunds")
+    return 0
+
+
+def print_budgets(transactions, budgets):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if name == "check" or name == "balance" or name == "categories" or name == "summary":
+=======
+    if name == "check" or name == "balance" or name == "categories" or name == "summary" or name == "refunds":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "summary":
+        return run_summary(transactions)
+=======
+    if command == "summary":
+        return run_summary(transactions)
+    if command == "refunds":
+        return run_refunds(transactions)
+>>>>>>> REPLACE

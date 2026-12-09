@@ -1,0 +1,20 @@
+<<<<<<< FIND
+// Adds the transaction of one statement line; returns the problem, if any.
+=======
+std::string classify(const Transaction& transaction);
+
+// Adds the transaction of one statement line; returns the problem, if any.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    transactions.push_back(Transaction{fields[0], fields[1], *amount, fields[3]});
+=======
+    const Transaction made{fields[0], fields[1], *amount, fields[3]};
+    if (*amount == 0) {
+        return Problem{number, "zero amount"};
+    }
+    if (*amount < 0 && classify(made) == "refund") {
+        return Problem{number, "refund must be positive"};
+    }
+    transactions.push_back(made);
+>>>>>>> REPLACE

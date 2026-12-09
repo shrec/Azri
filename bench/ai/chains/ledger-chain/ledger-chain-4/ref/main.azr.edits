@@ -1,0 +1,17 @@
+<<<<<<< FIND
+    let mut income: Int64 = 0
+    let mut expenses: Int64 = 0
+    for transaction: Ref<Transaction> in transactions {
+        let prefix: String = transaction.date.slice(0, 7)
+        if (prefix == month.value) && (classify(transaction: transaction) != "transfer") {
+            if transaction.cents > 0 {
+                income = income + transaction.cents
+            } else {
+                expenses = expenses + transaction.cents
+            }
+        }
+    }
+=======
+    let income: Int64 = sum_kind(transactions: transactions, prefix: month.clone(), kind: "income")
+    let expenses: Int64 = sum_kind(transactions: transactions, prefix: month.clone(), kind: "expense") + sum_kind(transactions: transactions, prefix: month.clone(), kind: "refund")
+>>>>>>> REPLACE

@@ -1,0 +1,66 @@
+<<<<<<< FIND
+    return transaction.category
+=======
+    return transaction.category
+
+
+def classify(transaction):
+    """The kind of a line: transfer, refund, income or expense."""
+    if effective_category(transaction) == "transfer":
+        return "transfer"
+    if is_refund(transaction.category):
+        return "refund"
+    if transaction.cents > 0:
+        return "income"
+    return "expense"
+
+
+def sum_kind(transactions, prefix, kind):
+    """The sum of the amounts of one kind of line whose date starts with prefix."""
+    total = 0
+    for transaction in transactions:
+        if transaction.date[0:len(prefix)] == prefix and classify(transaction) == kind:
+            total = total + transaction.cents
+    return total
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer":
+            insert_sorted(names, effective_category(transaction))
+=======
+        if classify(transaction) != "transfer":
+            insert_sorted(names, effective_category(transaction))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if prefix == month and transaction.category != "transfer":
+=======
+        if prefix == month and classify(transaction) != "transfer":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        usable = not taken[index] and cents < 0 and transactions[index].category != "transfer"
+=======
+        usable = not taken[index] and cents < 0 and classify(transactions[index]) != "transfer"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    income = 0
+    expenses = 0
+    for transaction in transactions:
+        if transaction.date < first:
+=======
+    for transaction in transactions:
+        if transaction.date < first:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if transaction.category != "transfer":
+            if transaction.cents > 0 and not is_refund(transaction.category):
+                income = income + transaction.cents
+            else:
+                expenses = expenses + transaction.cents
+=======
+    income = sum_kind(transactions, "", "income")
+    expenses = sum_kind(transactions, "", "expense") + sum_kind(transactions, "", "refund")
+>>>>>>> REPLACE

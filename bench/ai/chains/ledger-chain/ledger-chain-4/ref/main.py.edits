@@ -1,0 +1,14 @@
+<<<<<<< FIND
+    income = 0
+    expenses = 0
+    for transaction in transactions:
+        prefix = transaction.date[0:7]
+        if prefix == month and classify(transaction) != "transfer":
+            if transaction.cents > 0:
+                income = income + transaction.cents
+            else:
+                expenses = expenses + transaction.cents
+=======
+    income = sum_kind(transactions, month, "income")
+    expenses = sum_kind(transactions, month, "expense") + sum_kind(transactions, month, "refund")
+>>>>>>> REPLACE
