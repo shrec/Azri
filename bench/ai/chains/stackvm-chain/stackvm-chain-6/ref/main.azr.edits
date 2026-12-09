@@ -1,0 +1,18 @@
+<<<<<<< FIND
+    if (instr.arg < 0) || (instr.arg >= 8) {
+        return Error("bad address ".concat(instr.arg.to_string()))
+    }
+=======
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let value: Int64 = try parse_operand(text: words[1].clone(), line: line, consts: consts)
+    return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+=======
+    let value: Int64 = try parse_operand(text: words[1].clone(), line: line, consts: consts)
+    let cell: Bool = (name == "load") || (name == "store") || (name == "inc") || (name == "dec")
+    if cell && ((value < 0) || (value >= 8)) {
+        return Error("line ".concat(line.to_string()).concat(": bad address ").concat(value.to_string()))
+    }
+    return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+>>>>>>> REPLACE

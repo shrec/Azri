@@ -1,0 +1,17 @@
+<<<<<<< FIND
+    if (instr.arg < 0 || instr.arg >= 8) {
+        throw VmError{"bad address " + std::to_string(instr.arg)};
+    }
+=======
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Instr{name, parse_operand(words[1], line, consts), "", line};
+=======
+    const std::int64_t value = parse_operand(words[1], line, consts);
+    const bool cell = name == "load" || name == "store" || name == "inc" || name == "dec";
+    if (cell && (value < 0 || value >= 8)) {
+        throw VmError{"line " + std::to_string(line) + ": bad address " + std::to_string(value)};
+    }
+    return Instr{name, value, "", line};
+>>>>>>> REPLACE

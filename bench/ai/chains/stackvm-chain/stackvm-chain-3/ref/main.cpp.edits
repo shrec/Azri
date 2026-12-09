@@ -1,0 +1,124 @@
+<<<<<<< FIND
+        if (!is_letter(static_cast<unsigned char>(text[index]))) {
+=======
+        const std::int64_t code = static_cast<unsigned char>(text[index]);
+        const bool digit = code >= 48 && code <= 57;
+        if (!is_letter(code) && !digit) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line) {
+=======
+std::int64_t parse_operand(const std::string& text, std::int64_t line) {
+    const std::optional<std::int64_t> parsed = parse_number(text);
+    if (!parsed) {
+        throw VmError{"line " + std::to_string(line) + ": bad number " + text};
+    }
+    return *parsed;
+}
+
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<std::int64_t> parsed = parse_number(words[1]);
+    if (!parsed) {
+        throw VmError{"line " + std::to_string(line) + ": bad number " + words[1]};
+    }
+    return Instr{name, *parsed, "", line};
+=======
+    return Instr{name, parse_operand(words[1], line), "", line};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_run(const std::string& path, bool tracing) {
+    try {
+        const Program program = load_program(path);
+        run_program(program, tracing);
+=======
+bool load_or_report(const std::string& path, Program& program) {
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+    return true;
+}
+
+bool command_run(const std::string& path, bool tracing) {
+    Program program;
+    if (!load_or_report(path, program)) {
+        return false;
+    }
+    try {
+        run_program(program, tracing);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_check(const std::string& path) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+=======
+bool command_check(const std::string& path) {
+    Program program;
+    if (!load_or_report(path, program)) {
+        return false;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_dump(const std::string& path) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+=======
+bool command_dump(const std::string& path) {
+    Program program;
+    if (!load_or_report(path, program)) {
+        return false;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_labels(const std::string& path) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+=======
+bool command_labels(const std::string& path) {
+    Program program;
+    if (!load_or_report(path, program)) {
+        return false;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_fmt(const std::string& path) {
+    Program program;
+    try {
+        program = load_program(path);
+    } catch (const VmError& error) {
+        std::cout << "error: " << error.message << "\n";
+        return false;
+    }
+=======
+bool command_fmt(const std::string& path) {
+    Program program;
+    if (!load_or_report(path, program)) {
+        return false;
+    }
+>>>>>>> REPLACE

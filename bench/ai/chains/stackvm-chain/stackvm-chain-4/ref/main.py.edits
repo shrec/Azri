@@ -1,0 +1,7 @@
+<<<<<<< FIND
+        updated = current + delta
+=======
+        updated = current + delta
+        if updated < -9223372036854775808 or updated > 9223372036854775807:
+            raise VmError("overflow")
+>>>>>>> REPLACE

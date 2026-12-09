@@ -1,0 +1,85 @@
+<<<<<<< FIND
+        self.halted = halted
+=======
+        self.halted = halted
+        self.note = ""
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        updated = current + delta
+        machine.memory[instr.arg] = updated
+=======
+        updated = current + delta
+        machine.memory[instr.arg] = updated
+        machine.note = " ; " + str(current) + " -> " + str(updated)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def run_program(program):
+=======
+def run_program(program, tracing):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        machine.pc = machine.pc + 1
+        try:
+=======
+        index = machine.pc
+        machine.pc = machine.pc + 1
+        machine.note = ""
+        try:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            raise VmError("line " + str(line) + ": " + error.message)
+=======
+            raise VmError("line " + str(line) + ": " + error.message)
+        if tracing:
+            print(str(machine.steps) + ": " + str(index) + " " + format_instr(current) + machine.note)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_run(path):
+=======
+def command_run(path, tracing):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        run_program(program)
+=======
+        run_program(program, tracing)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return 1
+    command = words[0]
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt"
+    if not known:
+        print("unknown command " + command)
+        return 1
+    if len(words) != 2:
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return 1
+=======
+    if len(words) == 0:
+        print("usage: stackvm run|check|dump|labels|fmt|trace <file>")
+        return 1
+    command = words[0]
+    known = command == "run" or command == "check" or command == "dump" or command == "labels" or command == "fmt" or command == "trace"
+    if not known:
+        print("unknown command " + command)
+        return 1
+    if len(words) != 2:
+        print("usage: stackvm run|check|dump|labels|fmt|trace <file>")
+        return 1
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "run":
+        ok = command_run(path)
+=======
+    if command == "run" or command == "trace":
+        ok = command_run(path, command == "trace")
+>>>>>>> REPLACE

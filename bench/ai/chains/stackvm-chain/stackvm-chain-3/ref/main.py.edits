@@ -1,0 +1,107 @@
+<<<<<<< FIND
+        if not is_letter(ord(text[index])):
+=======
+        code = ord(text[index])
+        digit = code >= 48 and code <= 57
+        if not is_letter(code) and not digit:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_instruction(words, line):
+=======
+def parse_operand(text, line):
+    parsed = parse_number(text)
+    if parsed is None:
+        raise VmError("line " + str(line) + ": bad number " + text)
+    return parsed
+
+
+def parse_instruction(words, line):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    parsed = parse_number(words[1])
+    if parsed is None:
+        raise VmError("line " + str(line) + ": bad number " + words[1])
+    return Instr(name, parsed, "", line)
+=======
+    return Instr(name, parse_operand(words[1], line), "", line)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_run(path, tracing):
+    try:
+        program = load_program(path)
+        run_program(program, tracing)
+=======
+def load_or_report(path):
+    try:
+        return load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return None
+
+
+def command_run(path, tracing):
+    program = load_or_report(path)
+    if program is None:
+        return False
+    try:
+        run_program(program, tracing)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_check(path):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+=======
+def command_check(path):
+    program = load_or_report(path)
+    if program is None:
+        return False
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_dump(path):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+=======
+def command_dump(path):
+    program = load_or_report(path)
+    if program is None:
+        return False
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_labels(path):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+=======
+def command_labels(path):
+    program = load_or_report(path)
+    if program is None:
+        return False
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def command_fmt(path):
+    try:
+        program = load_program(path)
+    except VmError as error:
+        print("error: " + error.message)
+        return False
+=======
+def command_fmt(path):
+    program = load_or_report(path)
+    if program is None:
+        return False
+>>>>>>> REPLACE

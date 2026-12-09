@@ -1,0 +1,3 @@
+[
+  {"name": "label-digits-check", "args": ["check", "prog.svm"], "files": {"prog.svm": "loop2:\njmp loop2\n"}, "stdout": "ok: instructions 1, labels 1\n", "exit": 0}
+]

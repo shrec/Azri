@@ -1,0 +1,57 @@
+<<<<<<< FIND
+def parse_operand(text, line):
+    parsed = parse_number(text)
+=======
+def parse_operand(text, line, consts):
+    if is_name(text):
+        found = find_label(consts, text)
+        if found is None:
+            raise VmError("line " + str(line) + ": unknown constant " + text)
+        return found
+    parsed = parse_number(text)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_instruction(words, line):
+=======
+def parse_const(words, line, consts):
+    if len(words) != 3:
+        raise VmError("line " + str(line) + ": wrong operand count for .const")
+    name = words[1]
+    if not is_name(name):
+        raise VmError("line " + str(line) + ": invalid constant " + name)
+    if find_label(consts, name) is not None:
+        raise VmError("line " + str(line) + ": duplicate constant " + name)
+    value = parse_operand(words[2], line, consts)
+    consts.append(Label(name, value))
+
+
+def parse_instruction(words, line, consts):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Instr(name, parse_operand(words[1], line), "", line)
+=======
+    return Instr(name, parse_operand(words[1], line, consts), "", line)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    labels = []
+    number = 0
+=======
+    labels = []
+    consts = []
+    number = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                parse_label(first, number, labels, len(instrs))
+            else:
+                instr = parse_instruction(words, number)
+=======
+                parse_label(first, number, labels, len(instrs))
+            elif first == ".const":
+                parse_const(words, number, consts)
+            else:
+                instr = parse_instruction(words, number, consts)
+>>>>>>> REPLACE

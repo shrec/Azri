@@ -1,0 +1,3 @@
+[
+  {"name": "const-push", "args": ["run", "prog.svm"], "files": {"prog.svm": ".const SIZE 5\npush SIZE\nprint\n"}, "stdout": "5\n", "exit": 0}
+]

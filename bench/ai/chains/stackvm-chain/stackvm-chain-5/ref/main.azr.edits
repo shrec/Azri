@@ -1,0 +1,69 @@
+<<<<<<< FIND
+fn parse_operand(text: String, line: Int64) -> Result<Int64, String>
+effects: none
+{
+    let parsed: Option<Int64> = parse_number(text: text.clone())
+=======
+fn parse_operand(text: String, line: Int64, consts: Ref<Vector<Label>>) -> Result<Int64, String>
+effects: none
+{
+    if is_name(text: ref text) {
+        let found: Option<Int64> = find_label(labels: consts, name: text.clone())
+        match found {
+            Some(value) => return Ok(value)
+            None => return Error("line ".concat(line.to_string()).concat(": unknown constant ").concat(text.clone()))
+        }
+    }
+    let parsed: Option<Int64> = parse_number(text: text.clone())
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+=======
+fn parse_const(words: Ref<Vector<String>>, line: Int64, consts: Mut<Vector<Label>>) -> Result<Unit, String>
+effects: none
+{
+    if words.length() != 3 {
+        return Error("line ".concat(line.to_string()).concat(": wrong operand count for .const"))
+    }
+    let name: String = words[1].clone()
+    if !is_name(text: ref name) {
+        return Error("line ".concat(line.to_string()).concat(": invalid constant ").concat(name.clone()))
+    }
+    if find_label(labels: ref consts, name: name.clone()).is_some() {
+        return Error("line ".concat(line.to_string()).concat(": duplicate constant ").concat(name.clone()))
+    }
+    let value: Int64 = try parse_operand(text: words[2].clone(), line: line, consts: ref consts)
+    consts.push(Label { name: move name, address: value })
+    return Ok(())
+}
+
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64, consts: Ref<Vector<Label>>) -> Result<Instr, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let value: Int64 = try parse_operand(text: words[1].clone(), line: line)
+=======
+    let value: Int64 = try parse_operand(text: words[1].clone(), line: line, consts: consts)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut number: Int64 = 0
+=======
+    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut consts: Vector<Label> = Vector<Label>.empty()
+    let mut number: Int64 = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                try parse_label(word: ref first, line: number, labels: mut labels, address: instrs.length())
+            } else {
+                let instr: Instr = try parse_instruction(words: ref words, line: number)
+=======
+                try parse_label(word: ref first, line: number, labels: mut labels, address: instrs.length())
+            } else if first == ".const" {
+                try parse_const(words: ref words, line: number, consts: mut consts)
+            } else {
+                let instr: Instr = try parse_instruction(words: ref words, line: number, consts: ref consts)
+>>>>>>> REPLACE

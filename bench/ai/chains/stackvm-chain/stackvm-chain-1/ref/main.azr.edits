@@ -1,0 +1,34 @@
+<<<<<<< FIND
+    if (name == "push") || (name == "load") || (name == "store") {
+=======
+    if (name == "push") || (name == "load") || (name == "store") || (name == "inc") || (name == "dec") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let is_load: Bool = instr.name == "load"
+    if (!is_load) && (instr.name != "store") {
+=======
+    let is_load: Bool = instr.name == "load"
+    let is_step: Bool = (instr.name == "inc") || (instr.name == "dec")
+    if (!is_load) && (!is_step) && (instr.name != "store") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        return Error("bad address ".concat(instr.arg.to_string()))
+    }
+    if is_load {
+=======
+        return Error("bad address ".concat(instr.arg.to_string()))
+    }
+    if is_step {
+        let current: Int64 = machine.memory[instr.arg]
+        let mut delta: Int64 = 1
+        if instr.name == "dec" {
+            delta = -1
+        }
+        let updated: Int64 = current + delta
+        machine.memory[instr.arg] = updated
+        return Ok(true)
+    }
+    if is_load {
+>>>>>>> REPLACE

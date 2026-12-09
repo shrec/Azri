@@ -1,0 +1,5 @@
+<<<<<<< FIND
+        let updated: Int64 = current + delta
+=======
+        let updated: Int64 = try checked_add(current, delta).ok_or("overflow")
+>>>>>>> REPLACE

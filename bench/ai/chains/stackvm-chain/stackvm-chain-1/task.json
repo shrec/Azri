@@ -1,0 +1,7 @@
+{
+  "id": "stackvm-chain-1",
+  "kind": "brownfield",
+  "project": "stackvm",
+  "category": "feature",
+  "prompt": "Add two instructions to stackvm: `inc <cell>` and `dec <cell>`. Each takes exactly one operand, a memory cell number, which is read exactly like the operand of `load` and `store`. `inc` adds 1 to the value held in that cell and `dec` subtracts 1 from it. Neither reads, pushes or pops the data stack, so both also work when the data stack is full or empty. A cell number outside 0 to 7 is `error: line <n>: bad address <cell>` when the instruction is executed, as for `load` and `store`. The assembler rules for the new names are the rules of `load`: an operand that is not a decimal integer is `error: line <n>: bad number <text>`, and a missing or an extra operand is `error: line <n>: wrong operand count for inc` (or `... for dec`). The commands treat the new instructions like every other instruction with a number operand: `run` executes them, `check` counts them in `instructions <n>`, `dump` prints `<index>: inc 3` and `<index>: dec 3`, and `fmt` prints them indented by four spaces as `inc 3` and `dec 3`. Everything else behaves as before. Example: the program `push 5`, `store 2`, `inc 2`, `inc 2`, `dec 2`, `load 2`, `print` (one instruction per line) prints 6."
+}

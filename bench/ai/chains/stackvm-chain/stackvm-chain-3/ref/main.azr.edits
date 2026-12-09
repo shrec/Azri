@@ -1,0 +1,208 @@
+<<<<<<< FIND
+        if !is_letter(byte: text.byte_at(index)) {
+=======
+        let code: Int64 = text.byte_at(index)
+        let digit: Bool = (code >= 48) && (code <= 57)
+        if (!is_letter(byte: code)) && (!digit) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+=======
+fn parse_operand(text: String, line: Int64) -> Result<Int64, String>
+effects: none
+{
+    let parsed: Option<Int64> = parse_number(text: text.clone())
+    match parsed {
+        Some(value) => return Ok(value)
+        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(text.clone()))
+    }
+}
+
+fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let parsed: Option<Int64> = parse_number(text: words[1].clone())
+    match parsed {
+        Some(value) => return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[1].clone()))
+    }
+=======
+    let value: Int64 = try parse_operand(text: words[1].clone(), line: line)
+    return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_run(path: String, tracing: Bool) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn load_or_report(path: String) -> Option<Program>
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => return Some(move program)
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return None
+        }
+    }
+}
+
+fn command_run(path: String, tracing: Bool) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Some(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                    return false
+                }
+            }
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+=======
+                    return false
+                }
+            }
+        }
+        None => return false
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_check(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn command_check(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Some(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+=======
+            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+            return true
+        }
+        None => return false
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_dump(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn command_dump(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Some(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                index = index + 1
+            }
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+=======
+                index = index + 1
+            }
+            return true
+        }
+        None => return false
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_labels(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn command_labels(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Some(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                print(label.name.concat(" ").concat(label.address.to_string()))
+            }
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+=======
+                print(label.name.concat(" ").concat(label.address.to_string()))
+            }
+            return true
+        }
+        None => return false
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_fmt(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn command_fmt(path: String) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Some(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print_labels_at(labels: ref program.labels, address: program.instrs.length())
+            return true
+        }
+        Error(message) => {
+            print("error: ".concat(message.clone()))
+            return false
+        }
+=======
+            print_labels_at(labels: ref program.labels, address: program.instrs.length())
+            return true
+        }
+        None => return false
+>>>>>>> REPLACE

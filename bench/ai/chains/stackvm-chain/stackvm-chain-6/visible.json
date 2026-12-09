@@ -1,0 +1,3 @@
+[
+  {"name": "bad-address-before-output", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 1\nprint\nstore 8\n"}, "stdout": "error: line 3: bad address 8\n", "exit": 1}
+]

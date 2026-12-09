@@ -1,0 +1,94 @@
+<<<<<<< FIND
+    bool halted = false;
+=======
+    bool halted = false;
+    std::string note;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        const std::int64_t updated = current + delta;
+        machine.memory[static_cast<std::size_t>(instr.arg)] = updated;
+=======
+        const std::int64_t updated = current + delta;
+        machine.memory[static_cast<std::size_t>(instr.arg)] = updated;
+        machine.note = " ; " + std::to_string(current) + " -> " + std::to_string(updated);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void run_program(const Program& program) {
+=======
+void run_program(const Program& program, bool tracing) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        machine.pc = machine.pc + 1;
+        try {
+=======
+        const std::int64_t index = machine.pc;
+        machine.pc = machine.pc + 1;
+        machine.note = "";
+        try {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            throw VmError{"line " + std::to_string(line) + ": " + error.message};
+        }
+=======
+            throw VmError{"line " + std::to_string(line) + ": " + error.message};
+        }
+        if (tracing) {
+            std::cout << machine.steps << ": " << index << " " << format_instr(current) << machine.note << "\n";
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool command_run(const std::string& path) {
+=======
+bool command_run(const std::string& path, bool tracing) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        run_program(program);
+=======
+        run_program(program, tracing);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+        return 1;
+    }
+    const std::string command = words[0];
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt";
+    if (!known) {
+        std::cout << "unknown command " << command << "\n";
+        return 1;
+    }
+    if (words.size() != 2) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt <file>\n";
+        return 1;
+    }
+=======
+    if (words.empty()) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|trace <file>\n";
+        return 1;
+    }
+    const std::string command = words[0];
+    const bool known = command == "run" || command == "check" || command == "dump" || command == "labels" || command == "fmt" || command == "trace";
+    if (!known) {
+        std::cout << "unknown command " << command << "\n";
+        return 1;
+    }
+    if (words.size() != 2) {
+        std::cout << "usage: stackvm run|check|dump|labels|fmt|trace <file>\n";
+        return 1;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "run") {
+        ok = command_run(path);
+=======
+    if (command == "run" || command == "trace") {
+        ok = command_run(path, command == "trace");
+>>>>>>> REPLACE

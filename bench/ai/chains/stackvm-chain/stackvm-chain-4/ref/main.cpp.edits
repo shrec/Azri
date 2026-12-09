@@ -1,0 +1,8 @@
+<<<<<<< FIND
+        const std::int64_t updated = current + delta;
+=======
+        std::int64_t updated = 0;
+        if (__builtin_add_overflow(current, delta, &updated)) {
+            throw VmError{"overflow"};
+        }
+>>>>>>> REPLACE

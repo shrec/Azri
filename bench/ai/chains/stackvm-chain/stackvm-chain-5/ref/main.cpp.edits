@@ -1,0 +1,62 @@
+<<<<<<< FIND
+std::int64_t parse_operand(const std::string& text, std::int64_t line) {
+    const std::optional<std::int64_t> parsed = parse_number(text);
+=======
+std::int64_t parse_operand(const std::string& text, std::int64_t line, const std::vector<Label>& consts) {
+    if (is_name(text)) {
+        const std::optional<std::int64_t> found = find_label(consts, text);
+        if (!found) {
+            throw VmError{"line " + std::to_string(line) + ": unknown constant " + text};
+        }
+        return *found;
+    }
+    const std::optional<std::int64_t> parsed = parse_number(text);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line) {
+=======
+void parse_const(const std::vector<std::string>& words, std::int64_t line, std::vector<Label>& consts) {
+    if (words.size() != 3) {
+        throw VmError{"line " + std::to_string(line) + ": wrong operand count for .const"};
+    }
+    const std::string name = words[1];
+    if (!is_name(name)) {
+        throw VmError{"line " + std::to_string(line) + ": invalid constant " + name};
+    }
+    if (find_label(consts, name).has_value()) {
+        throw VmError{"line " + std::to_string(line) + ": duplicate constant " + name};
+    }
+    const std::int64_t value = parse_operand(words[2], line, consts);
+    consts.push_back(Label{name, value});
+}
+
+Instr parse_instruction(const std::vector<std::string>& words, std::int64_t line, const std::vector<Label>& consts) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Instr{name, parse_operand(words[1], line), "", line};
+=======
+    return Instr{name, parse_operand(words[1], line, consts), "", line};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::vector<Label> labels;
+    std::int64_t number = 0;
+=======
+    std::vector<Label> labels;
+    std::vector<Label> consts;
+    std::int64_t number = 0;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                parse_label(first, number, labels, static_cast<std::int64_t>(instrs.size()));
+            } else {
+                const Instr instr = parse_instruction(words, number);
+=======
+                parse_label(first, number, labels, static_cast<std::int64_t>(instrs.size()));
+            } else if (first == ".const") {
+                parse_const(words, number, consts);
+            } else {
+                const Instr instr = parse_instruction(words, number, consts);
+>>>>>>> REPLACE

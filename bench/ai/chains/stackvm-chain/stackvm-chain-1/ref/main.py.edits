@@ -1,0 +1,30 @@
+<<<<<<< FIND
+    if name == "push" or name == "load" or name == "store":
+=======
+    if name == "push" or name == "load" or name == "store" or name == "inc" or name == "dec":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    is_load = instr.name == "load"
+    if not is_load and instr.name != "store":
+=======
+    is_load = instr.name == "load"
+    is_step = instr.name == "inc" or instr.name == "dec"
+    if not is_load and not is_step and instr.name != "store":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        raise VmError("bad address " + str(instr.arg))
+    if is_load:
+=======
+        raise VmError("bad address " + str(instr.arg))
+    if is_step:
+        current = machine.memory[instr.arg]
+        delta = 1
+        if instr.name == "dec":
+            delta = -1
+        updated = current + delta
+        machine.memory[instr.arg] = updated
+        return True
+    if is_load:
+>>>>>>> REPLACE

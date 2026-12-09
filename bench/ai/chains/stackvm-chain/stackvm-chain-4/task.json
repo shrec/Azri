@@ -1,0 +1,7 @@
+{
+  "id": "stackvm-chain-4",
+  "kind": "brownfield",
+  "project": "stackvm",
+  "category": "bugfix",
+  "prompt": "Fix a defect in stackvm: the instructions `inc <cell>` and `dec <cell>` ignore integer overflow. Today `inc` on a cell that holds 9223372036854775807, and `dec` on a cell that holds -9223372036854775808, do not report an error: the program goes on with a wrong cell value (outside the 64-bit range or wrapped around) or ends abnormally. This is wrong because integer overflow is an error everywhere in stackvm, as it already is for `add`, `sub`, `mul`, `div`, `mod` and `neg`. The right behaviour: when `inc` would take a cell above 9223372036854775807, or `dec` would take it below -9223372036854775808, the instruction fails with `error: line <n>: overflow`, where `<n>` is the line of that instruction; the exit code is 1; everything printed before stays. Boundary values that do not overflow keep working: `inc` on 9223372036854775806 gives 9223372036854775807 and `dec` on -9223372036854775807 gives -9223372036854775808. In `trace`, the instruction that overflows has no trace line (a failing instruction never has one), while the lines of the instructions before it are printed as before, with the old and new cell values for `inc` and `dec`, which may be any 64-bit value. `check`, `dump`, `labels` and `fmt` never run the program, so they are not affected. Everything else behaves as before."
+}

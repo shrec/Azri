@@ -1,0 +1,15 @@
+<<<<<<< FIND
+    if instr.arg < 0 or instr.arg >= 8:
+        raise VmError("bad address " + str(instr.arg))
+=======
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Instr(name, parse_operand(words[1], line, consts), "", line)
+=======
+    value = parse_operand(words[1], line, consts)
+    cell = name == "load" or name == "store" or name == "inc" or name == "dec"
+    if cell and (value < 0 or value >= 8):
+        raise VmError("line " + str(line) + ": bad address " + str(value))
+    return Instr(name, value, "", line)
+>>>>>>> REPLACE

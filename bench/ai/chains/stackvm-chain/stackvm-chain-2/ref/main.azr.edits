@@ -1,0 +1,101 @@
+<<<<<<< FIND
+struct Machine { stack: Vector<Int64>, calls: Vector<Int64>, memory: Vector<Int64>, pc: Int64, steps: Int64, halted: Bool }
+=======
+struct Machine { stack: Vector<Int64>, calls: Vector<Int64>, memory: Vector<Int64>, pc: Int64, steps: Int64, halted: Bool, note: String }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false }
+=======
+    return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false, note: "" }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        let updated: Int64 = current + delta
+        machine.memory[instr.arg] = updated
+=======
+        let updated: Int64 = current + delta
+        machine.memory[instr.arg] = updated
+        machine.note = " ; ".concat(current.to_string()).concat(" -> ").concat(updated.to_string())
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn run_program(program: Ref<Program>) -> Result<Unit, String>
+=======
+fn run_program(program: Ref<Program>, tracing: Bool) -> Result<Unit, String>
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        machine.pc = machine.pc + 1
+        let outcome: Result<Unit, String> = execute(machine: mut machine, instr: current)
+=======
+        let index: Int64 = machine.pc
+        machine.pc = machine.pc + 1
+        machine.note = ""
+        let outcome: Result<Unit, String> = execute(machine: mut machine, instr: current)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                Error(message) => return Error("line ".concat(line.to_string()).concat(": ").concat(message.clone()))
+            }
+        }
+=======
+                Error(message) => return Error("line ".concat(line.to_string()).concat(": ").concat(message.clone()))
+            }
+        }
+        if tracing {
+            print(machine.steps.to_string().concat(": ").concat(index.to_string()).concat(" ").concat(format_instr(instr: current)).concat(machine.note.clone()))
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_run(path: String) -> Bool
+=======
+fn command_run(path: String, tracing: Bool) -> Bool
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            let outcome: Result<Unit, String> = run_program(program: ref program)
+=======
+            let outcome: Result<Unit, String> = run_program(program: ref program, tracing: tracing)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
+    }
+    let command: String = words[0].clone()
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
+    if !known {
+        print("unknown command ".concat(command.clone()))
+        return ExitCode.Failure
+    }
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
+    }
+=======
+    if words.length() == 0 {
+        print("usage: stackvm run|check|dump|labels|fmt|trace <file>")
+        return ExitCode.Failure
+    }
+    let command: String = words[0].clone()
+    let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt") || (command == "trace")
+    if !known {
+        print("unknown command ".concat(command.clone()))
+        return ExitCode.Failure
+    }
+    if words.length() != 2 {
+        print("usage: stackvm run|check|dump|labels|fmt|trace <file>")
+        return ExitCode.Failure
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "run" {
+        ok = command_run(path: move path)
+=======
+    if (command == "run") || (command == "trace") {
+        ok = command_run(path: move path, tracing: command == "trace")
+>>>>>>> REPLACE

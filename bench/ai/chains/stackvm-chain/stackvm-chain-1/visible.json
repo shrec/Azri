@@ -1,0 +1,3 @@
+[
+  {"name": "inc-dec", "args": ["run", "prog.svm"], "files": {"prog.svm": "push 5\nstore 2\ninc 2\ninc 2\ndec 2\nload 2\nprint\n"}, "stdout": "6\n", "exit": 0}
+]
