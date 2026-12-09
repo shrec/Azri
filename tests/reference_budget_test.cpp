@@ -1,11 +1,11 @@
 // G11 (Docs/specs/2026-12-07-azri-v0.2-design.md §2): the language reference
-// plus the `azri mcp` tool schemas fit in 20,000 tokens, because an AI loads
-// them into context. Docs/measurements/2026-12-07-p2a.md measured 0.4126 tokens
-// per byte of Docs/reference/azri-mvp.md on claude-opus-5-5; the reference may
-// use at most 18,500 tokens, about 44,800 bytes. This guard was 43,000 bytes; E2
-// (Docs/specs/2026-12-08-azri-e2-design.md) raised it to 44,500 for the string
-// built-ins and typed holes, then to the G11 ceiling of 44,800 for the ASCII
-// byte classifiers. Further growth needs a removal or the compact reference.
+// an AI loads into context, plus the `azri mcp` tool schemas, fits in 20,000
+// tokens. Since compact-1 (Docs/measurements/2026-12-07-p3.md) the AZRI arms load
+// the compact reference, so G11 is carried by the compact budget below.
+// azri-mvp.md is the full governing reference. It held the G11 ceiling of
+// 44,800 bytes (0.4126 tokens per byte, Docs/measurements/2026-12-07-p2a.md)
+// until 2026-12-09. Then the owner-approved modules (M1) and collections (COL1)
+// needed room, so it is capped at 60,000 bytes to stay bounded.
 // CR bytes are not counted, so a CRLF checkout measures the same text as an LF one.
 
 #include <algorithm>
@@ -16,14 +16,14 @@
 
 #include <doctest.h>
 
-TEST_CASE("the language reference azri-mvp.md fits the G11 byte budget") {
+TEST_CASE("the full language reference azri-mvp.md stays within 60,000 bytes") {
     std::ifstream in(AZRI_SOURCE_DIR "/Docs/reference/azri-mvp.md", std::ios::binary);
     REQUIRE(in.is_open());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 44800, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; G11 budget 44800"));
+    CHECK_MESSAGE(size <= 60000, (std::string("azri-mvp.md is ") + std::to_string(size) + " bytes; budget 60000"));
 }
 
 // Docs/specs/2026-12-08-azri-compact-reference.md §2: the compact reference
