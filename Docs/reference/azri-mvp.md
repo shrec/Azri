@@ -337,7 +337,7 @@ effects: none
 | `v[i]` | `T` place | `i: Int64`; panics AZ-P0003 if `i < 0` or `i >= length` |
 | `Dictionary<K, V>.empty()`, `d.length()`, `d.contains_key(key: K)`, `d.keys()` | `Dictionary<K, V>`, `Int64`, `Bool`, `Vector<K>` | `keys` copies them in iteration order |
 | `d.add(key: K, value: V)`, `d.remove(key: K)`, `d.clear()` | `Unit`, `Option<V>`, `Unit` | mutating; `add` of a present key panics AZ-P0012 |
-| `d[key]` | `V` place | panics AZ-P0013 if `key` is absent, but `d[key] = v` inserts (last) or replaces (in place) |
+| `d[key]` | `V` place | `key: K` or `Ref<K>` (the `for key in d` variable); panics AZ-P0013 if `key` is absent, but `d[key] = v` inserts (last) or replaces (in place) |
 | `o.is_some()`, `o.is_none()`, `r.is_ok()`, `r.is_error()` | `Bool` | read |
 | `o.ok_or(e: E)` | `Result<T, E>` | consumes `o` [spec] |
 | `r.map_error(c)` | `Result<T, F>` | consumes `r`; `c` is an `Enum.Variant` whose payload type is exactly `E` (`F` is that enum), or the name of a function with one parameter of type `E`, return type `F` and `effects: none`; anything else is AZ-E0319 [spec: explicit conversion] |
