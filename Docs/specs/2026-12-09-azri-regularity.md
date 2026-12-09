@@ -95,8 +95,8 @@ Every property of the owner's list of 30 is recorded with what AZRI does about i
 
 | property (list numbers) | AZRI form | status |
 |---|---|---|
-| roles in the verb, case marks (1, 5) | named arguments; the signature carries the roles | exists; R1 measures the call rule |
-| optional redundancy, error detection (2, 30) | `optional-names`; G1 | running (R1); queued (G1) |
+| roles in the verb, case marks (1, 5) | named arguments; the signature carries the roles | decided by R1 (§7): `named-all`, every call marks its roles |
+| optional redundancy, error detection (2, 30) | `optional-names`; G1 | `optional-names` won §5 but lost the tie-break to `named-all` (R1, §7); G1 queued |
 | many dimensions in one word (3) | the declaration carries types, effects and contracts; the model writes what the checker could compute | queued (C2) |
 | free word order (4) | one canonical order; AZ-E0108 reorders | not run: several surface forms widen what a model can emit; G2 covers where labels are needed |
 | derived actions, aspect, mood (6, 11, 12) | `try` as a modifier; `Option`/`Result` for "may not happen" | exists; G3 for `async` |
@@ -115,4 +115,9 @@ Every property of the owner's list of 30 is recorded with what AZRI does about i
 
 ## 7. As measured
 
-Not yet run.
+**regular-1, 2026-12-09** (282 runs, release build of 51fe947; the numbers are in `Docs/measurements/2026-12-07-p3.md`, "Results: regular-1"):
+
+- Both variants win in both models under §5. Green stays 47/47 in every arm, first-pass is never lower than the control's, AZ-E0107 and AZ-E0108 leave every greenfield run (control: 12 of 14 for Haiku, 6 of 14 for Sonnet), no repair round is added, and no median cost per run rises by more than 3.6%.
+- Tie-break: error diagnostics per run over both models are 0.69 for `named-all` and 0.84 for `optional-names` (control 3.88). **`named-all` is adopted**; the hypothesis holds.
+- Card R1-3 makes `named-all` the only call rule, converts the corpus, chains and examples with the AZ-E0107 fixes, and removes `AZRI_CALL_RULE` and the two variant arms.
+- AZ-E0201 (a free function written as a method) remains in every arm, 13 times in 3 runs under `named-all`; it is R2's target.
