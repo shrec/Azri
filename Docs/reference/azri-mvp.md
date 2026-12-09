@@ -393,7 +393,7 @@ fn parse_all(text: Ref<String>) -> Result<Vector<Token>, AppError>
 effects: none
 {
     // without .map_error this line is AZ-E0315
-    let tokens: Vector<Token> = try tokenize(text: text).map_error(AppError.Lex)
+    let tokens: Vector<Token> = try tokenize(text: text).map_error(c: AppError.Lex)
     return Ok(move tokens)
 }
 ```
@@ -454,7 +454,7 @@ requires: values.length() > 0
 effects: none
 {
     let first: Ref<Int32> = ref values[0]
-    values.push(extra) // AZ-E0607: `values` is locked while `first` is live
+    values.push(x: extra) // AZ-E0607: `values` is locked while `first` is live
     return first.value
 }
 ```

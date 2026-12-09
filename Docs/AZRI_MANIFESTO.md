@@ -138,7 +138,7 @@ requires: values.length() > 0
 effects: none
 {
     let first: Ref<Int32> = ref values[0]
-    values.push(extra) // error: `values` is locked while `first` is in use
+    values.push(x: extra) // error: `values` is locked while `first` is in use
     return first.value
 }
 ```
@@ -172,7 +172,7 @@ fn file_size(path: Path) -> Result<UInt64, AppError>
 effects: io.fs
 {
     // size comes from metadata; the file content is never read
-    let info: FileInfo = try fs.metadata(path).map_error(AppError.Io)
+    let info: FileInfo = try fs.metadata(path).map_error(c: AppError.Io)
     return Ok(info.size)
 }
 
@@ -187,7 +187,7 @@ effects: none
 fn widen(count: Int32) -> Int64
 effects: none
 {
-    let wide: Int64 = Int64.from(count)
+    let wide: Int64 = Int64.from(x: count)
     return wide
 }
 ```
@@ -241,14 +241,14 @@ fn calculate(left: Int64, right: Int64, op: Operation) -> Result<Int64, CalcErro
 effects: none
 {
     match op {
-        Operation.Add => return checked_add(left, right).ok_or(CalcError.Overflow)
-        Operation.Subtract => return checked_sub(left, right).ok_or(CalcError.Overflow)
-        Operation.Multiply => return checked_mul(left, right).ok_or(CalcError.Overflow)
+        Operation.Add => return checked_add(a: left, b: right).ok_or(e: CalcError.Overflow)
+        Operation.Subtract => return checked_sub(a: left, b: right).ok_or(e: CalcError.Overflow)
+        Operation.Multiply => return checked_mul(a: left, b: right).ok_or(e: CalcError.Overflow)
         Operation.Divide => {
             if right == 0 {
                 return Error(CalcError.DivisionByZero)
             }
-            return checked_div(left, right).ok_or(CalcError.Overflow)
+            return checked_div(a: left, b: right).ok_or(e: CalcError.Overflow)
         }
     }
 }
@@ -266,11 +266,11 @@ effects: io.stdout, io.stderr
     let result: Result<Int64, CalcError> = calculate(left: 25, right: 5, op: Operation.Divide)
     match result {
         Ok(value) => {
-            print(value.to_string())
+            print(text: value.to_string())
             return ExitCode.Success
         }
         Error(error) => {
-            print_error(error.name())
+            print_error(text: error.name())
             return ExitCode.Failure
         }
     }
