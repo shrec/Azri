@@ -1,28 +1,36 @@
 <<<<<<< FIND
-    return (category.length() > 7) && (category.slice(0, 7) == "refund:")
-}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
 =======
-    return (category.length() > 7) && (category.slice(0, 7) == "refund:")
-}
 
 fn effective_category(transaction: Ref<Transaction>) -> String
 effects: none
 {
     if is_refund(category: ref transaction.category) {
-        return transaction.category.slice(7, transaction.category.length())
+        return transaction.category.slice(start: 7, end: transaction.category.length())
     }
     return transaction.category.clone()
 }
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        if transaction.category != "transfer" {
             insert_sorted(names: mut names, name: transaction.category.clone())
+        }
 =======
+        if transaction.category != "transfer" {
             insert_sorted(names: mut names, name: effective_category(transaction: transaction))
+        }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    for transaction: Ref<Transaction> in transactions {
         if transaction.category == category.value {
+            total = total + transaction.cents
 =======
+    for transaction: Ref<Transaction> in transactions {
         if effective_category(transaction: transaction) == category.value {
+            total = total + transaction.cents
 >>>>>>> REPLACE

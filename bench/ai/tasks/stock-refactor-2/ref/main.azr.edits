@@ -1,51 +1,45 @@
 <<<<<<< FIND
-fn parse_item(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
-effects: none
-{
     if words.length() != 4 {
         return Error(fail_at(line: line, message: "wrong field count"))
     }
     if words[1].length() > 8 {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
 =======
-fn parse_item(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
-effects: none
-{
     if words.length() != 4 {
         return Error(fail_at(line: line, message: "wrong field count"))
     }
     if words[1].length() > 12 {
+        return Error(fail_at(line: line, message: "bad sku"))
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-fn parse_movement(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
-effects: none
-{
-    if words.length() != 3 {
-        return Error(fail_at(line: line, message: "wrong field count"))
     }
     if words[1].length() > 8 {
+        return Error(fail_at(line: line, message: "bad sku"))
 =======
-fn parse_movement(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
-effects: none
-{
-    if words.length() != 3 {
-        return Error(fail_at(line: line, message: "wrong field count"))
     }
     if words[1].length() > 12 {
+        return Error(fail_at(line: line, message: "bad sku"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if words[2].length() > 8 {
         return Error(fail_at(line: line, message: "bad sku"))
 =======
+    }
     if words[2].length() > 12 {
         return Error(fail_at(line: line, message: "bad sku"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if words[2].length() > 8 {
-        return Error("bad sku ".concat(words[2].clone()))
+        return Error("bad sku ".concat(other: words[2].clone()))
 =======
+    }
     if words[2].length() > 12 {
-        return Error("bad sku ".concat(words[2].clone()))
+        return Error("bad sku ".concat(other: words[2].clone()))
 >>>>>>> REPLACE

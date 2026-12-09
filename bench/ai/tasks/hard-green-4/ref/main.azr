@@ -14,7 +14,7 @@ effects: none
     let mut valid: Bool = true
     let mut index: Int64 = start
     while index < end {
-        if !is_digit(byte: text.byte_at(index)) {
+        if !is_digit(byte: text.byte_at(index: index)) {
             valid = false
         }
         index = index + 1
@@ -28,7 +28,7 @@ effects: none
     let mut value: Int64 = 0
     let mut index: Int64 = start
     while index < end {
-        value = value * 10 + text.byte_at(index) - 48
+        value = value * 10 + text.byte_at(index: index) - 48
         index = index + 1
     }
     return value
@@ -39,7 +39,7 @@ effects: none
 {
     let mut index: Int64 = 0
     while index < text.length() {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if (byte < low) || (byte > high) {
             return false
         }
@@ -56,7 +56,7 @@ effects: none
         return -1
     }
     let point: Int64 = length - 4
-    if text.byte_at(point) != 46 {
+    if text.byte_at(index: point) != 46 {
         return -1
     }
     if (!all_digits(text: text, start: 0, end: point)) || (!all_digits(text: text, start: point + 1, end: length)) {
@@ -98,13 +98,13 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == separator {
-            parts.push(text.slice(start, index))
+        if text.byte_at(index: index) == separator {
+            parts.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    parts.push(text.slice(start, length))
+    parts.push(x: text.slice(start: start, end: length))
     return parts
 }
 
@@ -171,11 +171,11 @@ effects: none
 {
     let whole: Int64 = cents / 100
     let fraction: Int64 = cents % 100
-    let mut text: String = whole.to_string().concat(".")
+    let mut text: String = whole.to_string().concat(other: ".")
     if fraction < 10 {
-        text = text.concat("0")
+        text = text.concat(other: "0")
     }
-    return text.concat(fraction.to_string())
+    return text.concat(other: fraction.to_string())
 }
 
 fn largest_remainder(remainders: Ref<Vector<Int64>>, given: Ref<Vector<Bool>>) -> Int64
@@ -203,9 +203,9 @@ effects: none
     let mut leftover: Int64 = cents
     for person: Ref<Person> in people {
         let exact: Int64 = cents * person.weight
-        shares.push(exact / total_weight)
-        remainders.push(exact % total_weight)
-        given.push(false)
+        shares.push(x: exact / total_weight)
+        remainders.push(x: exact % total_weight)
+        given.push(x: false)
         leftover = leftover - (exact / total_weight)
     }
     while leftover > 0 {
@@ -216,7 +216,7 @@ effects: none
     }
     let mut index: Int64 = 0
     while index < people.length() {
-        output.push(people[index].name.concat(" ").concat(format_cents(cents: shares[index])).concat(" ").concat(currency.clone()))
+        output.push(x: people[index].name.concat(other: " ").concat(other: format_cents(cents: shares[index])).concat(other: " ").concat(other: currency.clone()))
         index = index + 1
     }
 }
@@ -231,25 +231,25 @@ effects: none
     let mut index: Int64 = 0
     while index < lines.length() {
         let number: Int64 = index + 1
-        let prefix: String = "error: line ".concat(number.to_string()).concat(": ")
+        let prefix: String = "error: line ".concat(other: number.to_string()).concat(other: ": ")
         if lines[index].length() > 0 {
             let fields: Vector<String> = split_at(text: ref lines[index], separator: 32)
             let kind: Int64 = line_kind(fields: ref fields)
             if kind == 0 {
-                return prefix.concat("malformed")
+                return prefix.concat(other: "malformed")
             }
             if kind == 1 {
                 if (currency != "") && (fields[2] != currency) {
-                    return prefix.concat("mixed currency ").concat(fields[2].clone())
+                    return prefix.concat(other: "mixed currency ").concat(other: fields[2].clone())
                 }
                 currency = fields[2].clone()
                 mills = mills + amount_mills(text: ref fields[1])
             } else {
                 if has_name(people: ref people, name: ref fields[1]) {
-                    return prefix.concat("duplicate name ").concat(fields[1].clone())
+                    return prefix.concat(other: "duplicate name ").concat(other: fields[1].clone())
                 }
                 let weight: Int64 = weight_value(text: ref fields[2])
-                people.push(Person { name: fields[1].clone(), weight: weight })
+                people.push(x: Person { name: fields[1].clone(), weight: weight })
             }
         }
         index = index + 1
@@ -266,7 +266,7 @@ effects: none
     }
     let cents: Int64 = round_mills(mills: mills)
     append_shares(people: ref people, cents: cents, total_weight: total_weight, currency: ref currency, output: mut output)
-    output.push("total ".concat(format_cents(cents: cents)).concat(" ").concat(currency.clone()))
+    output.push(x: "total ".concat(other: format_cents(cents: cents)).concat(other: " ").concat(other: currency.clone()))
     return ""
 }
 
@@ -276,11 +276,11 @@ effects: io.stdout
     let mut output: Vector<String> = Vector<String>.empty()
     let message: String = run_split(text: text, output: mut output)
     if message != "" {
-        print(message.clone())
+        print(text: message.clone())
         return ExitCode.Failure
     }
     for line: Ref<String> in output {
-        print(line.clone())
+        print(text: line.clone())
     }
     return ExitCode.Success
 }
@@ -290,14 +290,14 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 1 {
-        print("usage: split <file>")
+        print(text: "usage: split <file>")
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[0].clone())
     match ref loaded {
         Ok(text) => return report(text: text)
         Error(_) => {
-            print("error: cannot read file")
+            print(text: "error: cannot read file")
             return ExitCode.Failure
         }
     }

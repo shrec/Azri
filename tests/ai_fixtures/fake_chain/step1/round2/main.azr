@@ -20,9 +20,9 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
-        if text.byte_at(index) == 10 {
+        if text.byte_at(index: index) == 10 {
             if index > start {
-                let line: String = text.slice(start, index)
+                let line: String = text.slice(start: start, end: index)
                 let value: Int64 = try line.to_int64()
                 total = total + value
             }
@@ -31,7 +31,7 @@ effects: none
         index = index + 1
     }
     if index > start {
-        let last: String = text.slice(start, index)
+        let last: String = text.slice(start: start, end: index)
         let last_value: Int64 = try last.to_int64()
         total = total + last_value
     }
@@ -43,11 +43,11 @@ effects: io.stdout
 {
     match total {
         Some(value) => {
-            print(value.to_string())
+            print(text: value.to_string())
             return true
         }
         None => {
-            print("not a number")
+            print(text: "not a number")
             return false
         }
     }
@@ -58,7 +58,7 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() == 0 {
-        print("usage: add <numbers...> | file <path>")
+        print(text: "usage: add <numbers...> | file <path>")
         return ExitCode.Failure
     }
     let command: String = words[0].clone()
@@ -70,15 +70,15 @@ effects: io.stdout, io.fs, process
     }
     if command == "count" {
         let count: Int64 = words.length() - 1
-        print(count.to_string())
+        print(text: count.to_string())
         return ExitCode.Success
     }
     if command == "file" {
         if words.length() != 2 {
-            print("usage: file <path>")
+            print(text: "usage: file <path>")
             return ExitCode.Failure
         }
-        let loaded: Result<String, IoError> = read_text_file(words[1].clone())
+        let loaded: Result<String, IoError> = read_text_file(path: words[1].clone())
         match move loaded {
             Ok(text) => {
                 if report(total: sum_lines(text: ref text)) {
@@ -87,11 +87,11 @@ effects: io.stdout, io.fs, process
                 return ExitCode.Failure
             }
             Error(_) => {
-                print("cannot read file")
+                print(text: "cannot read file")
                 return ExitCode.Failure
             }
         }
     }
-    print("unknown command ".concat(command.clone()))
+    print(text: "unknown command ".concat(other: command.clone()))
     return ExitCode.Failure
 }

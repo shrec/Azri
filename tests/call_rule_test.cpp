@@ -540,5 +540,5 @@ TEST_CASE("call rule: applying the AZ-E0107 fixes converts each bench project pr
         CHECK(after.text == text);  // the converted program is already in canonical layout
         total_fixes += fixes;
     }
-    CHECK(total_fixes > 0);  // the projects do call built-ins, so some fix was applied
+    CHECK(total_fixes == 0);  // convert-calls (R1-3) already made the projects named-all
 }

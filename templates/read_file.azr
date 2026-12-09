@@ -3,10 +3,10 @@ module ReadFile
 fn read_file(path: String) -> ExitCode
 effects: io.stderr, io.fs
 {
-    match read_text_file(path) {
+    match read_text_file(path: path) {
         Ok(text) => return read_file_text(text: ref text)
         Error(error) => {
-            print_error(path.concat(": ").concat(error.name()))
+            print_error(text: path.concat(other: ": ").concat(other: error.name()))
             return ExitCode.Failure
         }
     }

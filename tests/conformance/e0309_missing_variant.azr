@@ -8,7 +8,7 @@ effects: io.stdout
 {
     let c: Color = Color.Red
     match c {
-        Color.Red => print("red")
+        Color.Red => print(text: "red")
     }
     return ExitCode.Success
 }

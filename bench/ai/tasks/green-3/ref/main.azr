@@ -8,14 +8,14 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == 10 {
-            lines.push(text.slice(start, index))
+        if text.byte_at(index: index) == 10 {
+            lines.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(text.slice(start, length))
+        lines.push(x: text.slice(start: start, end: length))
     }
     return lines
 }
@@ -33,7 +33,7 @@ effects: none
     if end > line.length() {
         return false
     }
-    return line.slice(offset, end) == pattern
+    return line.slice(start: offset, end: end) == pattern
 }
 
 fn contains_text(line: String, pattern: String) -> Bool
@@ -77,7 +77,7 @@ effects: io.stdout
     while index < lines.length() {
         if line_matches(mode: mode.clone(), pattern: pattern.clone(), line: lines[index].clone()) {
             let number: Int64 = index + 1
-            print(number.to_string().concat(":").concat(lines[index].clone()))
+            print(text: number.to_string().concat(other: ":").concat(other: lines[index].clone()))
             found = true
         }
         index = index + 1
@@ -90,15 +90,15 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 3 {
-        print("usage: linefilter <mode> <pattern> <file>")
+        print(text: "usage: linefilter <mode> <pattern> <file>")
         return ExitCode.Failure
     }
     let mode: String = words[0].clone()
     if !valid_mode(mode: mode.clone()) {
-        print("unknown mode: ".concat(mode.clone()))
+        print(text: "unknown mode: ".concat(other: mode.clone()))
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[2].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[2].clone())
     match move loaded {
         Ok(text) => {
             if run_filter(text: ref text, mode: mode.clone(), pattern: words[1].clone()) {
@@ -107,7 +107,7 @@ effects: io.stdout, io.fs, process
             return ExitCode.Failure
         }
         Error(_) => {
-            print("cannot read file")
+            print(text: "cannot read file")
             return ExitCode.Failure
         }
     }

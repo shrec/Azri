@@ -5,7 +5,7 @@ fn show(parts: Ref<Vector<String>>) -> Unit
 effects: io.stdout
 {
     for piece: Ref<String> in parts {
-        print(piece.clone())
+        print(text: piece.clone())
     }
 }
 
@@ -15,18 +15,18 @@ effects: io.stdout, io.stderr, io.fs
     let text: String = " a,b,,c \n"
     let comma: String = ","
     let trimmed: String = text.trim()
-    let parts: Vector<String> = trimmed.split(comma)
+    let parts: Vector<String> = trimmed.split(separator: comma)
     show(parts: ref parts)
-    let joined: String = parts.join(comma)
-    let has: Bool = joined.contains(comma)
-    let starts: Bool = joined.starts_with(trimmed)
-    let ends: Bool = joined.ends_with(trimmed)
-    let found: Option<Int64> = joined.find(comma)
-    let both: String = joined.concat(trimmed)
-    print(both)
-    print(both)
-    print_error(both)
-    let loaded: Result<String, IoError> = read_text_file(both)
-    print(both)
+    let joined: String = parts.join(separator: comma)
+    let has: Bool = joined.contains(part: comma)
+    let starts: Bool = joined.starts_with(prefix: trimmed)
+    let ends: Bool = joined.ends_with(suffix: trimmed)
+    let found: Option<Int64> = joined.find(part: comma)
+    let both: String = joined.concat(other: trimmed)
+    print(text: both)
+    print(text: both)
+    print_error(text: both)
+    let loaded: Result<String, IoError> = read_text_file(path: both)
+    print(text: both)
     return ExitCode.Success
 }

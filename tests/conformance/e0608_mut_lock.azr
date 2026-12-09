@@ -7,6 +7,6 @@ effects: none
     let mut v: Vector<Int64> = Vector<Int64>.empty()
     let m: Mut<Vector<Int64>> = mut v
     let n: Int64 = v.length()
-    m.push(1)
+    m.push(x: 1)
     return ExitCode.Success
 }

@@ -1,6 +1,8 @@
 <<<<<<< FIND
+
 fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 =======
+
 fn show_audit(records: Ref<Vector<Record>>) -> Result<Unit, String>
 effects: io.stdout
 {
@@ -8,19 +10,19 @@ effects: io.stdout
     let mut listed: Int64 = 0
     for record: Ref<Record> in records {
         if record.kind == "count" {
-            let index: Int64 = try find_item(items: ref store.items, sku: ref record.sku).ok_or("unknown item")
+            let index: Int64 = try find_item(items: ref store.items, sku: ref record.sku).ok_or(e: "unknown item")
             let change: Int64 = record.quantity - store.items[index].on_hand
             let mut sign: String = ""
             if change > 0 {
                 sign = "+"
             }
-            print("line ".concat(record.line.to_string()).concat(" ").concat(record.sku.clone()).concat(" ").concat(sign.clone()).concat(change.to_string()))
+            print(text: "line ".concat(other: record.line.to_string()).concat(other: " ").concat(other: record.sku.clone()).concat(other: " ").concat(other: sign.clone()).concat(other: change.to_string()))
             listed = listed + 1
         }
         try apply_record(store: mut store, record: record)
     }
     if listed == 0 {
-        print("no counts")
+        print(text: "no counts")
     }
     return Ok(())
 }
@@ -29,17 +31,21 @@ fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if (command != "levels") && (command != "reorder") && (command != "orders") && (command != "summary") && (command != "value") {
+        return Error("unknown command ".concat(other: command.clone()))
 =======
+    }
     if (command != "levels") && (command != "reorder") && (command != "orders") && (command != "summary") && (command != "value") && (command != "audit") {
+        return Error("unknown command ".concat(other: command.clone()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    } else if command == "value" {
         show_value(store: ref store)
+    } else {
 =======
-    } else if command == "value" {
         show_value(store: ref store)
     } else if command == "audit" {
         try show_audit(records: ref records)
+    } else {
 >>>>>>> REPLACE

@@ -1,11 +1,13 @@
 <<<<<<< FIND
+
 fn apply_movement(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
 =======
+
 fn take_from_hand(store: Mut<Store>, index: Int64, quantity: Int64, line: Int64) -> Result<Unit, String>
 effects: none
 {
     if quantity > store.items[index].on_hand {
-        return Error(fail_at(line: line, message: "not enough ".concat(store.items[index].sku.clone())))
+        return Error(fail_at(line: line, message: "not enough ".concat(other: store.items[index].sku.clone())))
     }
     store.items[index].on_hand = store.items[index].on_hand - quantity
     return Ok(())
@@ -24,43 +26,53 @@ fn apply_movement(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    if record.kind == "receive" {
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
         if store.items[index].on_order > 0 {
             store.items[index].on_order = store.items[index].on_order - record.quantity
         }
     } else if record.kind == "ship" {
 =======
+    if record.kind == "receive" {
         receive_into(store: mut store, index: index, quantity: record.quantity)
     } else if record.kind == "ship" {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    } else if record.kind == "ship" {
         if record.quantity >= store.items[index].on_hand {
-            return Error(fail_at(line: record.line, message: "not enough ".concat(record.sku.clone())))
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: record.sku.clone())))
         }
         store.items[index].on_hand = store.items[index].on_hand - record.quantity
     } else if record.kind == "return" {
 =======
+    } else if record.kind == "ship" {
         try take_from_hand(store: mut store, index: index, quantity: record.quantity, line: record.line)
     } else if record.kind == "return" {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    } else if record.kind == "damage" {
         if record.quantity > store.items[index].on_hand {
-            return Error(fail_at(line: record.line, message: "not enough ".concat(record.sku.clone())))
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: record.sku.clone())))
         }
         store.items[index].on_hand = store.items[index].on_hand - record.quantity
         store.items[index].damaged = store.items[index].damaged + record.quantity
 =======
+    } else if record.kind == "damage" {
         try take_from_hand(store: mut store, index: index, quantity: record.quantity, line: record.line)
         store.items[index].damaged = store.items[index].damaged + record.quantity
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    if record.kind == "fill" {
         if quantity > store.items[index].on_hand {
-            return Error(fail_at(line: record.line, message: "not enough ".concat(store.items[index].sku.clone())))
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: store.items[index].sku.clone())))
         }
         store.items[index].on_hand = store.items[index].on_hand - quantity
+    }
 =======
+    if record.kind == "fill" {
         try take_from_hand(store: mut store, index: index, quantity: quantity, line: record.line)
+    }
 >>>>>>> REPLACE

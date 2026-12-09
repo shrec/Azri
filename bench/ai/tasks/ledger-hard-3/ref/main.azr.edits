@@ -1,6 +1,8 @@
 <<<<<<< FIND
+
 fn command_arity(command: Ref<String>) -> Int64
 =======
+
 fn spent_by(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
 effects: none
 {
@@ -21,7 +23,7 @@ effects: io.stdout
     match parsed {
         Some(value) => count = value
         None => {
-            print("error: bad count ".concat(count_text.clone()))
+            print(text: "error: bad count ".concat(other: count_text.clone()))
             return ExitCode.Failure
         }
     }
@@ -29,8 +31,8 @@ effects: io.stdout
     let mut totals: Vector<Int64> = Vector<Int64>.empty()
     let mut taken: Vector<Bool> = Vector<Bool>.empty()
     for name: Ref<String> in names {
-        totals.push(spent_by(transactions: transactions, account: name))
-        taken.push(false)
+        totals.push(x: spent_by(transactions: transactions, account: name))
+        taken.push(x: false)
     }
     let mut printed: Int64 = 0
     let mut rank: Int64 = 0
@@ -55,12 +57,12 @@ effects: io.stdout
                 rank = printed + 1
                 previous = totals[best]
             }
-            print(rank.to_string().concat(" ").concat(pad_right(text: names[best].clone(), width: 12)).concat(" ").concat(format_cents(cents: totals[best])))
+            print(text: rank.to_string().concat(other: " ").concat(other: pad_right(text: names[best].clone(), width: 12)).concat(other: " ").concat(other: format_cents(cents: totals[best])))
             printed = printed + 1
         }
     }
     if printed == 0 {
-        print("no expenses")
+        print(text: "no expenses")
     }
     return ExitCode.Success
 }
@@ -69,16 +71,22 @@ fn command_arity(command: Ref<String>) -> Int64
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if (name == "month") || (name == "register") || (name == "top") || (name == "search") || (name == "budget") {
+        return 3
 =======
+    }
     if (name == "month") || (name == "register") || (name == "top") || (name == "search") || (name == "budget") || (name == "ranking") {
+        return 3
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    return run_budget(transactions: transactions, path: ref words[2])
+        return run_search(transactions: transactions, part: ref words[2])
+    }
 =======
+        return run_search(transactions: transactions, part: ref words[2])
+    }
     if command == "ranking" {
         return run_ranking(transactions: transactions, count_text: ref words[2])
     }
-    return run_budget(transactions: transactions, path: ref words[2])
 >>>>>>> REPLACE

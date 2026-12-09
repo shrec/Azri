@@ -1,25 +1,43 @@
 <<<<<<< FIND
-        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+        total = total + amount
+        print(text: pad_right(text: name.clone(), width: 12).concat(other: " ").concat(other: format_cents(cents: amount)))
     }
-    print(pad_right(text: "total", width: 12).concat(" ").concat(format_cents(cents: total)))
 =======
-        print(pad_right(text: name.clone(), width: 16).concat(" ").concat(format_cents(cents: amount)))
+        total = total + amount
+        print(text: pad_right(text: name.clone(), width: 16).concat(other: " ").concat(other: format_cents(cents: amount)))
     }
-    print(pad_right(text: "total", width: 16).concat(" ").concat(format_cents(cents: total)))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-        print(pad_right(text: name.clone(), width: 12).concat(" ").concat(format_cents(cents: amount)))
+    }
+    print(text: pad_right(text: "total", width: 12).concat(other: " ").concat(other: format_cents(cents: total)))
+    return ExitCode.Success
 =======
-        print(pad_right(text: name.clone(), width: 16).concat(" ").concat(format_cents(cents: amount)))
+    }
+    print(text: pad_right(text: "total", width: 16).concat(other: " ").concat(other: format_cents(cents: total)))
+    return ExitCode.Success
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    print(pad_right(text: "income", width: 12).concat(" ").concat(format_cents(cents: income)))
-    print(pad_right(text: "expenses", width: 12).concat(" ").concat(format_cents(cents: expenses)))
-    print(pad_right(text: "net", width: 12).concat(" ").concat(format_cents(cents: income + expenses)))
+        let amount: Int64 = sum_category(transactions: transactions, category: name)
+        print(text: pad_right(text: name.clone(), width: 12).concat(other: " ").concat(other: format_cents(cents: amount)))
+    }
 =======
-    print(pad_right(text: "income", width: 16).concat(" ").concat(format_cents(cents: income)))
-    print(pad_right(text: "expenses", width: 16).concat(" ").concat(format_cents(cents: expenses)))
-    print(pad_right(text: "net", width: 16).concat(" ").concat(format_cents(cents: income + expenses)))
+        let amount: Int64 = sum_category(transactions: transactions, category: name)
+        print(text: pad_right(text: name.clone(), width: 16).concat(other: " ").concat(other: format_cents(cents: amount)))
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    print(text: pad_right(text: "income", width: 12).concat(other: " ").concat(other: format_cents(cents: income)))
+    print(text: pad_right(text: "expenses", width: 12).concat(other: " ").concat(other: format_cents(cents: expenses)))
+    print(text: pad_right(text: "net", width: 12).concat(other: " ").concat(other: format_cents(cents: income + expenses)))
+    return ExitCode.Success
+=======
+    }
+    print(text: pad_right(text: "income", width: 16).concat(other: " ").concat(other: format_cents(cents: income)))
+    print(text: pad_right(text: "expenses", width: 16).concat(other: " ").concat(other: format_cents(cents: expenses)))
+    print(text: pad_right(text: "net", width: 16).concat(other: " ").concat(other: format_cents(cents: income + expenses)))
+    return ExitCode.Success
 >>>>>>> REPLACE

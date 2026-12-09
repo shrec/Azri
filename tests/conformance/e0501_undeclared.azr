@@ -4,6 +4,6 @@ module E0501Undeclared
 entry main() -> ExitCode
 effects: none
 {
-    print("hello")
+    print(text: "hello")
     return ExitCode.Success
 }

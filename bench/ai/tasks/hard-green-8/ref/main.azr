@@ -15,7 +15,7 @@ effects: none
     let mut value: Int64 = 0
     let mut index: Int64 = start
     while index < end {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if !is_digit(byte: byte) {
             return -1
         }
@@ -30,7 +30,7 @@ effects: none
 {
     let length: Int64 = text.length()
     let mut point: Int64 = length
-    if (length >= 3) && (text.byte_at(length - 3) == 46) {
+    if (length >= 3) && (text.byte_at(index: length - 3) == 46) {
         point = length - 3
     }
     if (point < 1) || (point > 7) {
@@ -57,7 +57,7 @@ effects: none
     let mut point: Int64 = length
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == 46 {
+        if text.byte_at(index: index) == 46 {
             point = index
         }
         index = index + 1
@@ -161,15 +161,15 @@ effects: none
     let whole: Int64 = cents / 100
     let fraction: Int64 = cents % 100
     if fraction < 10 {
-        return whole.to_string().concat(".0").concat(fraction.to_string())
+        return whole.to_string().concat(other: ".0").concat(other: fraction.to_string())
     }
-    return whole.to_string().concat(".").concat(fraction.to_string())
+    return whole.to_string().concat(other: ".").concat(other: fraction.to_string())
 }
 
 fn print_schedule(principal: Int64, rate: Int64, payment: Int64) -> Unit
 effects: io.stdout
 {
-    print("payment ".concat(money(cents: payment)))
+    print(text: "payment ".concat(other: money(cents: payment)))
     let mut balance: Int64 = principal
     let mut month: Int64 = 1
     let mut paid: Int64 = 0
@@ -183,10 +183,10 @@ effects: io.stdout
         balance = (balance + fee) - amount
         paid = paid + amount
         charged = charged + fee
-        print(month.to_string().concat(" ").concat(money(cents: amount)).concat(" ").concat(money(cents: fee)).concat(" ").concat(money(cents: amount - fee)).concat(" ").concat(money(cents: balance)))
+        print(text: month.to_string().concat(other: " ").concat(other: money(cents: amount)).concat(other: " ").concat(other: money(cents: fee)).concat(other: " ").concat(other: money(cents: amount - fee)).concat(other: " ").concat(other: money(cents: balance)))
         month = month + 1
     }
-    print("total ".concat(money(cents: paid)).concat(" ").concat(money(cents: charged)))
+    print(text: "total ".concat(other: money(cents: paid)).concat(other: " ").concat(other: money(cents: charged)))
 }
 
 entry main() -> ExitCode
@@ -194,22 +194,22 @@ effects: io.stdout, process
 {
     let words: Vector<String> = args()
     if words.length() != 3 {
-        print("usage: loan <principal> <rate> <months>")
+        print(text: "usage: loan <principal> <rate> <months>")
         return ExitCode.Failure
     }
     let principal: Int64 = parse_principal(text: ref words[0])
     if principal < 1 {
-        print("error: bad principal")
+        print(text: "error: bad principal")
         return ExitCode.Failure
     }
     let rate: Int64 = parse_rate(text: ref words[1])
     if rate < 0 {
-        print("error: bad rate")
+        print(text: "error: bad rate")
         return ExitCode.Failure
     }
     let months: Int64 = parse_months(text: ref words[2])
     if months < 1 {
-        print("error: bad months")
+        print(text: "error: bad months")
         return ExitCode.Failure
     }
     let payment: Int64 = find_payment(principal: principal, rate: rate, months: months)

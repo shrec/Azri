@@ -28,13 +28,13 @@ effects: none
     if text.length() == 0 {
         return false
     }
-    if !is_letter(byte: text.byte_at(0)) {
+    if !is_letter(byte: text.byte_at(index: 0)) {
         return false
     }
     let mut valid: Bool = true
     let mut index: Int64 = 1
     while index < text.length() {
-        if !is_letter(byte: text.byte_at(index)) {
+        if !is_letter(byte: text.byte_at(index: index)) {
             valid = false
         }
         index = index + 1
@@ -46,10 +46,10 @@ fn strip_comment(line: Ref<String>) -> String
 effects: none
 {
     let mut index: Int64 = 0
-    while (index < line.length()) && is_space(byte: line.byte_at(index)) {
+    while (index < line.length()) && is_space(byte: line.byte_at(index: index)) {
         index = index + 1
     }
-    if (index < line.length()) && (line.byte_at(index) == 35) {
+    if (index < line.length()) && (line.byte_at(index: index) == 35) {
         return ""
     }
     return line.clone()
@@ -62,16 +62,16 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
-        if is_space(byte: text.byte_at(index)) {
+        if is_space(byte: text.byte_at(index: index)) {
             if index > start {
-                words.push(text.slice(start, index))
+                words.push(x: text.slice(start: start, end: index))
             }
             start = index + 1
         }
         index = index + 1
     }
     if index > start {
-        words.push(text.slice(start, index))
+        words.push(x: text.slice(start: start, end: index))
     }
     return words
 }
@@ -83,13 +83,13 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
-        if text.byte_at(index) == 10 {
-            lines.push(text.slice(start, index))
+        if text.byte_at(index: index) == 10 {
+            lines.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    lines.push(text.slice(start, index))
+    lines.push(x: text.slice(start: start, end: index))
     return lines
 }
 
@@ -134,14 +134,14 @@ effects: none
 fn parse_label(word: Ref<String>, line: Int64, labels: Mut<Vector<Label>>, address: Int64) -> Result<Unit, String>
 effects: none
 {
-    let name: String = word.slice(0, word.length() - 1)
+    let name: String = word.slice(start: 0, end: word.length() - 1)
     if !is_name(text: ref name) {
-        return Error("line ".concat(line.to_string()).concat(": invalid label ").concat(name.clone()))
+        return Error("line ".concat(other: line.to_string()).concat(other: ": invalid label ").concat(other: name.clone()))
     }
     if find_label(labels: ref labels, name: name.clone()).is_some() {
-        return Error("line ".concat(line.to_string()).concat(": duplicate label ").concat(name.clone()))
+        return Error("line ".concat(other: line.to_string()).concat(other: ": duplicate label ").concat(other: name.clone()))
     }
-    labels.push(Label { name: move name, address: address })
+    labels.push(x: Label { name: move name, address: address })
     return Ok(())
 }
 
@@ -151,14 +151,14 @@ effects: none
     let name: String = words[0].clone()
     let kind: Int64 = operand_kind(name: name.clone())
     if kind < 0 {
-        return Error("line ".concat(line.to_string()).concat(": unknown instruction ").concat(name.clone()))
+        return Error("line ".concat(other: line.to_string()).concat(other: ": unknown instruction ").concat(other: name.clone()))
     }
     let mut expected: Int64 = 2
     if kind == 0 {
         expected = 1
     }
     if words.length() != expected {
-        return Error("line ".concat(line.to_string()).concat(": wrong operand count for ").concat(name.clone()))
+        return Error("line ".concat(other: line.to_string()).concat(other: ": wrong operand count for ").concat(other: name.clone()))
     }
     if kind == 0 {
         return Ok(Instr { name: name.clone(), arg: 0, target: "", line: line })
@@ -169,7 +169,7 @@ effects: none
     let parsed: Option<Int64> = parse_number(text: words[1].clone())
     match parsed {
         Some(value) => return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
-        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[1].clone()))
+        None => return Error("line ".concat(other: line.to_string()).concat(other: ": bad number ").concat(other: words[1].clone()))
     }
 }
 
@@ -182,7 +182,7 @@ effects: none
             let found: Option<Int64> = find_label(labels: labels, name: instrs[index].target.clone())
             match found {
                 Some(address) => instrs[index].arg = address
-                None => return Error("line ".concat(instrs[index].line.to_string()).concat(": unknown label ").concat(instrs[index].target.clone()))
+                None => return Error("line ".concat(other: instrs[index].line.to_string()).concat(other: ": unknown label ").concat(other: instrs[index].target.clone()))
             }
         }
         index = index + 1
@@ -203,12 +203,12 @@ effects: none
         let words: Vector<String> = split_words(text: ref content)
         if words.length() > 0 {
             let first: String = words[0].clone()
-            let colon: Bool = first.byte_at(first.length() - 1) == 58
+            let colon: Bool = first.byte_at(index: first.length() - 1) == 58
             if (words.length() == 1) && colon {
                 try parse_label(word: ref first, line: number, labels: mut labels, address: instrs.length())
             } else {
                 let instr: Instr = try parse_instruction(words: ref words, line: number)
-                instrs.push(move instr)
+                instrs.push(x: move instr)
             }
         }
     }
@@ -222,7 +222,7 @@ effects: none
     if operand_kind(name: instr.name.clone()) == 0 {
         return instr.name.clone()
     }
-    return instr.name.concat(" ").concat(instr.arg.to_string())
+    return instr.name.concat(other: " ").concat(other: instr.arg.to_string())
 }
 
 fn source_text(instr: Ref<Instr>) -> String
@@ -233,9 +233,9 @@ effects: none
         return instr.name.clone()
     }
     if kind == 2 {
-        return instr.name.concat(" ").concat(instr.target.clone())
+        return instr.name.concat(other: " ").concat(other: instr.target.clone())
     }
-    return instr.name.concat(" ").concat(instr.arg.to_string())
+    return instr.name.concat(other: " ").concat(other: instr.arg.to_string())
 }
 
 fn new_machine() -> Machine
@@ -243,7 +243,7 @@ effects: none
 {
     let mut memory: Vector<Int64> = Vector<Int64>.empty()
     while memory.length() < 8 {
-        memory.push(0)
+        memory.push(x: 0)
     }
     return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false }
 }
@@ -261,7 +261,7 @@ effects: none
 fn push_value(machine: Mut<Machine>, value: Int64) -> Unit
 effects: none
 {
-    machine.stack.push(value)
+    machine.stack.push(x: value)
 }
 
 fn step_stack(machine: Mut<Machine>, instr: Ref<Instr>) -> Result<Bool, String>
@@ -316,7 +316,7 @@ effects: none
         return Ok(false)
     }
     if (instr.arg < 0) || (instr.arg >= 8) {
-        return Error("bad address ".concat(instr.arg.to_string()))
+        return Error("bad address ".concat(other: instr.arg.to_string()))
     }
     if is_load {
         if machine.stack.length() >= 16 {
@@ -336,11 +336,11 @@ effects: none
 {
     let mut outcome: Option<Int64> = None
     if name == "add" {
-        outcome = checked_add(left, right)
+        outcome = checked_add(a: left, b: right)
     } else if name == "sub" {
-        outcome = checked_sub(left, right)
+        outcome = checked_sub(a: left, b: right)
     } else if name == "mul" {
-        outcome = checked_mul(left, right)
+        outcome = checked_mul(a: left, b: right)
     } else if (name == "div") || (name == "mod") {
         if right == 0 {
             return Error("division by zero")
@@ -349,9 +349,9 @@ effects: none
             return Error("overflow")
         }
         if name == "div" {
-            outcome = checked_div(left, right)
+            outcome = checked_div(a: left, b: right)
         } else {
-            outcome = checked_rem(left, right)
+            outcome = checked_rem(a: left, b: right)
         }
     } else {
         let mut flag: Int64 = 0
@@ -385,7 +385,7 @@ effects: none
     }
     if instr.name == "neg" {
         let operand: Int64 = try pop_value(machine: mut machine)
-        let negated: Int64 = try checked_neg(operand).ok_or("overflow")
+        let negated: Int64 = try checked_neg(a: operand).ok_or(e: "overflow")
         push_value(machine: mut machine, value: negated)
         return Ok(true)
     }
@@ -423,7 +423,7 @@ effects: io.stdout
             return Error("call stack overflow")
         }
         let back: Int64 = machine.pc
-        machine.calls.push(back)
+        machine.calls.push(x: back)
         machine.pc = instr.arg
         return Ok(true)
     }
@@ -437,7 +437,7 @@ effects: io.stdout
     }
     if instr.name == "print" {
         let value: Int64 = try pop_value(machine: mut machine)
-        print(value.to_string())
+        print(text: value.to_string())
         return Ok(true)
     }
     if instr.name == "halt" {
@@ -466,7 +466,7 @@ effects: io.stdout
     if flow_done {
         return Ok(())
     }
-    return Error("unknown instruction ".concat(instr.name.clone()))
+    return Error("unknown instruction ".concat(other: instr.name.clone()))
 }
 
 fn run_program(program: Ref<Program>) -> Result<Unit, String>
@@ -477,7 +477,7 @@ effects: io.stdout
     while (!machine.halted) && (machine.pc < count) {
         let line: Int64 = program.instrs[machine.pc].line
         if machine.steps == 10000 {
-            return Error("line ".concat(line.to_string()).concat(": step limit exceeded"))
+            return Error("line ".concat(other: line.to_string()).concat(other: ": step limit exceeded"))
         }
         machine.steps = machine.steps + 1
         let current: Ref<Instr> = ref program.instrs[machine.pc]
@@ -486,7 +486,7 @@ effects: io.stdout
         if outcome.is_error() {
             match move outcome {
                 Ok(_) => return Ok(())
-                Error(message) => return Error("line ".concat(line.to_string()).concat(": ").concat(message.clone()))
+                Error(message) => return Error("line ".concat(other: line.to_string()).concat(other: ": ").concat(other: message.clone()))
             }
         }
     }
@@ -496,10 +496,10 @@ effects: io.stdout
 fn load_program(path: String) -> Result<Program, String>
 effects: io.fs
 {
-    let loaded: Result<String, IoError> = read_text_file(path.clone())
+    let loaded: Result<String, IoError> = read_text_file(path: path.clone())
     match move loaded {
         Ok(text) => return assemble(text: ref text)
-        Error(_) => return Error("cannot read ".concat(path.clone()))
+        Error(_) => return Error("cannot read ".concat(other: path.clone()))
     }
 }
 
@@ -513,13 +513,13 @@ effects: io.stdout, io.fs
             match move outcome {
                 Ok(_) => return true
                 Error(message) => {
-                    print("error: ".concat(message.clone()))
+                    print(text: "error: ".concat(other: message.clone()))
                     return false
                 }
             }
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -533,11 +533,11 @@ effects: io.stdout, io.fs
         Ok(program) => {
             let instructions: String = program.instrs.length().to_string()
             let labels: String = program.labels.length().to_string()
-            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+            print(text: "ok: instructions ".concat(other: instructions.clone()).concat(other: ", labels ").concat(other: labels.clone()))
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -551,13 +551,13 @@ effects: io.stdout, io.fs
         Ok(program) => {
             let mut index: Int64 = 0
             while index < program.instrs.length() {
-                print(index.to_string().concat(": ").concat(format_instr(instr: ref program.instrs[index])))
+                print(text: index.to_string().concat(other: ": ").concat(other: format_instr(instr: ref program.instrs[index])))
                 index = index + 1
             }
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -570,12 +570,12 @@ effects: io.stdout, io.fs
     match move loaded {
         Ok(program) => {
             for label: Ref<Label> in program.labels {
-                print(label.name.concat(" ").concat(label.address.to_string()))
+                print(text: label.name.concat(other: " ").concat(other: label.address.to_string()))
             }
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -586,7 +586,7 @@ effects: io.stdout
 {
     for label: Ref<Label> in labels {
         if label.address == address {
-            print(label.name.concat(":"))
+            print(text: label.name.concat(other: ":"))
         }
     }
 }
@@ -600,14 +600,14 @@ effects: io.stdout, io.fs
             let mut index: Int64 = 0
             while index < program.instrs.length() {
                 print_labels_at(labels: ref program.labels, address: index)
-                print("    ".concat(source_text(instr: ref program.instrs[index])))
+                print(text: "    ".concat(other: source_text(instr: ref program.instrs[index])))
                 index = index + 1
             }
             print_labels_at(labels: ref program.labels, address: program.instrs.length())
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -618,17 +618,17 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() == 0 {
-        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        print(text: "usage: stackvm run|check|dump|labels|fmt <file>")
         return ExitCode.Failure
     }
     let command: String = words[0].clone()
     let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
     if !known {
-        print("unknown command ".concat(command.clone()))
+        print(text: "unknown command ".concat(other: command.clone()))
         return ExitCode.Failure
     }
     if words.length() != 2 {
-        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        print(text: "usage: stackvm run|check|dump|labels|fmt <file>")
         return ExitCode.Failure
     }
     let path: String = words[1].clone()

@@ -10,19 +10,19 @@ fn value_table() -> Vector<Int64>
 effects: none
 {
     let mut values: Vector<Int64> = Vector<Int64>.empty()
-    values.push(1000)
-    values.push(900)
-    values.push(500)
-    values.push(400)
-    values.push(100)
-    values.push(90)
-    values.push(50)
-    values.push(40)
-    values.push(10)
-    values.push(9)
-    values.push(5)
-    values.push(4)
-    values.push(1)
+    values.push(x: 1000)
+    values.push(x: 900)
+    values.push(x: 500)
+    values.push(x: 400)
+    values.push(x: 100)
+    values.push(x: 90)
+    values.push(x: 50)
+    values.push(x: 40)
+    values.push(x: 10)
+    values.push(x: 9)
+    values.push(x: 5)
+    values.push(x: 4)
+    values.push(x: 1)
     return values
 }
 
@@ -30,19 +30,19 @@ fn symbol_table() -> Vector<String>
 effects: none
 {
     let mut symbols: Vector<String> = Vector<String>.empty()
-    symbols.push("M")
-    symbols.push("CM")
-    symbols.push("D")
-    symbols.push("CD")
-    symbols.push("C")
-    symbols.push("XC")
-    symbols.push("L")
-    symbols.push("XL")
-    symbols.push("X")
-    symbols.push("IX")
-    symbols.push("V")
-    symbols.push("IV")
-    symbols.push("I")
+    symbols.push(x: "M")
+    symbols.push(x: "CM")
+    symbols.push(x: "D")
+    symbols.push(x: "CD")
+    symbols.push(x: "C")
+    symbols.push(x: "XC")
+    symbols.push(x: "L")
+    symbols.push(x: "XL")
+    symbols.push(x: "X")
+    symbols.push(x: "IX")
+    symbols.push(x: "V")
+    symbols.push(x: "IV")
+    symbols.push(x: "I")
     return symbols
 }
 
@@ -56,7 +56,7 @@ effects: none
     let mut index: Int64 = 0
     while index < values.length() {
         while remaining >= values[index] {
-            output = output.concat(symbols[index].clone())
+            output = output.concat(other: symbols[index].clone())
             remaining = remaining - values[index]
         }
         index = index + 1
@@ -98,13 +98,13 @@ effects: none
     let mut total: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        let current: Int64 = roman_value(byte: text.byte_at(index))
+        let current: Int64 = roman_value(byte: text.byte_at(index: index))
         if current == 0 {
             return 0
         }
         let mut following: Int64 = 0
         if (index + 1) < length {
-            following = roman_value(byte: text.byte_at(index + 1))
+            following = roman_value(byte: text.byte_at(index: index + 1))
         }
         if current < following {
             total = total - current
@@ -123,13 +123,13 @@ effects: none
     if (length < 1) || (length > 4) {
         return 0
     }
-    if text.byte_at(0) == 48 {
+    if text.byte_at(index: 0) == 48 {
         return 0
     }
     let mut value: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if !is_digit(byte: byte) {
             return 0
         }
@@ -144,33 +144,33 @@ effects: io.stdout, process
 {
     let words: Vector<String> = args()
     if words.length() != 2 {
-        print("usage: roman <to|from> <value>")
+        print(text: "usage: roman <to|from> <value>")
         return ExitCode.Failure
     }
     let mode: String = words[0].clone()
     if mode == "to" {
         let value: Int64 = parse_number(text: ref words[1])
         if (value < 1) || (value > 3999) {
-            print("invalid number")
+            print(text: "invalid number")
             return ExitCode.Failure
         }
-        print(to_roman(number: value))
+        print(text: to_roman(number: value))
         return ExitCode.Success
     }
     if mode == "from" {
         let numeral: String = words[1].clone()
         let parsed: Int64 = from_roman(text: ref numeral)
         if (parsed < 1) || (parsed > 3999) {
-            print("invalid numeral")
+            print(text: "invalid numeral")
             return ExitCode.Failure
         }
         if to_roman(number: parsed) != numeral {
-            print("invalid numeral")
+            print(text: "invalid numeral")
             return ExitCode.Failure
         }
-        print(parsed.to_string())
+        print(text: parsed.to_string())
         return ExitCode.Success
     }
-    print("usage: roman <to|from> <value>")
+    print(text: "usage: roman <to|from> <value>")
     return ExitCode.Failure
 }

@@ -14,6 +14,6 @@ effects: none
 entry main() -> ExitCode
 effects: none
 {
-    let r: Result<Int64, Outer> = inner().map_error(5)
+    let r: Result<Int64, Outer> = inner().map_error(c: 5)
     return ExitCode.Success
 }

@@ -1,51 +1,75 @@
 <<<<<<< FIND
+
 fn run_program(program: Ref<Program>) -> Result<Unit, String>
+effects: io.stdout
 =======
+
 fn run_program(program: Ref<Program>) -> Result<Int64, String>
+effects: io.stdout
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+            match move outcome {
                 Ok(_) => return Ok(())
+                Error(message) => return Error("line ".concat(other: line.to_string()).concat(other: ": ").concat(other: message.clone()))
 =======
+            match move outcome {
                 Ok(_) => return Ok(machine.steps)
+                Error(message) => return Error("line ".concat(other: line.to_string()).concat(other: ": ").concat(other: message.clone()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        }
+    }
     return Ok(())
 }
-
-fn load_program(path: String) -> Result<Program, String>
 =======
+        }
+    }
     return Ok(machine.steps)
 }
-
-fn load_program(path: String) -> Result<Program, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn command_run(path: String) -> Bool
+effects: io.stdout, io.fs
 =======
+
 fn command_run(path: String, steps: Bool) -> Bool
+effects: io.stdout, io.fs
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        Ok(program) => {
             let outcome: Result<Unit, String> = run_program(program: ref program)
             match move outcome {
-                Ok(_) => return true
 =======
+        Ok(program) => {
             let outcome: Result<Int64, String> = run_program(program: ref program)
+            match move outcome {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            match move outcome {
+                Ok(_) => return true
+                Error(message) => {
+=======
             match move outcome {
                 Ok(count) => {
                     if steps {
-                        print("steps: ".concat(count.to_string()))
+                        print(text: "steps: ".concat(other: count.to_string()))
                     }
                     return true
                 }
+                Error(message) => {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if words.length() != 2 {
 =======
+    }
     if (command == "run") && (words.length() == 3) && (words[1] == "--steps") {
         if command_run(path: words[2].clone(), steps: true) {
             return ExitCode.Success
@@ -56,7 +80,11 @@ fn command_run(path: String, steps: Bool) -> Bool
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    if command == "run" {
         ok = command_run(path: move path)
+    } else if command == "check" {
 =======
+    if command == "run" {
         ok = command_run(path: move path, steps: false)
+    } else if command == "check" {
 >>>>>>> REPLACE

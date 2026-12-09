@@ -1,20 +1,30 @@
 <<<<<<< FIND
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64 }
+
 =======
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64, lost: Int64 }
+
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+    return Ok(())
 =======
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0, lost: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0, lost: 0 })
+    return Ok(())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
         store.items[index].damaged = store.items[index].damaged + record.quantity
+    } else if record.kind == "buy" {
 =======
         store.items[index].damaged = store.items[index].damaged + record.quantity
         store.items[index].lost = store.items[index].lost + record.quantity * store.items[index].cost
+    } else if record.kind == "buy" {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -30,21 +40,29 @@ struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: In
 <<<<<<< FIND
         total = total + worth
     }
-    print("total ".concat(format_cents(cents: total)))
 =======
         total = total + worth
         total_damaged = total_damaged + item.damaged
         total_lost = total_lost + item.lost
     }
-    print("total ".concat(format_cents(cents: total)))
-    if total_damaged > 0 {
-        print("lost ".concat(format_cents(cents: total_lost)))
-    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-        print("damaged ".concat(store.items[index].damaged.to_string()))
+    print(text: "total ".concat(other: format_cents(cents: total)))
+}
 =======
-        print("damaged ".concat(store.items[index].damaged.to_string()))
-        print("lost ".concat(format_cents(cents: store.items[index].lost)))
+    print(text: "total ".concat(other: format_cents(cents: total)))
+    if total_damaged > 0 {
+        print(text: "lost ".concat(other: format_cents(cents: total_lost)))
+    }
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        print(text: "damaged ".concat(other: store.items[index].damaged.to_string()))
+    }
+=======
+        print(text: "damaged ".concat(other: store.items[index].damaged.to_string()))
+        print(text: "lost ".concat(other: format_cents(cents: store.items[index].lost)))
+    }
 >>>>>>> REPLACE

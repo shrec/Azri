@@ -7,6 +7,6 @@ effects: none
     let text: String = "abc"
     let start: Int64 = 2
     let stop: Int64 = 1
-    let part: String = text.slice(start, stop)
+    let part: String = text.slice(start: start, end: stop)
     return ExitCode.Success
 }

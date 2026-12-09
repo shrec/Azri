@@ -1,21 +1,27 @@
 <<<<<<< FIND
-        if !is_letter(byte: text.byte_at(index)) {
+    while index < text.length() {
+        if !is_letter(byte: text.byte_at(index: index)) {
+            valid = false
 =======
-        let code: Int64 = text.byte_at(index)
+    while index < text.length() {
+        let code: Int64 = text.byte_at(index: index)
         let digit: Bool = (code >= 48) && (code <= 57)
         if (!is_letter(byte: code)) && (!digit) {
+            valid = false
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
 =======
+
 fn parse_operand(text: String, line: Int64) -> Result<Int64, String>
 effects: none
 {
     let parsed: Option<Int64> = parse_number(text: text.clone())
     match parsed {
         Some(value) => return Ok(value)
-        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(text.clone()))
+        None => return Error("line ".concat(other: line.to_string()).concat(other: ": bad number ").concat(other: text.clone()))
     }
 }
 
@@ -23,24 +29,25 @@ fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, S
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     let parsed: Option<Int64> = parse_number(text: words[1].clone())
     match parsed {
         Some(value) => return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
-        None => return Error("line ".concat(line.to_string()).concat(": bad number ").concat(words[1].clone()))
+        None => return Error("line ".concat(other: line.to_string()).concat(other: ": bad number ").concat(other: words[1].clone()))
     }
+}
 =======
+    }
     let value: Int64 = try parse_operand(text: words[1].clone(), line: line)
     return Ok(Instr { name: name.clone(), arg: value, target: "", line: line })
+}
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn command_run(path: String, tracing: Bool) -> Bool
-effects: io.stdout, io.fs
-{
-    let loaded: Result<Program, String> = load_program(path: move path)
-    match move loaded {
-        Ok(program) => {
 =======
+
 fn load_or_report(path: String) -> Option<Program>
 effects: io.stdout, io.fs
 {
@@ -48,35 +55,54 @@ effects: io.stdout, io.fs
     match move loaded {
         Ok(program) => return Some(move program)
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return None
         }
     }
 }
 
 fn command_run(path: String, tracing: Bool) -> Bool
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+fn command_run(path: String, tracing: Bool) -> Bool
+effects: io.stdout, io.fs
+{
+    let loaded: Result<Program, String> = load_program(path: move path)
+    match move loaded {
+        Ok(program) => {
+=======
+fn command_run(path: String, tracing: Bool) -> Bool
 effects: io.stdout, io.fs
 {
     let loaded: Option<Program> = load_or_report(path: move path)
     match move loaded {
-        Some(program) => {
+        Ok(program) => {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-                    return false
-                }
+    match move loaded {
+        Ok(program) => {
+            let outcome: Result<Unit, String> = run_program(program: ref program, tracing: tracing)
+=======
+    match move loaded {
+        Some(program) => {
+            let outcome: Result<Unit, String> = run_program(program: ref program, tracing: tracing)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
             }
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
+    }
 =======
-                    return false
-                }
             }
         }
         None => return false
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -92,22 +118,36 @@ effects: io.stdout, io.fs
 {
     let loaded: Option<Program> = load_or_report(path: move path)
     match move loaded {
-        Some(program) => {
+        Ok(program) => {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+    match move loaded {
+        Ok(program) => {
+            let instructions: String = program.instrs.length().to_string()
+=======
+    match move loaded {
+        Some(program) => {
+            let instructions: String = program.instrs.length().to_string()
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            print(text: "ok: instructions ".concat(other: instructions.clone()).concat(other: ", labels ").concat(other: labels.clone()))
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
+    }
+}
 =======
-            print("ok: instructions ".concat(instructions.clone()).concat(", labels ").concat(labels.clone()))
+            print(text: "ok: instructions ".concat(other: instructions.clone()).concat(other: ", labels ").concat(other: labels.clone()))
             return true
         }
         None => return false
+    }
+}
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -123,7 +163,19 @@ effects: io.stdout, io.fs
 {
     let loaded: Option<Program> = load_or_report(path: move path)
     match move loaded {
+        Ok(program) => {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
+        Ok(program) => {
+            let mut index: Int64 = 0
+=======
+    let loaded: Option<Program> = load_or_report(path: move path)
+    match move loaded {
         Some(program) => {
+            let mut index: Int64 = 0
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -132,15 +184,21 @@ effects: io.stdout, io.fs
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
+    }
+}
+
 =======
                 index = index + 1
             }
             return true
         }
         None => return false
+    }
+}
+
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -156,53 +214,71 @@ effects: io.stdout, io.fs
 {
     let loaded: Option<Program> = load_or_report(path: move path)
     match move loaded {
-        Some(program) => {
+        Ok(program) => {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-                print(label.name.concat(" ").concat(label.address.to_string()))
+    match move loaded {
+        Ok(program) => {
+            for label: Ref<Label> in program.labels {
+=======
+    match move loaded {
+        Some(program) => {
+            for label: Ref<Label> in program.labels {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
             }
             return true
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
+    }
+}
 =======
-                print(label.name.concat(" ").concat(label.address.to_string()))
             }
             return true
         }
         None => return false
+    }
+}
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-fn command_fmt(path: String) -> Bool
 effects: io.stdout, io.fs
 {
     let loaded: Result<Program, String> = load_program(path: move path)
     match move loaded {
         Ok(program) => {
 =======
-fn command_fmt(path: String) -> Bool
 effects: io.stdout, io.fs
 {
     let loaded: Option<Program> = load_or_report(path: move path)
     match move loaded {
-        Some(program) => {
+        Ok(program) => {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-            print_labels_at(labels: ref program.labels, address: program.instrs.length())
-            return true
+    match move loaded {
+        Ok(program) => {
+            let mut index: Int64 = 0
+=======
+    match move loaded {
+        Some(program) => {
+            let mut index: Int64 = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
+    }
 =======
-            print_labels_at(labels: ref program.labels, address: program.instrs.length())
-            return true
         }
         None => return false
+    }
 >>>>>>> REPLACE

@@ -42,25 +42,25 @@ effects: none
     let length: Int64 = text.length()
     let mut index: Int64 = 0
     while index < length {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if byte >= 128 {
             return Error(LexError.UnexpectedCharacter(index))
         }
-        let symbol: String = text.slice(index, index + 1)
+        let symbol: String = text.slice(start: index, end: index + 1)
         if symbol == " " {
             index = index + 1
         } else if is_digit(byte: byte) {
             let start: Int64 = index
-            while (index < length) && is_digit(byte: text.byte_at(index)) {
+            while (index < length) && is_digit(byte: text.byte_at(index: index)) {
                 index = index + 1
             }
-            let digits: String = text.slice(start, index)
-            let value: Int64 = try digits.to_int64().ok_or(LexError.NumberTooLarge(start))
-            tokens.push(Token.Number(value))
+            let digits: String = text.slice(start: start, end: index)
+            let value: Int64 = try digits.to_int64().ok_or(e: LexError.NumberTooLarge(start))
+            tokens.push(x: Token.Number(value))
         } else {
             let kind: Option<Token> = symbol_kind(symbol: move symbol)
-            let token: Token = try kind.ok_or(LexError.UnexpectedCharacter(index))
-            tokens.push(token)
+            let token: Token = try kind.ok_or(e: LexError.UnexpectedCharacter(index))
+            tokens.push(x: token)
             index = index + 1
         }
     }
@@ -96,7 +96,7 @@ effects: none
                 Token.Plus => return Error(EvalError.UnexpectedToken(position))
                 Token.Minus => {
                     let operand: Int64 = try parse_factor(parser: mut parser)
-                    return checked_neg(operand).ok_or(EvalError.Overflow)
+                    return checked_neg(a: operand).ok_or(e: EvalError.Overflow)
                 }
                 Token.Star => return Error(EvalError.UnexpectedToken(position))
                 Token.Slash => return Error(EvalError.UnexpectedToken(position))
@@ -128,12 +128,12 @@ effects: none
         advance(parser: mut parser)
         let right: Int64 = try parse_factor(parser: mut parser)
         if next == Some(Token.Star) {
-            total = try checked_mul(total, right).ok_or(EvalError.Overflow)
+            total = try checked_mul(a: total, b: right).ok_or(e: EvalError.Overflow)
         } else {
             if right == 0 {
                 return Error(EvalError.DivisionByZero)
             }
-            total = try checked_div(total, right).ok_or(EvalError.Overflow)
+            total = try checked_div(a: total, b: right).ok_or(e: EvalError.Overflow)
         }
         next = peek(parser: ref parser)
     }
@@ -149,9 +149,9 @@ effects: none
         advance(parser: mut parser)
         let right: Int64 = try parse_term(parser: mut parser)
         if next == Some(Token.Plus) {
-            total = try checked_add(total, right).ok_or(EvalError.Overflow)
+            total = try checked_add(a: total, b: right).ok_or(e: EvalError.Overflow)
         } else {
-            total = try checked_sub(total, right).ok_or(EvalError.Overflow)
+            total = try checked_sub(a: total, b: right).ok_or(e: EvalError.Overflow)
         }
         next = peek(parser: ref parser)
     }
@@ -161,9 +161,9 @@ effects: none
 fn calculate(text: Ref<String>) -> Result<Int64, CalcError>
 effects: none
 {
-    let tokens: Vector<Token> = try tokenize(text: text).map_error(CalcError.Lex)
+    let tokens: Vector<Token> = try tokenize(text: text).map_error(c: CalcError.Lex)
     let mut parser: Parser = Parser { tokens: move tokens, position: 0 }
-    let value: Int64 = try parse_expression(parser: mut parser).map_error(CalcError.Eval)
+    let value: Int64 = try parse_expression(parser: mut parser).map_error(c: CalcError.Eval)
     if parser.position < parser.tokens.length() {
         return Error(CalcError.Eval(EvalError.TrailingInput(parser.position)))
     }
@@ -183,8 +183,8 @@ fn describe_lex(error: LexError) -> String
 effects: none
 {
     match error {
-        LexError.UnexpectedCharacter(position) => return "unexpected character at byte ".concat(position.to_string())
-        LexError.NumberTooLarge(position) => return "number too large at byte ".concat(position.to_string())
+        LexError.UnexpectedCharacter(position) => return "unexpected character at byte ".concat(other: position.to_string())
+        LexError.NumberTooLarge(position) => return "number too large at byte ".concat(other: position.to_string())
     }
 }
 
@@ -194,9 +194,9 @@ effects: none
     match error {
         EvalError.DivisionByZero => return "division by zero"
         EvalError.Overflow => return "overflow"
-        EvalError.UnexpectedToken(index) => return "unexpected token at index ".concat(index.to_string())
+        EvalError.UnexpectedToken(index) => return "unexpected token at index ".concat(other: index.to_string())
         EvalError.UnexpectedEnd => return "unexpected end of input"
-        EvalError.TrailingInput(index) => return "trailing input at token ".concat(index.to_string())
+        EvalError.TrailingInput(index) => return "trailing input at token ".concat(other: index.to_string())
     }
 }
 
@@ -213,24 +213,24 @@ entry main() -> ExitCode
 effects: io.stdout
 {
     let mut inputs: Vector<String> = Vector<String>.empty()
-    inputs.push("2 * (3 + 4)")
-    inputs.push("1 + 2 * 3")
-    inputs.push("(8 - 2) / 3")
-    inputs.push("-5 + 12")
-    inputs.push("17 / 5")
-    inputs.push("7 / (2 - 2)")
-    inputs.push("4 +")
-    inputs.push("3 $ 4")
-    inputs.push("4 × 2")
-    inputs.push("2 * * 3")
-    inputs.push("(1 + 2) 3")
-    inputs.push("9223372036854775807 + 1")
-    inputs.push("99999999999999999999")
+    inputs.push(x: "2 * (3 + 4)")
+    inputs.push(x: "1 + 2 * 3")
+    inputs.push(x: "(8 - 2) / 3")
+    inputs.push(x: "-5 + 12")
+    inputs.push(x: "17 / 5")
+    inputs.push(x: "7 / (2 - 2)")
+    inputs.push(x: "4 +")
+    inputs.push(x: "3 $ 4")
+    inputs.push(x: "4 × 2")
+    inputs.push(x: "2 * * 3")
+    inputs.push(x: "(1 + 2) 3")
+    inputs.push(x: "9223372036854775807 + 1")
+    inputs.push(x: "99999999999999999999")
     for input: Ref<String> in inputs {
         let outcome: Result<Int64, CalcError> = calculate(text: input)
         match outcome {
-            Ok(value) => print(input.concat(" = ").concat(value.to_string()))
-            Error(error) => print(input.concat(" -> error: ").concat(describe(error: error)))
+            Ok(value) => print(text: input.concat(other: " = ").concat(other: value.to_string()))
+            Error(error) => print(text: input.concat(other: " -> error: ").concat(other: describe(error: error)))
         }
     }
     return ExitCode.Success

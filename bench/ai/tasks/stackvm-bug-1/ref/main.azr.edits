@@ -1,16 +1,26 @@
 <<<<<<< FIND
+{
     let mut index: Int64 = 0
-    while (index < line.length()) && is_space(byte: line.byte_at(index)) {
+    while (index < line.length()) && is_space(byte: line.byte_at(index: index)) {
         index = index + 1
     }
-    if (index < line.length()) && (line.byte_at(index) == 35) {
+=======
+{
+    let mut end: Int64 = 0
+    while (end < line.length()) && (line.byte_at(index: end) != 35) {
+        end = end + 1
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    if (index < line.length()) && (line.byte_at(index: index) == 35) {
         return ""
     }
     return line.clone()
+}
 =======
-    let mut end: Int64 = 0
-    while (end < line.length()) && (line.byte_at(end) != 35) {
-        end = end + 1
     }
-    return line.slice(0, end)
+    return line.slice(start: 0, end: end)
+}
 >>>>>>> REPLACE

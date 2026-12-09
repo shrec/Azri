@@ -13,6 +13,6 @@ effects: io.stdout
 {
     let doubled: Int64 = double(value: 21)
     let label: String = hole
-    print(doubled.to_string())
+    print(text: doubled.to_string())
     return ExitCode.Success
 }

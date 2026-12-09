@@ -1,6 +1,9 @@
 <<<<<<< FIND
+
 fn run_program(program: Ref<Program>) -> Result<Unit, String>
+effects: io.stdout
 =======
+
 fn stack_text(machine: Ref<Machine>) -> String
 effects: none
 {
@@ -8,41 +11,54 @@ effects: none
     let mut index: Int64 = 0
     while index < machine.stack.length() {
         if index > 0 {
-            text = text.concat(" ")
+            text = text.concat(other: " ")
         }
-        text = text.concat(machine.stack[index].to_string())
+        text = text.concat(other: machine.stack[index].to_string())
         index = index + 1
     }
     return text
 }
 
 fn run_program(program: Ref<Program>, trace: Bool) -> Result<Unit, String>
+effects: io.stdout
 >>>>>>> REPLACE
 
 <<<<<<< FIND
         let current: Ref<Instr> = ref program.instrs[machine.pc]
+        machine.pc = machine.pc + 1
 =======
         let current: Ref<Instr> = ref program.instrs[machine.pc]
         if trace {
-            print("trace ".concat(machine.pc.to_string()).concat(" ").concat(format_instr(instr: current)).concat(" [").concat(stack_text(machine: ref machine)).concat("]"))
+            print(text: "trace ".concat(other: machine.pc.to_string()).concat(other: " ").concat(other: format_instr(instr: current)).concat(other: " [").concat(other: stack_text(machine: ref machine)).concat(other: "]"))
         }
+        machine.pc = machine.pc + 1
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn command_run(path: String) -> Bool
+effects: io.stdout, io.fs
 =======
+
 fn command_run(path: String, trace: Bool) -> Bool
+effects: io.stdout, io.fs
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        Ok(program) => {
             let outcome: Result<Unit, String> = run_program(program: ref program)
+            match move outcome {
 =======
+        Ok(program) => {
             let outcome: Result<Unit, String> = run_program(program: ref program, trace: trace)
+            match move outcome {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if words.length() != 2 {
 =======
+    }
     if (command == "run") && (words.length() == 3) && (words[1] == "--trace") {
         if command_run(path: words[2].clone(), trace: true) {
             return ExitCode.Success
@@ -53,7 +69,11 @@ fn command_run(path: String, trace: Bool) -> Bool
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    if command == "run" {
         ok = command_run(path: move path)
+    } else if command == "check" {
 =======
+    if command == "run" {
         ok = command_run(path: move path, trace: false)
+    } else if command == "check" {
 >>>>>>> REPLACE

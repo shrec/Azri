@@ -6,7 +6,7 @@ fn report(items: Ref<Vector<Item>>) -> ExitCode
 effects: io.stdout
 {
     for item: Ref<Item> in items {
-        print(report_line(item: item))
+        print(text: report_line(item: item))
     }
     return ExitCode.Success
 }

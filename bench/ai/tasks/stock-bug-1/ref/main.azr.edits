@@ -1,5 +1,9 @@
 <<<<<<< FIND
+    } else if record.kind == "ship" {
         if record.quantity >= store.items[index].on_hand {
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: record.sku.clone())))
 =======
+    } else if record.kind == "ship" {
         if record.quantity > store.items[index].on_hand {
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: record.sku.clone())))
 >>>>>>> REPLACE

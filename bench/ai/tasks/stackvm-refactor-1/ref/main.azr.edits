@@ -1,31 +1,39 @@
 <<<<<<< FIND
     if instr.name == "push" {
         if machine.stack.length() >= 16 {
+            return Error("stack overflow")
 =======
     if instr.name == "push" {
         if machine.stack.length() >= 32 {
+            return Error("stack overflow")
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     if instr.name == "dup" {
         if machine.stack.length() >= 16 {
+            return Error("stack overflow")
 =======
     if instr.name == "dup" {
         if machine.stack.length() >= 32 {
+            return Error("stack overflow")
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     if instr.name == "over" {
         if machine.stack.length() >= 16 {
+            return Error("stack overflow")
 =======
     if instr.name == "over" {
         if machine.stack.length() >= 32 {
+            return Error("stack overflow")
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     if is_load {
         if machine.stack.length() >= 16 {
+            return Error("stack overflow")
 =======
     if is_load {
         if machine.stack.length() >= 32 {
+            return Error("stack overflow")
 >>>>>>> REPLACE

@@ -16,7 +16,7 @@ effects: none
     let mut valid: Bool = true
     let mut index: Int64 = start
     while index < end {
-        if !is_digit(byte: text.byte_at(index)) {
+        if !is_digit(byte: text.byte_at(index: index)) {
             valid = false
         }
         index = index + 1
@@ -30,7 +30,7 @@ effects: none
     let mut value: Int64 = 0
     let mut index: Int64 = start
     while index < end {
-        value = value * 10 + text.byte_at(index) - 48
+        value = value * 10 + text.byte_at(index: index) - 48
         index = index + 1
     }
     return value
@@ -61,7 +61,7 @@ effects: none
         return -1
     }
     let point: Int64 = length - 3
-    if text.byte_at(point) != 46 {
+    if text.byte_at(index: point) != 46 {
         return -1
     }
     if (!all_digits(text: text, start: 0, end: point)) || (!all_digits(text: text, start: point + 1, end: length)) {
@@ -79,7 +79,7 @@ effects: none
     }
     let mut index: Int64 = 0
     while index < length {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if (byte < 65) || (byte > 90) {
             return false
         }
@@ -96,13 +96,13 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == separator {
-            parts.push(text.slice(start, index))
+        if text.byte_at(index: index) == separator {
+            parts.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    parts.push(text.slice(start, length))
+    parts.push(x: text.slice(start: start, end: length))
     return parts
 }
 
@@ -158,11 +158,11 @@ effects: none
     }
     let whole: Int64 = magnitude / 100
     let fraction: Int64 = magnitude % 100
-    let mut text: String = sign.concat(whole.to_string()).concat(".")
+    let mut text: String = sign.concat(other: whole.to_string()).concat(other: ".")
     if fraction < 10 {
-        text = text.concat("0")
+        text = text.concat(other: "0")
     }
-    return text.concat(fraction.to_string())
+    return text.concat(other: fraction.to_string())
 }
 
 fn held_units(lots: Ref<Vector<Lot>>, symbol: Ref<String>) -> Int64
@@ -225,7 +225,7 @@ effects: none
     if (index < names.length()) && (names[index] == name) {
         return
     }
-    names.push(name.clone())
+    names.push(x: name.clone())
     let mut position: Int64 = names.length() - 1
     while position > index {
         names[position] = names[position - 1].clone()
@@ -246,7 +246,7 @@ effects: none
     for name: Ref<String> in names {
         let units: Int64 = held_units(lots: lots, symbol: name)
         let cost: Int64 = held_cost(lots: lots, symbol: name)
-        output.push("hold ".concat(name.clone()).concat(" ").concat(units.to_string()).concat(" cost ").concat(format_amount(cents: cost)))
+        output.push(x: "hold ".concat(other: name.clone()).concat(other: " ").concat(other: units.to_string()).concat(other: " cost ").concat(other: format_amount(cents: cost)))
     }
 }
 
@@ -254,7 +254,7 @@ fn sell_line(trade: Ref<Trade>, proceeds: Int64, basis: Int64) -> String
 effects: none
 {
     let gain: Int64 = proceeds - basis
-    return "sell ".concat(trade.symbol.clone()).concat(" ").concat(trade.qty.to_string()).concat(" proceeds ").concat(format_amount(cents: proceeds)).concat(" basis ").concat(format_amount(cents: basis)).concat(" gain ").concat(format_amount(cents: gain))
+    return "sell ".concat(other: trade.symbol.clone()).concat(other: " ").concat(other: trade.qty.to_string()).concat(other: " proceeds ").concat(other: format_amount(cents: proceeds)).concat(other: " basis ").concat(other: format_amount(cents: basis)).concat(other: " gain ").concat(other: format_amount(cents: gain))
 }
 
 fn run_trades(text: Ref<String>, output: Mut<Vector<String>>) -> String
@@ -266,29 +266,29 @@ effects: none
     let mut index: Int64 = 0
     while index < lines.length() {
         let number: Int64 = index + 1
-        let prefix: String = "error: line ".concat(number.to_string()).concat(": ")
+        let prefix: String = "error: line ".concat(other: number.to_string()).concat(other: ": ")
         if lines[index].length() > 0 {
             let trade: Trade = parse_trade(line: ref lines[index])
             if !trade.valid {
-                return prefix.concat("malformed")
+                return prefix.concat(other: "malformed")
             }
             if trade.sell {
                 let units: Int64 = held_units(lots: ref lots, symbol: ref trade.symbol)
                 if units < trade.qty {
-                    return prefix.concat("oversell ").concat(trade.symbol.clone())
+                    return prefix.concat(other: "oversell ").concat(other: trade.symbol.clone())
                 }
                 let basis: Int64 = consume(lots: mut lots, symbol: ref trade.symbol, qty: trade.qty)
                 let proceeds: Int64 = (trade.qty * trade.price) - trade.fee
                 total = total + proceeds - basis
-                output.push(sell_line(trade: ref trade, proceeds: proceeds, basis: basis))
+                output.push(x: sell_line(trade: ref trade, proceeds: proceeds, basis: basis))
             } else {
-                lots.push(Lot { symbol: trade.symbol.clone(), qty: trade.qty, cost: (trade.qty * trade.price) + trade.fee })
+                lots.push(x: Lot { symbol: trade.symbol.clone(), qty: trade.qty, cost: (trade.qty * trade.price) + trade.fee })
             }
         }
         index = index + 1
     }
     append_holds(lots: ref lots, output: mut output)
-    output.push("total gain ".concat(format_amount(cents: total)))
+    output.push(x: "total gain ".concat(other: format_amount(cents: total)))
     return ""
 }
 
@@ -298,11 +298,11 @@ effects: io.stdout
     let mut output: Vector<String> = Vector<String>.empty()
     let message: String = run_trades(text: text, output: mut output)
     if message != "" {
-        print(message.clone())
+        print(text: message.clone())
         return ExitCode.Failure
     }
     for line: Ref<String> in output {
-        print(line.clone())
+        print(text: line.clone())
     }
     return ExitCode.Success
 }
@@ -312,14 +312,14 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 1 {
-        print("usage: fifo <file>")
+        print(text: "usage: fifo <file>")
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[0].clone())
     match ref loaded {
         Ok(text) => return report(text: text)
         Error(_) => {
-            print("error: cannot read file")
+            print(text: "error: cannot read file")
             return ExitCode.Failure
         }
     }

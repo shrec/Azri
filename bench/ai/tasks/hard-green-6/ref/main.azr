@@ -16,7 +16,7 @@ effects: none
     let mut value: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if !is_digit(byte: byte) {
             return 0
         }
@@ -34,14 +34,14 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == 10 {
-            lines.push(text.slice(start, index))
+        if text.byte_at(index: index) == 10 {
+            lines.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(text.slice(start, length))
+        lines.push(x: text.slice(start: start, end: length))
     }
     return lines
 }
@@ -49,7 +49,7 @@ effects: none
 fn quote_error(number: Int64, column: Int64, reason: String) -> String
 effects: none
 {
-    return "error: line ".concat(number.to_string()).concat(", column ").concat(column.to_string()).concat(": ").concat(reason.clone())
+    return "error: line ".concat(other: number.to_string()).concat(other: ", column ").concat(other: column.to_string()).concat(other: ": ").concat(other: reason.clone())
 }
 
 fn parse_record(line: Ref<String>, number: Int64, fields: Mut<Vector<String>>) -> String
@@ -59,17 +59,17 @@ effects: none
     let mut index: Int64 = 0
     let mut more: Bool = true
     while more {
-        if (index < length) && (line.byte_at(index) == 34) {
+        if (index < length) && (line.byte_at(index: index) == 34) {
             let opening: Int64 = index
             let mut value: String = ""
             let mut closed: Bool = false
             index = index + 1
             while (!closed) && (index < length) {
-                if line.byte_at(index) != 34 {
-                    value = value.concat(line.slice(index, index + 1))
+                if line.byte_at(index: index) != 34 {
+                    value = value.concat(other: line.slice(start: index, end: index + 1))
                     index = index + 1
-                } else if ((index + 1) < length) && (line.byte_at(index + 1) == 34) {
-                    value = value.concat(line.slice(index, index + 1))
+                } else if ((index + 1) < length) && (line.byte_at(index: index + 1) == 34) {
+                    value = value.concat(other: line.slice(start: index, end: index + 1))
                     index = index + 2
                 } else {
                     closed = true
@@ -79,19 +79,19 @@ effects: none
             if !closed {
                 return quote_error(number: number, column: opening + 1, reason: "unterminated quote")
             }
-            if (index < length) && (line.byte_at(index) != 44) {
+            if (index < length) && (line.byte_at(index: index) != 44) {
                 return quote_error(number: number, column: index + 1, reason: "expected comma")
             }
-            fields.push(value.clone())
+            fields.push(x: value.clone())
         } else {
             let start: Int64 = index
-            while (index < length) && (line.byte_at(index) != 44) {
-                if line.byte_at(index) == 34 {
+            while (index < length) && (line.byte_at(index: index) != 44) {
+                if line.byte_at(index: index) == 34 {
                     return quote_error(number: number, column: index + 1, reason: "unexpected quote")
                 }
                 index = index + 1
             }
-            fields.push(line.slice(start, index))
+            fields.push(x: line.slice(start: start, end: index))
         }
         if index < length {
             index = index + 1
@@ -116,12 +116,12 @@ effects: none
                 return problem
             }
             if (sizes.length() > 0) && (fields.length() != sizes[0]) {
-                return "error: line ".concat(number.to_string()).concat(": expected ").concat(sizes[0].to_string()).concat(" fields, found ").concat(fields.length().to_string())
+                return "error: line ".concat(other: number.to_string()).concat(other: ": expected ").concat(other: sizes[0].to_string()).concat(other: " fields, found ").concat(other: fields.length().to_string())
             }
-            sizes.push(fields.length())
+            sizes.push(x: fields.length())
             let mut position: Int64 = 0
             while position < fields.length() {
-                cells.push(fields[position].clone())
+                cells.push(x: fields[position].clone())
                 position = position + 1
             }
         }
@@ -135,11 +135,11 @@ effects: none
 {
     let length: Int64 = value.length()
     let mut index: Int64 = 0
-    if (length > 0) && (value.byte_at(0) == 45) {
+    if (length > 0) && (value.byte_at(index: 0) == 45) {
         index = 1
     }
     let whole_start: Int64 = index
-    while (index < length) && is_digit(byte: value.byte_at(index)) {
+    while (index < length) && is_digit(byte: value.byte_at(index: index)) {
         index = index + 1
     }
     if index == whole_start {
@@ -148,12 +148,12 @@ effects: none
     if index == length {
         return true
     }
-    if value.byte_at(index) != 46 {
+    if value.byte_at(index: index) != 46 {
         return false
     }
     index = index + 1
     let fraction_start: Int64 = index
-    while (index < length) && is_digit(byte: value.byte_at(index)) {
+    while (index < length) && is_digit(byte: value.byte_at(index: index)) {
         index = index + 1
     }
     return (index > fraction_start) && (index == length)
@@ -165,7 +165,7 @@ effects: none
     if value.length() <= limit {
         return value.clone()
     }
-    return value.slice(0, limit - 1).concat("~")
+    return value.slice(start: 0, end: limit - 1).concat(other: "~")
 }
 
 fn pad(text: String, width: Int64, right: Bool) -> String
@@ -174,13 +174,13 @@ effects: none
     let mut spaces: String = ""
     let mut missing: Int64 = width - text.length()
     while missing > 0 {
-        spaces = spaces.concat(" ")
+        spaces = spaces.concat(other: " ")
         missing = missing - 1
     }
     if right {
-        return spaces.concat(text.clone())
+        return spaces.concat(other: text.clone())
     }
-    return text.concat(spaces.clone())
+    return text.concat(other: spaces.clone())
 }
 
 fn column_widths(cells: Ref<Vector<String>>, count: Int64, limit: Int64) -> Vector<Int64>
@@ -189,7 +189,7 @@ effects: none
     let mut widths: Vector<Int64> = Vector<Int64>.empty()
     let mut column: Int64 = 0
     while column < count {
-        widths.push(0)
+        widths.push(x: 0)
         column = column + 1
     }
     let mut index: Int64 = 0
@@ -210,7 +210,7 @@ effects: none
     let mut numeric: Vector<Bool> = Vector<Bool>.empty()
     let mut column: Int64 = 0
     while column < count {
-        numeric.push(cells.length() > count)
+        numeric.push(x: cells.length() > count)
         column = column + 1
     }
     let mut index: Int64 = count
@@ -230,10 +230,10 @@ effects: none
     let mut column: Int64 = 0
     while column < count {
         if column > 0 {
-            line = line.concat(" | ")
+            line = line.concat(other: " | ")
         }
         let text: String = shown(value: ref cells[(row * count) + column], limit: limit)
-        line = line.concat(pad(text: text.clone(), width: widths[column], right: numeric[column]))
+        line = line.concat(other: pad(text: text.clone(), width: widths[column], right: numeric[column]))
         column = column + 1
     }
     return line
@@ -246,11 +246,11 @@ effects: none
     let mut column: Int64 = 0
     while column < widths.length() {
         if column > 0 {
-            line = line.concat("-+-")
+            line = line.concat(other: "-+-")
         }
         let mut dash: Int64 = 0
         while dash < widths[column] {
-            line = line.concat("-")
+            line = line.concat(other: "-")
             dash = dash + 1
         }
         column = column + 1
@@ -264,11 +264,11 @@ effects: io.stdout
     let widths: Vector<Int64> = column_widths(cells: cells, count: count, limit: limit)
     let numeric: Vector<Bool> = numeric_columns(cells: cells, count: count)
     let rows: Int64 = cells.length() / count
-    print(render_row(cells: cells, row: 0, count: count, widths: ref widths, numeric: ref numeric, limit: limit))
-    print(separator(widths: ref widths))
+    print(text: render_row(cells: cells, row: 0, count: count, widths: ref widths, numeric: ref numeric, limit: limit))
+    print(text: separator(widths: ref widths))
     let mut row: Int64 = 1
     while row < rows {
-        print(render_row(cells: cells, row: row, count: count, widths: ref widths, numeric: ref numeric, limit: limit))
+        print(text: render_row(cells: cells, row: row, count: count, widths: ref widths, numeric: ref numeric, limit: limit))
         row = row + 1
     }
 }
@@ -280,11 +280,11 @@ effects: io.stdout
     let mut sizes: Vector<Int64> = Vector<Int64>.empty()
     let problem: String = parse_table(text: text, cells: mut cells, sizes: mut sizes)
     if problem.length() > 0 {
-        print(problem.clone())
+        print(text: problem.clone())
         return ExitCode.Failure
     }
     if sizes.length() == 0 {
-        print("error: no records")
+        print(text: "error: no records")
         return ExitCode.Failure
     }
     print_table(cells: ref cells, count: sizes[0], limit: limit)
@@ -296,19 +296,19 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 2 {
-        print("usage: csvtable <file> <width>")
+        print(text: "usage: csvtable <file> <width>")
         return ExitCode.Failure
     }
     let limit: Int64 = parse_width(text: ref words[1])
     if limit < 1 {
-        print("error: bad width")
+        print(text: "error: bad width")
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[0].clone())
     match move loaded {
         Ok(text) => return run_text(text: ref text, limit: limit)
         Error(_) => {
-            print("error: cannot read ".concat(words[0].clone()))
+            print(text: "error: cannot read ".concat(other: words[0].clone()))
             return ExitCode.Failure
         }
     }

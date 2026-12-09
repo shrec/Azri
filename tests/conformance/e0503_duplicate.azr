@@ -4,6 +4,6 @@ module E0503Duplicate
 entry main() -> ExitCode
 effects: io.stdout, io.stdout
 {
-    print("hello")
+    print(text: "hello")
     return ExitCode.Success
 }

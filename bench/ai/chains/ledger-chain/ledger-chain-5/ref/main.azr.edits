@@ -1,18 +1,20 @@
 <<<<<<< FIND
+
 fn print_budgets(transactions: Ref<Vector<Transaction>>, budgets: Ref<Vector<Budget>>) -> ExitCode
 =======
+
 fn run_refunds(transactions: Ref<Vector<Transaction>>) -> ExitCode
 effects: io.stdout
 {
     let mut found: Int64 = 0
     for transaction: Ref<Transaction> in transactions {
         if classify(transaction: transaction) == "refund" {
-            print(transaction.date.concat(" ").concat(transaction.account.clone()).concat(" ").concat(effective_category(transaction: transaction)).concat(" ").concat(format_cents(cents: transaction.cents)))
+            print(text: transaction.date.concat(other: " ").concat(other: transaction.account.clone()).concat(other: " ").concat(other: effective_category(transaction: transaction)).concat(other: " ").concat(other: format_cents(cents: transaction.cents)))
             found = found + 1
         }
     }
     if found == 0 {
-        print("no refunds")
+        print(text: "no refunds")
     }
     return ExitCode.Success
 }
@@ -21,17 +23,19 @@ fn print_budgets(transactions: Ref<Vector<Transaction>>, budgets: Ref<Vector<Bud
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let name: String = command.clone()
     if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") {
+        return 2
 =======
+    let name: String = command.clone()
     if (name == "check") || (name == "balance") || (name == "categories") || (name == "summary") || (name == "refunds") {
+        return 2
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    if command == "summary" {
         return run_summary(transactions: transactions)
     }
 =======
-    if command == "summary" {
         return run_summary(transactions: transactions)
     }
     if command == "refunds" {

@@ -4,7 +4,7 @@ module E0504Contract
 fn noisy() -> Bool
 effects: io.stdout
 {
-    print("noisy")
+    print(text: "noisy")
     return true
 }
 

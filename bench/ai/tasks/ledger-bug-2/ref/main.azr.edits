@@ -1,18 +1,28 @@
 <<<<<<< FIND
+{
     let whole: Int64 = cents / 100
     let mut fraction: Int64 = cents % 100
     if fraction < 0 {
         fraction = 0 - fraction
     }
-    let mut text: String = whole.to_string().concat(".")
 =======
+{
     let mut sign: String = ""
     let mut magnitude: Int64 = cents
     if cents < 0 {
         sign = "-"
         magnitude = 0 - cents
     }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    let mut text: String = whole.to_string().concat(other: ".")
+    if fraction < 10 {
+=======
+    }
     let whole: Int64 = magnitude / 100
     let fraction: Int64 = magnitude % 100
-    let mut text: String = sign.concat(whole.to_string()).concat(".")
+    let mut text: String = sign.concat(other: whole.to_string()).concat(other: ".")
+    if fraction < 10 {
 >>>>>>> REPLACE

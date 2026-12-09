@@ -4,7 +4,7 @@ module P0006Panic
 fn fail() -> Unit
 effects: none
 {
-    panic("boom")
+    panic(message: "boom")
 }
 
 entry main() -> ExitCode

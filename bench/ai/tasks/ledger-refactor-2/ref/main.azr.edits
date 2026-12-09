@@ -1,27 +1,39 @@
 <<<<<<< FIND
+    for transaction: Ref<Transaction> in transactions {
         if transaction.category != "transfer" {
             insert_sorted(names: mut names, name: transaction.category.clone())
 =======
+    for transaction: Ref<Transaction> in transactions {
         if transaction.category != "internal" {
             insert_sorted(names: mut names, name: transaction.category.clone())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        let prefix: String = transaction.date.slice(start: 0, end: 7)
         if (prefix == month.value) && (transaction.category != "transfer") {
+            if transaction.cents > 0 {
 =======
+        let prefix: String = transaction.date.slice(start: 0, end: 7)
         if (prefix == month.value) && (transaction.category != "internal") {
+            if transaction.cents > 0 {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        let cents: Int64 = transactions[index].cents
         let usable: Bool = (!taken[index]) && (cents < 0) && (transactions[index].category != "transfer")
+        if usable {
 =======
+        let cents: Int64 = transactions[index].cents
         let usable: Bool = (!taken[index]) && (cents < 0) && (transactions[index].category != "internal")
+        if usable {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        }
         if transaction.category != "transfer" {
             if transaction.cents > 0 {
 =======
+        }
         if transaction.category != "internal" {
             if transaction.cents > 0 {
 >>>>>>> REPLACE

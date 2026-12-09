@@ -14,7 +14,7 @@ effects: none
     let mut valid: Bool = true
     let mut index: Int64 = start
     while index < end {
-        if !is_digit(byte: text.byte_at(index)) {
+        if !is_digit(byte: text.byte_at(index: index)) {
             valid = false
         }
         index = index + 1
@@ -28,7 +28,7 @@ effects: none
     let mut value: Int64 = 0
     let mut index: Int64 = start
     while index < end {
-        value = value * 10 + text.byte_at(index) - 48
+        value = value * 10 + text.byte_at(index: index) - 48
         index = index + 1
     }
     return value
@@ -86,7 +86,7 @@ effects: none
     if text.length() != 10 {
         return -1
     }
-    if (text.byte_at(4) != 45) || (text.byte_at(7) != 45) {
+    if (text.byte_at(index: 4) != 45) || (text.byte_at(index: 7) != 45) {
         return -1
     }
     if (!all_digits(text: text, start: 0, end: 4)) || (!all_digits(text: text, start: 5, end: 7)) || (!all_digits(text: text, start: 8, end: 10)) {
@@ -125,7 +125,7 @@ effects: none
 {
     let mut text: String = value.to_string()
     while text.length() < width {
-        text = "0".concat(text.clone())
+        text = "0".concat(other: text.clone())
     }
     return text
 }
@@ -133,7 +133,7 @@ effects: none
 fn format_date(date: Date) -> String
 effects: none
 {
-    return pad(value: date.year, width: 4).concat("-").concat(pad(value: date.month, width: 2)).concat("-").concat(pad(value: date.day, width: 2))
+    return pad(value: date.year, width: 4).concat(other: "-").concat(other: pad(value: date.month, width: 2)).concat(other: "-").concat(other: pad(value: date.day, width: 2))
 }
 
 fn parse_amount(text: Ref<String>) -> Option<Int64>
@@ -141,7 +141,7 @@ effects: none
 {
     let length: Int64 = text.length()
     let mut start: Int64 = 0
-    if (length > 0) && (text.byte_at(0) == 45) {
+    if (length > 0) && (text.byte_at(index: 0) == 45) {
         start = 1
     }
     let count: Int64 = length - start
@@ -187,10 +187,10 @@ effects: io.stdout
 {
     let number: Int64 = start + amount
     if (number < 0) || (number > 3652058) {
-        print("error: out of range")
+        print(text: "error: out of range")
         return ExitCode.Failure
     }
-    print(format_date(date: from_number(number: number)))
+    print(text: format_date(date: from_number(number: number)))
     return ExitCode.Success
 }
 
@@ -200,7 +200,7 @@ effects: io.stdout
     let date: Date = from_number(number: start)
     let total: Int64 = (date.year * 12) + (date.month - 1) + amount
     if (total < 12) || (total > 119999) {
-        print("error: out of range")
+        print(text: "error: out of range")
         return ExitCode.Failure
     }
     let year: Int64 = total / 12
@@ -210,7 +210,7 @@ effects: io.stdout
     if day > last {
         day = last
     }
-    print(format_date(date: Date { year: year, month: month, day: day }))
+    print(text: format_date(date: Date { year: year, month: month, day: day }))
     return ExitCode.Success
 }
 
@@ -226,7 +226,7 @@ effects: io.stdout
             return add_months(start: start, amount: amount)
         }
         None => {
-            print("error: invalid number ".concat(words[2].clone()))
+            print(text: "error: invalid number ".concat(other: words[2].clone()))
             return ExitCode.Failure
         }
     }
@@ -237,21 +237,21 @@ effects: io.stdout
 {
     let first: Int64 = date_number(text: ref words[1])
     if first < 0 {
-        print("error: invalid date ".concat(words[1].clone()))
+        print(text: "error: invalid date ".concat(other: words[1].clone()))
         return ExitCode.Failure
     }
     if words[0] == "weekday" {
-        print(weekday_name(index: first % 7))
+        print(text: weekday_name(index: first % 7))
         return ExitCode.Success
     }
     if words[0] == "diff" {
         let second: Int64 = date_number(text: ref words[2])
         if second < 0 {
-            print("error: invalid date ".concat(words[2].clone()))
+            print(text: "error: invalid date ".concat(other: words[2].clone()))
             return ExitCode.Failure
         }
         let days: Int64 = second - first
-        print(days.to_string())
+        print(text: days.to_string())
         return ExitCode.Success
     }
     return run_shift(words: words, start: first)
@@ -275,12 +275,12 @@ effects: io.stdout, process
 {
     let words: Vector<String> = args()
     if words.length() == 0 {
-        print("usage: datecalc <command> <arguments>")
+        print(text: "usage: datecalc <command> <arguments>")
         return ExitCode.Failure
     }
     let arity: Int64 = command_arity(command: ref words[0])
     if (arity == 0) || (words.length() != (arity + 1)) {
-        print("usage: datecalc <command> <arguments>")
+        print(text: "usage: datecalc <command> <arguments>")
         return ExitCode.Failure
     }
     return run_command(words: ref words)

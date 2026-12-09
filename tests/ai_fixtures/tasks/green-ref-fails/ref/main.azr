@@ -5,7 +5,7 @@ effects: io.stdout, process
 {
     let words: Vector<String> = args()
     if words.length() > 0 {
-        print(words.length().to_string())
+        print(text: words.length().to_string())
     }
     return ExitCode.Success
 }

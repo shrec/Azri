@@ -1,5 +1,9 @@
 <<<<<<< FIND
+        let available: Int64 = available_of(item: item)
         if available < item.low {
+            let amount: Int64 = item.high - available
 =======
+        let available: Int64 = available_of(item: item)
         if available <= item.low {
+            let amount: Int64 = item.high - available
 >>>>>>> REPLACE

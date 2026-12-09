@@ -1,18 +1,28 @@
 <<<<<<< FIND
+
 struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool }
+
 =======
+
 struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool, given: Int64, served: Bool }
+
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    store.orders.push(Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+    store.items[index].reserved = store.items[index].reserved + record.quantity
+    store.orders.push(x: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+    return Ok(())
 =======
-    store.orders.push(Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true, given: 0, served: false })
+    store.items[index].reserved = store.items[index].reserved + record.quantity
+    store.orders.push(x: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true, given: 0, served: false })
+    return Ok(())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 =======
+
 fn serve_orders(store: Mut<Store>, index: Int64) -> Unit
 effects: none
 {
@@ -57,11 +67,11 @@ effects: io.stdout
         position = position + 1
     }
     if open_count == 0 {
-        print("no open orders for ".concat(sku.clone()))
+        print(text: "no open orders for ".concat(other: sku.clone()))
         return Ok(())
     }
     if on_hand == 0 {
-        return Error("no stock for ".concat(sku.clone()))
+        return Error("no stock for ".concat(other: sku.clone()))
     }
     serve_orders(store: mut store, index: index)
     let mut allocated: Int64 = 0
@@ -71,13 +81,13 @@ effects: io.stdout
             let key: String = store.orders[position].key.clone()
             let want: Int64 = store.orders[position].quantity
             let given: Int64 = store.orders[position].given
-            print(key.concat(" wants ").concat(want.to_string()).concat(" gets ").concat(given.to_string()))
+            print(text: key.concat(other: " wants ").concat(other: want.to_string()).concat(other: " gets ").concat(other: given.to_string()))
             allocated = allocated + given
         }
         position = position + 1
     }
     let free: Int64 = on_hand - allocated
-    print("stock ".concat(on_hand.to_string()).concat(" allocated ").concat(allocated.to_string()).concat(" free ").concat(free.to_string()))
+    print(text: "stock ".concat(other: on_hand.to_string()).concat(other: " allocated ").concat(other: allocated.to_string()).concat(other: " free ").concat(other: free.to_string()))
     return Ok(())
 }
 
@@ -85,18 +95,32 @@ fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let records: Vector<Record> = try load_journal(path: words[1].clone())
     let store: Store = try build_store(records: ref records)
-    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or("unknown item ".concat(words[2].clone()))
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
 =======
+    let records: Vector<Record> = try load_journal(path: words[1].clone())
     let mut store: Store = try build_store(records: ref records)
-    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or("unknown item ".concat(words[2].clone()))
-    if words[0] == "allocate" {
-        return run_allocate(store: mut store, index: index)
-    }
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    if (command == "history") || (command == "status") {
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
+    if words[0] == "status" {
 =======
+    let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
+    if words[0] == "allocate" {
+        return run_allocate(store: mut store, index: index)
+    }
+    if words[0] == "status" {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let command: String = words[0].clone()
+    if (command == "history") || (command == "status") {
+        return run_item_command(words: words)
+=======
+    let command: String = words[0].clone()
     if (command == "history") || (command == "status") || (command == "allocate") {
+        return run_item_command(words: words)
 >>>>>>> REPLACE

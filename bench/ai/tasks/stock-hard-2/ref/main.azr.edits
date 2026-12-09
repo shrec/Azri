@@ -1,6 +1,8 @@
 <<<<<<< FIND
+
 fn split_lines(text: Ref<String>) -> Vector<String>
 =======
+
 fn parse_milli(text: Ref<String>, line: Int64) -> Result<Int64, String>
 effects: none
 {
@@ -11,7 +13,7 @@ effects: none
     let mut seen_dot: Bool = false
     let mut index: Int64 = 0
     while index < text.length() {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         if byte == 46 {
             if seen_dot || (digits == 0) {
                 return Error(fail_at(line: line, message: "bad quantity"))
@@ -60,16 +62,16 @@ effects: none
         let tenths: Int64 = rest / 100
         let hundredths: Int64 = (rest / 10) % 10
         let thousandths: Int64 = rest % 10
-        text = text.concat(".").concat(tenths.to_string())
+        text = text.concat(other: ".").concat(other: tenths.to_string())
         if (rest % 100) > 0 {
-            text = text.concat(hundredths.to_string())
+            text = text.concat(other: hundredths.to_string())
         }
         if thousandths > 0 {
-            text = text.concat(thousandths.to_string())
+            text = text.concat(other: thousandths.to_string())
         }
     }
     if milli < 0 {
-        return "-".concat(text.clone())
+        return "-".concat(other: text.clone())
     }
     return text
 }
@@ -93,25 +95,27 @@ fn split_lines(text: Ref<String>) -> Vector<String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let low: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
-    let high: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    }
+    let low: Int64 = try parse_number(text: ref words[2]).ok_or(e: fail_at(line: line, message: "bad quantity"))
+    let high: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (low < 0) || (high > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 =======
+    }
     let low: Int64 = try parse_milli(text: ref words[2], line: line)
     let high: Int64 = try parse_milli(text: ref words[3], line: line)
     if (low < 0) || (high > 1000000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let quantity: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
-    let mut least: Int64 = 1
-    if (words[0] == "count") || (words[0] == "price") {
-        least = 0
     }
-    if (quantity < least) || (quantity > 1000000) {
+    let quantity: Int64 = try parse_number(text: ref words[2]).ok_or(e: fail_at(line: line, message: "bad quantity"))
+    let mut least: Int64 = 1
 =======
+    }
     if words[0] == "price" {
-        let cents: Int64 = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+        let cents: Int64 = try parse_number(text: ref words[2]).ok_or(e: fail_at(line: line, message: "bad quantity"))
         if (cents < 0) || (cents > 1000000) {
             return Error(fail_at(line: line, message: "bad quantity"))
         }
@@ -119,74 +123,122 @@ fn split_lines(text: Ref<String>) -> Vector<String>
     }
     let quantity: Int64 = try parse_milli(text: ref words[2], line: line)
     let mut least: Int64 = 1
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut least: Int64 = 1
+    if (words[0] == "count") || (words[0] == "price") {
+        least = 0
+=======
+    let mut least: Int64 = 1
     if words[0] == "count" {
         least = 0
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    if (quantity < least) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
+=======
     }
     if (quantity < least) || (quantity > 1000000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(fail_at(line: line, message: "bad quantity"))
+    }
+    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (quantity < 1) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 =======
+    }
     let quantity: Int64 = try parse_milli(text: ref words[3], line: line)
     if (quantity < 1) || (quantity > 1000000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-        print(item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string()))
+    for item: Ref<Item> in store.items {
+        print(text: item.sku.concat(other: " on_hand ").concat(other: item.on_hand.to_string()).concat(other: " on_order ").concat(other: item.on_order.to_string()).concat(other: " reserved ").concat(other: item.reserved.to_string()))
+    }
 =======
-        print(item.sku.concat(" on_hand ").concat(format_qty(milli: item.on_hand)).concat(" on_order ").concat(format_qty(milli: item.on_order)).concat(" reserved ").concat(format_qty(milli: item.reserved)))
+    for item: Ref<Item> in store.items {
+        print(text: item.sku.concat(other: " on_hand ").concat(other: format_qty(milli: item.on_hand)).concat(other: " on_order ").concat(other: format_qty(milli: item.on_order)).concat(other: " reserved ").concat(other: format_qty(milli: item.reserved)))
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-            print(item.sku.concat(" order ").concat(amount.to_string()))
+            let amount: Int64 = item.high - available
+            print(text: item.sku.concat(other: " order ").concat(other: amount.to_string()))
+            listed = listed + 1
 =======
-            print(item.sku.concat(" order ").concat(format_qty(milli: amount)))
+            let amount: Int64 = item.high - available
+            print(text: item.sku.concat(other: " order ").concat(other: format_qty(milli: amount)))
+            listed = listed + 1
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-            print(order.key.concat(" ").concat(order.sku.clone()).concat(" ").concat(order.quantity.to_string()))
+        if order.open {
+            print(text: order.key.concat(other: " ").concat(other: order.sku.clone()).concat(other: " ").concat(other: order.quantity.to_string()))
+            listed = listed + 1
 =======
-            print(order.key.concat(" ").concat(order.sku.clone()).concat(" ").concat(format_qty(milli: order.quantity)))
+        if order.open {
+            print(text: order.key.concat(other: " ").concat(other: order.sku.clone()).concat(other: " ").concat(other: format_qty(milli: order.quantity)))
+            listed = listed + 1
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    print("on_hand ".concat(total_on_hand.to_string()))
-    print("on_order ".concat(total_on_order.to_string()))
-    print("reserved ".concat(total_reserved.to_string()))
+    print(text: "items ".concat(other: store.items.length().to_string()))
+    print(text: "on_hand ".concat(other: total_on_hand.to_string()))
+    print(text: "on_order ".concat(other: total_on_order.to_string()))
+    print(text: "reserved ".concat(other: total_reserved.to_string()))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
 =======
-    print("on_hand ".concat(format_qty(milli: total_on_hand)))
-    print("on_order ".concat(format_qty(milli: total_on_order)))
-    print("reserved ".concat(format_qty(milli: total_reserved)))
+    print(text: "items ".concat(other: store.items.length().to_string()))
+    print(text: "on_hand ".concat(other: format_qty(milli: total_on_hand)))
+    print(text: "on_order ".concat(other: format_qty(milli: total_on_order)))
+    print(text: "reserved ".concat(other: format_qty(milli: total_reserved)))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    for item: Ref<Item> in store.items {
         let worth: Int64 = item.on_hand * item.cost
-        print(item.sku.concat(" ").concat(item.on_hand.to_string()).concat(" x ").concat(format_cents(cents: item.cost)).concat(" = ").concat(format_cents(cents: worth)))
+        print(text: item.sku.concat(other: " ").concat(other: item.on_hand.to_string()).concat(other: " x ").concat(other: format_cents(cents: item.cost)).concat(other: " = ").concat(other: format_cents(cents: worth)))
+        total = total + worth
 =======
+    for item: Ref<Item> in store.items {
         let worth: Int64 = worth_of(milli: item.on_hand, cents: item.cost)
-        print(item.sku.concat(" ").concat(format_qty(milli: item.on_hand)).concat(" x ").concat(format_cents(cents: item.cost)).concat(" = ").concat(format_cents(cents: worth)))
+        print(text: item.sku.concat(other: " ").concat(other: format_qty(milli: item.on_hand)).concat(other: " x ").concat(other: format_cents(cents: item.cost)).concat(other: " = ").concat(other: format_cents(cents: worth)))
+        total = total + worth
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    print("on_hand ".concat(store.items[index].on_hand.to_string()))
-    print("on_order ".concat(store.items[index].on_order.to_string()))
-    print("reserved ".concat(store.items[index].reserved.to_string()))
-    print("available ".concat(available.to_string()))
-    print("reorder_point ".concat(store.items[index].low.to_string()))
-    print("target ".concat(store.items[index].high.to_string()))
+    print(text: "sku ".concat(other: store.items[index].sku.clone()))
+    print(text: "on_hand ".concat(other: store.items[index].on_hand.to_string()))
+    print(text: "on_order ".concat(other: store.items[index].on_order.to_string()))
+    print(text: "reserved ".concat(other: store.items[index].reserved.to_string()))
+    print(text: "available ".concat(other: available.to_string()))
+    print(text: "reorder_point ".concat(other: store.items[index].low.to_string()))
+    print(text: "target ".concat(other: store.items[index].high.to_string()))
+    print(text: "unit_cost ".concat(other: format_cents(cents: store.items[index].cost)))
 =======
-    print("on_hand ".concat(format_qty(milli: store.items[index].on_hand)))
-    print("on_order ".concat(format_qty(milli: store.items[index].on_order)))
-    print("reserved ".concat(format_qty(milli: store.items[index].reserved)))
-    print("available ".concat(format_qty(milli: available)))
-    print("reorder_point ".concat(format_qty(milli: store.items[index].low)))
-    print("target ".concat(format_qty(milli: store.items[index].high)))
+    print(text: "sku ".concat(other: store.items[index].sku.clone()))
+    print(text: "on_hand ".concat(other: format_qty(milli: store.items[index].on_hand)))
+    print(text: "on_order ".concat(other: format_qty(milli: store.items[index].on_order)))
+    print(text: "reserved ".concat(other: format_qty(milli: store.items[index].reserved)))
+    print(text: "available ".concat(other: format_qty(milli: available)))
+    print(text: "reorder_point ".concat(other: format_qty(milli: store.items[index].low)))
+    print(text: "target ".concat(other: format_qty(milli: store.items[index].high)))
+    print(text: "unit_cost ".concat(other: format_cents(cents: store.items[index].cost)))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-            print("line ".concat(record.line.to_string()).concat(" ").concat(record.kind.clone()).concat(" ").concat(record.quantity.to_string()).concat(" -> ").concat(store.items[index].on_hand.to_string()))
+            let index: Int64 = try find_item(items: ref store.items, sku: sku).ok_or(e: "unknown item")
+            print(text: "line ".concat(other: record.line.to_string()).concat(other: " ").concat(other: record.kind.clone()).concat(other: " ").concat(other: record.quantity.to_string()).concat(other: " -> ").concat(other: store.items[index].on_hand.to_string()))
+            listed = listed + 1
 =======
-            print("line ".concat(record.line.to_string()).concat(" ").concat(record.kind.clone()).concat(" ").concat(format_qty(milli: record.quantity)).concat(" -> ").concat(format_qty(milli: store.items[index].on_hand)))
+            let index: Int64 = try find_item(items: ref store.items, sku: sku).ok_or(e: "unknown item")
+            print(text: "line ".concat(other: record.line.to_string()).concat(other: " ").concat(other: record.kind.clone()).concat(other: " ").concat(other: format_qty(milli: record.quantity)).concat(other: " -> ").concat(other: format_qty(milli: store.items[index].on_hand)))
+            listed = listed + 1
 >>>>>>> REPLACE

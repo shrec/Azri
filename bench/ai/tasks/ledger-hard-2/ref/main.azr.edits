@@ -1,44 +1,69 @@
 <<<<<<< FIND
+{
     let whole: Int64 = cents / 100
     let mut fraction: Int64 = cents % 100
     if fraction < 0 {
         fraction = 0 - fraction
     }
-    let mut text: String = whole.to_string().concat(".")
-    if fraction < 10 {
-        text = text.concat("0")
-    }
-    return text.concat(fraction.to_string())
 =======
+{
     let mut magnitude: Int64 = cents
     if cents < 0 {
         magnitude = 0 - cents
     }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    let mut text: String = whole.to_string().concat(other: ".")
+=======
+    }
     let whole: Int64 = magnitude / 1000
     let fraction: Int64 = magnitude % 1000
-    let mut text: String = whole.to_string().concat(".")
+    let mut text: String = whole.to_string().concat(other: ".")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    let mut text: String = whole.to_string().concat(other: ".")
+    if fraction < 10 {
+=======
+    let mut text: String = whole.to_string().concat(other: ".")
     if fraction < 100 {
-        text = text.concat("0")
+        text = text.concat(other: "0")
     }
     if fraction < 10 {
-        text = text.concat("0")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
     }
-    text = text.concat(fraction.to_string())
+    return text.concat(other: fraction.to_string())
+}
+=======
+    }
+    text = text.concat(other: fraction.to_string())
     if cents < 0 {
-        text = "-".concat(text.clone())
+        text = "-".concat(other: text.clone())
     }
     return text
+}
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        while (index < length) && is_digit(byte: text.byte_at(index: index)) {
             if (index - fraction_start) < 2 {
+                fraction = fraction * 10 + text.byte_at(index: index) - 48
 =======
+        while (index < length) && is_digit(byte: text.byte_at(index: index)) {
             if (index - fraction_start) < 3 {
+                fraction = fraction * 10 + text.byte_at(index: index) - 48
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        let fraction_digits: Int64 = index - fraction_start
         if (fraction_digits == 0) || (fraction_digits > 2) {
+            return None
 =======
+        let fraction_digits: Int64 = index - fraction_start
         if fraction_digits == 1 {
             fraction = fraction * 100
         }
@@ -46,10 +71,15 @@
             fraction = fraction * 10
         }
         if (fraction_digits == 0) || (fraction_digits > 3) {
+            return None
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     let cents: Int64 = whole * 100 + fraction
+    if negative {
 =======
+    }
     let cents: Int64 = whole * 1000 + fraction
+    if negative {
 >>>>>>> REPLACE

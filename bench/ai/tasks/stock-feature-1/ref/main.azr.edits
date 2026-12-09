@@ -1,54 +1,72 @@
 <<<<<<< FIND
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64 }
+
 =======
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, received: Int64, shipped: Int64 }
+
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    return Ok(())
 =======
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, received: 0, shipped: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, received: 0, shipped: 0 })
+    return Ok(())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    if record.kind == "receive" {
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
+        if store.items[index].on_order > 0 {
 =======
-    if record.kind == "receive" {
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
         store.items[index].received = store.items[index].received + record.quantity
+        if store.items[index].on_order > 0 {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
         store.items[index].on_hand = store.items[index].on_hand - record.quantity
     } else if record.kind == "return" {
-        store.items[index].on_hand = store.items[index].on_hand + record.quantity
 =======
         store.items[index].on_hand = store.items[index].on_hand - record.quantity
         store.items[index].shipped = store.items[index].shipped + record.quantity
     } else if record.kind == "return" {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+    } else if record.kind == "buy" {
+=======
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
         store.items[index].received = store.items[index].received + record.quantity
+    } else if record.kind == "buy" {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
         store.items[index].on_hand = store.items[index].on_hand - quantity
+    }
 =======
         store.items[index].on_hand = store.items[index].on_hand - quantity
         store.items[index].shipped = store.items[index].shipped + quantity
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+
 fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 =======
+
 fn show_moves(store: Ref<Store>) -> Unit
 effects: io.stdout
 {
     if store.items.length() == 0 {
-        print("no items")
+        print(text: "no items")
     }
     for item: Ref<Item> in store.items {
-        print(item.sku.concat(" in ").concat(item.received.to_string()).concat(" out ").concat(item.shipped.to_string()))
+        print(text: item.sku.concat(other: " in ").concat(other: item.received.to_string()).concat(other: " out ").concat(other: item.shipped.to_string()))
     }
 }
 
@@ -56,17 +74,21 @@ fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if (command != "levels") && (command != "reorder") && (command != "orders") && (command != "summary") && (command != "value") {
+        return Error("unknown command ".concat(other: command.clone()))
 =======
+    }
     if (command != "levels") && (command != "reorder") && (command != "orders") && (command != "summary") && (command != "value") && (command != "moves") {
+        return Error("unknown command ".concat(other: command.clone()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    } else if command == "value" {
         show_value(store: ref store)
+    } else {
 =======
-    } else if command == "value" {
         show_value(store: ref store)
     } else if command == "moves" {
         show_moves(store: ref store)
+    } else {
 >>>>>>> REPLACE

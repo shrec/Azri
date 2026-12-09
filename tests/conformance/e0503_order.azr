@@ -4,7 +4,7 @@ module E0503Order
 entry main() -> ExitCode
 effects: io.fs, io.stdout
 {
-    print("hello")
-    let r: Result<String, IoError> = read_text_file("notes.txt")
+    print(text: "hello")
+    let r: Result<String, IoError> = read_text_file(path: "notes.txt")
     return ExitCode.Success
 }

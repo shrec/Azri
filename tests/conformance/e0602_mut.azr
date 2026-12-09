@@ -4,7 +4,7 @@ module E0602Mut
 fn grow(v: Mut<Vector<Int64>>) -> Unit
 effects: none
 {
-    v.push(1)
+    v.push(x: 1)
 }
 
 fn forward(v: Mut<Vector<Int64>>) -> Unit

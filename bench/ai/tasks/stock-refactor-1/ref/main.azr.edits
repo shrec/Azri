@@ -1,17 +1,29 @@
 <<<<<<< FIND
+    let high: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (low < 0) || (high > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 =======
+    let high: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (low < 0) || (high > 5000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if (quantity < least) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 =======
+    }
     if (quantity < least) || (quantity > 5000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (quantity < 1) || (quantity > 1000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 =======
+    let quantity: Int64 = try parse_number(text: ref words[3]).ok_or(e: fail_at(line: line, message: "bad quantity"))
     if (quantity < 1) || (quantity > 5000000) {
+        return Error(fail_at(line: line, message: "bad quantity"))
 >>>>>>> REPLACE

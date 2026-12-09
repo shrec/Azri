@@ -12,17 +12,17 @@ fn fail(parser: Mut<Parser>, prefix: String, column: Int64) -> Unit
 effects: none
 {
     parser.failed = true
-    parser.message = prefix.concat(column.to_string())
+    parser.message = prefix.concat(other: column.to_string())
 }
 
 fn peek_byte(text: Ref<String>, parser: Mut<Parser>) -> Int64
 effects: none
 {
-    while (parser.pos < text.length()) && (text.byte_at(parser.pos) == 32) {
+    while (parser.pos < text.length()) && (text.byte_at(index: parser.pos) == 32) {
         parser.pos = parser.pos + 1
     }
     if parser.pos < text.length() {
-        return text.byte_at(parser.pos)
+        return text.byte_at(index: parser.pos)
     }
     return -1
 }
@@ -42,17 +42,17 @@ effects: none
     }
     let mut outcome: Option<Int64> = None
     if op == 43 {
-        outcome = checked_add(left, right)
+        outcome = checked_add(a: left, b: right)
     } else if op == 45 {
-        outcome = checked_sub(left, right)
+        outcome = checked_sub(a: left, b: right)
     } else if op == 42 {
-        outcome = checked_mul(left, right)
+        outcome = checked_mul(a: left, b: right)
     } else if op == 47 {
-        outcome = checked_div(left, right)
+        outcome = checked_div(a: left, b: right)
     } else if op == 37 {
-        outcome = checked_rem(left, right)
+        outcome = checked_rem(a: left, b: right)
     } else {
-        outcome = checked_neg(right)
+        outcome = checked_neg(a: right)
     }
     match outcome {
         Some(value) => return value
@@ -67,10 +67,10 @@ fn parse_number(text: Ref<String>, parser: Mut<Parser>) -> Int64
 effects: none
 {
     let start: Int64 = parser.pos
-    while (parser.pos < text.length()) && is_digit(byte: text.byte_at(parser.pos)) {
+    while (parser.pos < text.length()) && is_digit(byte: text.byte_at(index: parser.pos)) {
         parser.pos = parser.pos + 1
     }
-    let digits: String = text.slice(start, parser.pos)
+    let digits: String = text.slice(start: start, end: parser.pos)
     let parsed: Option<Int64> = digits.to_int64()
     match parsed {
         Some(value) => return value
@@ -185,19 +185,19 @@ effects: io.stdout, process
 {
     let words: Vector<String> = args()
     if words.length() != 1 {
-        print("usage: calc <expression>")
+        print(text: "usage: calc <expression>")
         return ExitCode.Failure
     }
     let checked: Parser = evaluate_text(text: ref words[0], evaluate: false)
     if checked.failed {
-        print("error: ".concat(checked.message.clone()))
+        print(text: "error: ".concat(other: checked.message.clone()))
         return ExitCode.Failure
     }
     let evaluated: Parser = evaluate_text(text: ref words[0], evaluate: true)
     if evaluated.failed {
-        print("error: ".concat(evaluated.message.clone()))
+        print(text: "error: ".concat(other: evaluated.message.clone()))
         return ExitCode.Failure
     }
-    print(evaluated.number.to_string())
+    print(text: evaluated.number.to_string())
     return ExitCode.Success
 }

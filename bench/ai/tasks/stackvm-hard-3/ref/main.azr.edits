@@ -1,6 +1,8 @@
 <<<<<<< FIND
+
 entry main() -> ExitCode
 =======
+
 fn reach_successors(program: Ref<Program>, address: Int64, pending: Mut<Vector<Int64>>) -> Unit
 effects: none
 {
@@ -10,10 +12,10 @@ effects: none
     let jumps: Bool = (name == "jmp") || (name == "jz") || (name == "jnz") || (name == "call")
     let falls: Bool = (name != "jmp") && (!stops)
     if jumps {
-        pending.push(target)
+        pending.push(x: target)
     }
     if falls {
-        pending.push(address + 1)
+        pending.push(x: address + 1)
     }
 }
 
@@ -23,10 +25,10 @@ effects: none
     let count: Int64 = program.instrs.length()
     let mut seen: Vector<Int64> = Vector<Int64>.empty()
     while seen.length() < count {
-        seen.push(0)
+        seen.push(x: 0)
     }
     let mut pending: Vector<Int64> = Vector<Int64>.empty()
-    pending.push(start)
+    pending.push(x: start)
     while pending.length() > 0 {
         let top: Int64 = pending.length() - 1
         let address: Int64 = pending[top]
@@ -58,13 +60,13 @@ effects: io.stdout
             }
             let last: Int64 = index - 1
             if first == last {
-                print("unreachable ".concat(first.to_string()))
+                print(text: "unreachable ".concat(other: first.to_string()))
             } else {
-                print("unreachable ".concat(first.to_string()).concat("-").concat(last.to_string()))
+                print(text: "unreachable ".concat(other: first.to_string()).concat(other: "-").concat(other: last.to_string()))
             }
         }
     }
-    print("reachable ".concat(reached.to_string()).concat(" of ").concat(count.to_string()))
+    print(text: "reachable ".concat(other: reached.to_string()).concat(other: " of ").concat(other: count.to_string()))
     return reached
 }
 
@@ -80,7 +82,7 @@ effects: io.stdout, io.fs
                 match found {
                     Some(address) => start = address
                     None => {
-                        print("error: unknown label ".concat(label.clone()))
+                        print(text: "error: unknown label ".concat(other: label.clone()))
                         return false
                     }
                 }
@@ -90,7 +92,7 @@ effects: io.stdout, io.fs
             return reached == seen.length()
         }
         Error(message) => {
-            print("error: ".concat(message.clone()))
+            print(text: "error: ".concat(other: message.clone()))
             return false
         }
     }
@@ -101,25 +103,45 @@ entry main() -> ExitCode
 
 <<<<<<< FIND
     if words.length() == 0 {
-        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        print(text: "usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
 =======
     if words.length() == 0 {
-        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+        print(text: "usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+        return ExitCode.Failure
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let command: String = words[0].clone()
     let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt")
+    if !known {
 =======
+    let command: String = words[0].clone()
     let known: Bool = (command == "run") || (command == "check") || (command == "dump") || (command == "labels") || (command == "fmt") || (command == "reach")
+    if !known {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if words.length() != 2 {
-        print("usage: stackvm run|check|dump|labels|fmt <file>")
+        print(text: "usage: stackvm run|check|dump|labels|fmt <file>")
+        return ExitCode.Failure
 =======
+    }
     let optional_label: Bool = (command == "reach") && (words.length() == 3)
     if (words.length() != 2) && (!optional_label) {
-        print("usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+        print(text: "usage: stackvm run|check|dump|labels|fmt|reach <file> [<label>]")
+        return ExitCode.Failure
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        ok = command_labels(path: move path)
+    } else {
+=======
+        ok = command_labels(path: move path)
+    } else if command == "fmt" {
+        ok = command_fmt(path: move path)
+    } else {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -127,8 +149,6 @@ entry main() -> ExitCode
         ok = command_fmt(path: move path)
     }
 =======
-    } else if command == "fmt" {
-        ok = command_fmt(path: move path)
     } else {
         let mut label: String = ""
         if optional_label {

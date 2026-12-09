@@ -8,8 +8,8 @@ effects: io.stdout
 {
     let c: Color = Color.Red
     match c {
-        Color.Red(x) => print("red")
-        Color.Green => print("green")
+        Color.Red(x) => print(text: "red")
+        Color.Green => print(text: "green")
     }
     return ExitCode.Success
 }

@@ -1,9 +1,7 @@
 <<<<<<< FIND
-    return transaction.category.clone()
-}
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
 =======
-    return transaction.category.clone()
-}
 
 fn classify(transaction: Ref<Transaction>) -> String
 effects: none
@@ -25,45 +23,58 @@ effects: none
 {
     let mut total: Int64 = 0
     for transaction: Ref<Transaction> in transactions {
-        if (transaction.date.slice(0, prefix.length()) == prefix) && (classify(transaction: transaction) == kind) {
+        if (transaction.date.slice(start: 0, end: prefix.length()) == prefix) && (classify(transaction: transaction) == kind) {
             total = total + transaction.cents
         }
     }
     return total
 }
+
+fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    for transaction: Ref<Transaction> in transactions {
         if transaction.category != "transfer" {
             insert_sorted(names: mut names, name: effective_category(transaction: transaction))
 =======
+    for transaction: Ref<Transaction> in transactions {
         if classify(transaction: transaction) != "transfer" {
             insert_sorted(names: mut names, name: effective_category(transaction: transaction))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        let prefix: String = transaction.date.slice(start: 0, end: 7)
         if (prefix == month.value) && (transaction.category != "transfer") {
+            if transaction.cents > 0 {
 =======
+        let prefix: String = transaction.date.slice(start: 0, end: 7)
         if (prefix == month.value) && (classify(transaction: transaction) != "transfer") {
+            if transaction.cents > 0 {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        let cents: Int64 = transactions[index].cents
         let usable: Bool = (!taken[index]) && (cents < 0) && (transactions[index].category != "transfer")
+        if usable {
 =======
+        let cents: Int64 = transactions[index].cents
         let usable: Bool = (!taken[index]) && (cents < 0) && (classify(transaction: ref transactions[index]) != "transfer")
+        if usable {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let mut last: String = transactions[0].date.clone()
     let mut income: Int64 = 0
     let mut expenses: Int64 = 0
     for transaction: Ref<Transaction> in transactions {
-        if transaction.date < first {
 =======
+    let mut last: String = transactions[0].date.clone()
     for transaction: Ref<Transaction> in transactions {
-        if transaction.date < first {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+        }
         if transaction.category != "transfer" {
             if (transaction.cents > 0) && (!is_refund(category: ref transaction.category)) {
                 income = income + transaction.cents
@@ -73,7 +84,16 @@ effects: none
         }
     }
 =======
+        }
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    }
+    print(text: "transactions ".concat(other: transactions.length().to_string()))
+=======
     }
     let income: Int64 = sum_kind(transactions: transactions, prefix: "", kind: "income")
     let expenses: Int64 = sum_kind(transactions: transactions, prefix: "", kind: "expense") + sum_kind(transactions: transactions, prefix: "", kind: "refund")
+    print(text: "transactions ".concat(other: transactions.length().to_string()))
 >>>>>>> REPLACE

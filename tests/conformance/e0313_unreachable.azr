@@ -5,7 +5,7 @@ fn quit() -> Unit
 effects: none
 {
     return
-    panic("unreachable")
+    panic(message: "unreachable")
 }
 
 entry main() -> ExitCode

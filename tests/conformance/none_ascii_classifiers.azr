@@ -7,14 +7,14 @@ effects: none
     let mut total: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
-        let byte: Int64 = text.byte_at(index)
-        if is_ascii_digit(byte) {
+        let byte: Int64 = text.byte_at(index: index)
+        if is_ascii_digit(byte: byte) {
             total = total + 1
         }
-        if is_ascii_letter(byte) {
+        if is_ascii_letter(byte: byte) {
             total = total + 10
         }
-        if is_ascii_space(byte) {
+        if is_ascii_space(byte: byte) {
             total = total + 100
         }
         index = index + 1

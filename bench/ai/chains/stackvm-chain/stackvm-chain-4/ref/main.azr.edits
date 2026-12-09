@@ -1,5 +1,9 @@
 <<<<<<< FIND
+        }
         let updated: Int64 = current + delta
+        machine.memory[instr.arg] = updated
 =======
-        let updated: Int64 = try checked_add(current, delta).ok_or("overflow")
+        }
+        let updated: Int64 = try checked_add(a: current, b: delta).ok_or(e: "overflow")
+        machine.memory[instr.arg] = updated
 >>>>>>> REPLACE

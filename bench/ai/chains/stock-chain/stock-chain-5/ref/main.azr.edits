@@ -1,7 +1,9 @@
 <<<<<<< FIND
+{
     if words.length() != 2 {
         return Error(fail_at(line: line, message: "wrong field count"))
 =======
+{
     let mut allowed: Int64 = 2
     if words[0] == "fill" {
         allowed = 3
@@ -11,29 +13,39 @@
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     return Ok(Record { line: line, kind: words[0].clone(), sku: "", key: words[1].clone(), quantity: 0, extra: 0 })
+}
 =======
+    }
     let mut quantity: Int64 = 0
     if words.length() == 3 {
-        quantity = try parse_number(text: ref words[2]).ok_or(fail_at(line: line, message: "bad quantity"))
+        quantity = try parse_number(text: ref words[2]).ok_or(e: fail_at(line: line, message: "bad quantity"))
         if (quantity < 1) || (quantity > 1000000) {
             return Error(fail_at(line: line, message: "bad quantity"))
         }
     }
     return Ok(Record { line: line, kind: words[0].clone(), sku: "", key: words[1].clone(), quantity: quantity, extra: 0 })
+}
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    let index: Int64 = store.orders[position].item
     let quantity: Int64 = store.orders[position].quantity
+    if record.kind == "fill" {
 =======
+    let index: Int64 = store.orders[position].item
     let mut quantity: Int64 = store.orders[position].quantity
+    if record.kind == "fill" {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    if record.kind == "fill" {
         try take_from_hand(store: mut store, index: index, quantity: quantity, line: record.line)
 =======
+    if record.kind == "fill" {
         if record.quantity > quantity {
-            return Error(fail_at(line: record.line, message: "fill exceeds order ".concat(record.key.clone())))
+            return Error(fail_at(line: record.line, message: "fill exceeds order ".concat(other: record.key.clone())))
         }
         if record.quantity > 0 {
             quantity = record.quantity
@@ -44,10 +56,12 @@
 <<<<<<< FIND
     store.items[index].reserved = store.items[index].reserved - quantity
     store.orders[position].open = false
+    return Ok(())
 =======
     store.items[index].reserved = store.items[index].reserved - quantity
     store.orders[position].quantity = store.orders[position].quantity - quantity
     if store.orders[position].quantity == 0 {
         store.orders[position].open = false
     }
+    return Ok(())
 >>>>>>> REPLACE

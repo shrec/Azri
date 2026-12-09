@@ -1,31 +1,41 @@
 <<<<<<< FIND
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64 }
+
 =======
+
 struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: Int64, reserved: Int64, cost: Int64, damaged: Int64 }
+
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     if (kind == "receive") || (kind == "ship") || (kind == "return") || (kind == "buy") || (kind == "count") || (kind == "price") {
+        return parse_movement(words: words, line: line)
 =======
+    }
     if (kind == "receive") || (kind == "ship") || (kind == "return") || (kind == "buy") || (kind == "count") || (kind == "price") || (kind == "damage") {
+        return parse_movement(words: words, line: line)
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    return Ok(())
 =======
-    store.items.push(Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+    }
+    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+    return Ok(())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    } else if record.kind == "return" {
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
     } else if record.kind == "buy" {
 =======
-    } else if record.kind == "return" {
         store.items[index].on_hand = store.items[index].on_hand + record.quantity
     } else if record.kind == "damage" {
         if record.quantity > store.items[index].on_hand {
-            return Error(fail_at(line: record.line, message: "not enough ".concat(record.sku.clone())))
+            return Error(fail_at(line: record.line, message: "not enough ".concat(other: record.sku.clone())))
         }
         store.items[index].on_hand = store.items[index].on_hand - record.quantity
         store.items[index].damaged = store.items[index].damaged + record.quantity
@@ -33,47 +43,57 @@ struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: In
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-        print(item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string()))
+    for item: Ref<Item> in store.items {
+        print(text: item.sku.concat(other: " on_hand ").concat(other: item.on_hand.to_string()).concat(other: " on_order ").concat(other: item.on_order.to_string()).concat(other: " reserved ").concat(other: item.reserved.to_string()))
+    }
 =======
-        let mut text: String = item.sku.concat(" on_hand ").concat(item.on_hand.to_string()).concat(" on_order ").concat(item.on_order.to_string()).concat(" reserved ").concat(item.reserved.to_string())
+    for item: Ref<Item> in store.items {
+        let mut text: String = item.sku.concat(other: " on_hand ").concat(other: item.on_hand.to_string()).concat(other: " on_order ").concat(other: item.on_order.to_string()).concat(other: " reserved ").concat(other: item.reserved.to_string())
         if item.damaged > 0 {
-            text = text.concat(" damaged ").concat(item.damaged.to_string())
+            text = text.concat(other: " damaged ").concat(other: item.damaged.to_string())
         }
-        print(text.clone())
+        print(text: text.clone())
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     let mut total_reserved: Int64 = 0
+    for item: Ref<Item> in store.items {
 =======
     let mut total_reserved: Int64 = 0
     let mut total_damaged: Int64 = 0
+    for item: Ref<Item> in store.items {
 >>>>>>> REPLACE
 
 <<<<<<< FIND
         total_reserved = total_reserved + item.reserved
+    }
 =======
         total_reserved = total_reserved + item.reserved
         total_damaged = total_damaged + item.damaged
+    }
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    print("reserved ".concat(total_reserved.to_string()))
-    print("open_orders ".concat(open_orders.to_string()))
+    print(text: "reserved ".concat(other: total_reserved.to_string()))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
 =======
-    print("reserved ".concat(total_reserved.to_string()))
+    print(text: "reserved ".concat(other: total_reserved.to_string()))
     if total_damaged > 0 {
-        print("damaged ".concat(total_damaged.to_string()))
+        print(text: "damaged ".concat(other: total_damaged.to_string()))
     }
-    print("open_orders ".concat(open_orders.to_string()))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    print("unit_cost ".concat(format_cents(cents: store.items[index].cost)))
-    print("open_orders ".concat(open_orders.to_string()))
+    print(text: "unit_cost ".concat(other: format_cents(cents: store.items[index].cost)))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
+}
 =======
-    print("unit_cost ".concat(format_cents(cents: store.items[index].cost)))
-    print("open_orders ".concat(open_orders.to_string()))
+    print(text: "unit_cost ".concat(other: format_cents(cents: store.items[index].cost)))
+    print(text: "open_orders ".concat(other: open_orders.to_string()))
     if store.items[index].damaged > 0 {
-        print("damaged ".concat(store.items[index].damaged.to_string()))
+        print(text: "damaged ".concat(other: store.items[index].damaged.to_string()))
     }
+}
 >>>>>>> REPLACE

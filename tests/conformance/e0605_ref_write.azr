@@ -4,7 +4,7 @@ module E0605RefWrite
 fn add_one(v: Ref<Vector<Int64>>) -> Unit
 effects: none
 {
-    v.push(1)
+    v.push(x: 1)
 }
 
 entry main() -> ExitCode

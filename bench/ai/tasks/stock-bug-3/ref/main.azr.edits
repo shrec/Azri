@@ -1,9 +1,17 @@
 <<<<<<< FIND
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
         if store.items[index].on_order > 0 {
+            store.items[index].on_order = store.items[index].on_order - record.quantity
+=======
+        store.items[index].on_hand = store.items[index].on_hand + record.quantity
+        if store.items[index].on_order > record.quantity {
+            store.items[index].on_order = store.items[index].on_order - record.quantity
+>>>>>>> REPLACE
+
+<<<<<<< FIND
             store.items[index].on_order = store.items[index].on_order - record.quantity
         }
 =======
-        if store.items[index].on_order > record.quantity {
             store.items[index].on_order = store.items[index].on_order - record.quantity
         } else {
             store.items[index].on_order = 0

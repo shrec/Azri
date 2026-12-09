@@ -15,7 +15,7 @@ effects: none
     }
     let mut index: Int64 = 0
     while index < length {
-        if !is_name_byte(byte: text.byte_at(index)) {
+        if !is_name_byte(byte: text.byte_at(index: index)) {
             return false
         }
         index = index + 1
@@ -31,14 +31,14 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if text.byte_at(index) == 10 {
-            lines.push(text.slice(start, index))
+        if text.byte_at(index: index) == 10 {
+            lines.push(x: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(text.slice(start, length))
+        lines.push(x: text.slice(start: start, end: length))
     }
     return lines
 }
@@ -51,16 +51,16 @@ effects: none
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        if line.byte_at(index) == 32 {
+        if line.byte_at(index: index) == 32 {
             if index > start {
-                fields.push(line.slice(start, index))
+                fields.push(x: line.slice(start: start, end: index))
             }
             start = index + 1
         }
         index = index + 1
     }
     if length > start {
-        fields.push(line.slice(start, length))
+        fields.push(x: line.slice(start: start, end: length))
     }
     return fields
 }
@@ -85,32 +85,32 @@ effects: none
     if fields.length() == 0 {
         return ""
     }
-    let prefix: String = "error: line ".concat(number.to_string())
+    let prefix: String = "error: line ".concat(other: number.to_string())
     let head_length: Int64 = fields[0].length()
-    if (head_length < 2) || (fields[0].byte_at(head_length - 1) != 58) {
-        return prefix.concat(": bad syntax")
+    if (head_length < 2) || (fields[0].byte_at(index: head_length - 1) != 58) {
+        return prefix.concat(other: ": bad syntax")
     }
-    let name: String = fields[0].slice(0, head_length - 1)
+    let name: String = fields[0].slice(start: 0, end: head_length - 1)
     if !is_name(text: ref name) {
-        return prefix.concat(": bad syntax")
+        return prefix.concat(other: ": bad syntax")
     }
     let mut index: Int64 = 1
     while index < fields.length() {
         if !is_name(text: ref fields[index]) {
-            return prefix.concat(": bad syntax")
+            return prefix.concat(other: ": bad syntax")
         }
         index = index + 1
     }
     if find_name(names: ref names, name: ref name) >= 0 {
-        return prefix.concat(": duplicate ").concat(name.clone())
+        return prefix.concat(other: ": duplicate ").concat(other: name.clone())
     }
     let owner: Int64 = names.length()
-    names.push(name.clone())
+    names.push(x: name.clone())
     let mut position: Int64 = 1
     while position < fields.length() {
-        owners.push(owner)
-        dep_names.push(fields[position].clone())
-        dep_lines.push(number)
+        owners.push(x: owner)
+        dep_names.push(x: fields[position].clone())
+        dep_lines.push(x: number)
         position = position + 1
     }
     return ""
@@ -138,9 +138,9 @@ effects: none
     while index < dep_names.length() {
         let target: Int64 = find_name(names: names, name: ref dep_names[index])
         if target < 0 {
-            return "error: line ".concat(dep_lines[index].to_string()).concat(": unknown ").concat(dep_names[index].clone())
+            return "error: line ".concat(other: dep_lines[index].to_string()).concat(other: ": unknown ").concat(other: dep_names[index].clone())
         }
-        targets.push(target)
+        targets.push(x: target)
         index = index + 1
     }
     return ""
@@ -195,7 +195,7 @@ effects: none
             found = true
         }
         if found {
-            members.push(path[index])
+            members.push(x: path[index])
         }
         index = index + 1
     }
@@ -209,8 +209,8 @@ effects: none
     let mut on_path: Vector<Bool> = Vector<Bool>.empty()
     let mut index: Int64 = 0
     while index < names.length() {
-        visited.push(false)
-        on_path.push(false)
+        visited.push(x: false)
+        on_path.push(x: false)
         index = index + 1
     }
     let mut path: Vector<Int64> = Vector<Int64>.empty()
@@ -220,8 +220,8 @@ effects: none
     while (root >= 0) && (cycle.length() == 0) {
         visited[root] = true
         on_path[root] = true
-        path.push(root)
-        last.push(-1)
+        path.push(x: root)
+        last.push(x: -1)
         while (path.length() > 0) && (cycle.length() == 0) {
             let top: Int64 = path.length() - 1
             let dep: Int64 = next_dep(names: names, owners: owners, targets: targets, node: path[top], after: last[top])
@@ -236,8 +236,8 @@ effects: none
                 if !visited[dep] {
                     visited[dep] = true
                     on_path[dep] = true
-                    path.push(dep)
-                    last.push(-1)
+                    path.push(x: dep)
+                    last.push(x: -1)
                 }
             }
         }
@@ -261,10 +261,10 @@ effects: none
     let mut step: Int64 = 0
     while step < cycle.length() {
         let position: Int64 = (start + step) % cycle.length()
-        line = line.concat(names[cycle[position]].clone()).concat(" -> ")
+        line = line.concat(other: names[cycle[position]].clone()).concat(other: " -> ")
         step = step + 1
     }
-    return line.concat(names[cycle[start]].clone())
+    return line.concat(other: names[cycle[start]].clone())
 }
 
 fn is_ready(owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>, printed: Ref<Vector<Bool>>, node: Int64) -> Bool
@@ -286,7 +286,7 @@ effects: io.stdout
     let mut printed: Vector<Bool> = Vector<Bool>.empty()
     let mut index: Int64 = 0
     while index < names.length() {
-        printed.push(false)
+        printed.push(x: false)
         index = index + 1
     }
     let mut done: Int64 = 0
@@ -302,7 +302,7 @@ effects: io.stdout
             candidate = candidate + 1
         }
         printed[best] = true
-        print(names[best].clone())
+        print(text: names[best].clone())
         done = done + 1
     }
 }
@@ -316,18 +316,18 @@ effects: io.stdout
     let mut dep_lines: Vector<Int64> = Vector<Int64>.empty()
     let problem: String = parse_file(text: text, names: mut names, owners: mut owners, dep_names: mut dep_names, dep_lines: mut dep_lines)
     if problem.length() > 0 {
-        print(problem.clone())
+        print(text: problem.clone())
         return ExitCode.Failure
     }
     let mut targets: Vector<Int64> = Vector<Int64>.empty()
     let unknown: String = resolve(names: ref names, dep_names: ref dep_names, dep_lines: ref dep_lines, targets: mut targets)
     if unknown.length() > 0 {
-        print(unknown.clone())
+        print(text: unknown.clone())
         return ExitCode.Failure
     }
     let cycle: Vector<Int64> = find_cycle(names: ref names, owners: ref owners, targets: ref targets)
     if cycle.length() > 0 {
-        print(describe_cycle(names: ref names, cycle: ref cycle))
+        print(text: describe_cycle(names: ref names, cycle: ref cycle))
         return ExitCode.Failure
     }
     print_order(names: ref names, owners: ref owners, targets: ref targets)
@@ -339,14 +339,14 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 1 {
-        print("usage: deporder <file>")
+        print(text: "usage: deporder <file>")
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[0].clone())
     match move loaded {
         Ok(text) => return run_text(text: ref text)
         Error(_) => {
-            print("error: cannot read ".concat(words[0].clone()))
+            print(text: "error: cannot read ".concat(other: words[0].clone()))
             return ExitCode.Failure
         }
     }

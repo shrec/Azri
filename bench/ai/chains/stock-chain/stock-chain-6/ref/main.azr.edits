@@ -1,12 +1,14 @@
 <<<<<<< FIND
+
 fn apply_record(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
 =======
+
 fn check_capacity(store: Ref<Store>, line: Int64) -> Result<Unit, String>
 effects: none
 {
     for item: Ref<Item> in store.items {
         if (item.on_hand + item.on_order + item.damaged) > 1000000 {
-            return Error(fail_at(line: line, message: "over capacity ".concat(item.sku.clone())))
+            return Error(fail_at(line: line, message: "over capacity ".concat(other: item.sku.clone())))
         }
     }
     return Ok(())
@@ -16,8 +18,12 @@ fn apply_record(store: Mut<Store>, record: Ref<Record>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
+    }
     return apply_movement(store: mut store, record: record)
+}
 =======
+    }
     try apply_movement(store: mut store, record: record)
     return check_capacity(store: ref store, line: record.line)
+}
 >>>>>>> REPLACE

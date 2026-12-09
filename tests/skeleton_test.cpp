@@ -309,7 +309,7 @@ TEST_CASE("parse_lines: inserted after FN, checked with one task, filled and run
     CHECK(inserted.err.empty());
     CHECK(inserted.out == "inserted template parse_lines: load_record\n");
     const std::string text = read_bytes(file);
-    CHECK(contains(text, "let lines: Vector<String> = source.split(\"\\n\")"));
+    CHECK(contains(text, "let lines: Vector<String> = source.split(separator: \"\\n\")"));
     CHECK(contains(text, "let mut records: Vector<Entry> = Vector<Entry>.empty()"));
     CHECK(contains(text,
                    "fn load_record(records: Mut<Vector<Entry>>, line: Ref<String>, number: Int64) "

@@ -5,7 +5,7 @@ struct Item { value: Int64 }
 fn parse_lines(text: Ref<String>) -> Result<Vector<Item>, String>
 effects: none
 {
-    let lines: Vector<String> = text.split("\n")
+    let lines: Vector<String> = text.split(separator: "\n")
     let mut records: Vector<Item> = Vector<Item>.empty()
     let mut number: Int64 = 0
     for line: Ref<String> in lines {

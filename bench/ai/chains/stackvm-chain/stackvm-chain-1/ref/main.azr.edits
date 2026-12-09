@@ -1,24 +1,29 @@
 <<<<<<< FIND
+{
     if (name == "push") || (name == "load") || (name == "store") {
+        return 1
 =======
+{
     if (name == "push") || (name == "load") || (name == "store") || (name == "inc") || (name == "dec") {
+        return 1
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     let is_load: Bool = instr.name == "load"
     if (!is_load) && (instr.name != "store") {
+        return Ok(false)
 =======
     let is_load: Bool = instr.name == "load"
     let is_step: Bool = (instr.name == "inc") || (instr.name == "dec")
     if (!is_load) && (!is_step) && (instr.name != "store") {
+        return Ok(false)
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-        return Error("bad address ".concat(instr.arg.to_string()))
+        return Error("bad address ".concat(other: instr.arg.to_string()))
     }
-    if is_load {
 =======
-        return Error("bad address ".concat(instr.arg.to_string()))
+        return Error("bad address ".concat(other: instr.arg.to_string()))
     }
     if is_step {
         let current: Int64 = machine.memory[instr.arg]
@@ -30,5 +35,4 @@
         machine.memory[instr.arg] = updated
         return Ok(true)
     }
-    if is_load {
 >>>>>>> REPLACE

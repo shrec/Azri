@@ -24,7 +24,7 @@ effects: none
 fn report_error(kind: String, symbol: String, line: Int64, column: Int64) -> Unit
 effects: io.stdout
 {
-    print("error: ".concat(kind.clone()).concat(" '").concat(symbol.clone()).concat("' at ").concat(line.to_string()).concat(":").concat(column.to_string()))
+    print(text: "error: ".concat(other: kind.clone()).concat(other: " '").concat(other: symbol.clone()).concat(other: "' at ").concat(other: line.to_string()).concat(other: ":").concat(other: column.to_string()))
 }
 
 fn check_text(text: Ref<String>) -> Bool
@@ -38,16 +38,16 @@ effects: io.stdout
     let mut column: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
-        let byte: Int64 = text.byte_at(index)
+        let byte: Int64 = text.byte_at(index: index)
         column = column + 1
         if is_opener(byte: byte) {
-            stack.push(index)
-            lines.push(line)
-            columns.push(column)
+            stack.push(x: index)
+            lines.push(x: line)
+            columns.push(x: column)
         } else if opener_for(byte: byte) != 0 {
             let top: Int64 = stack.length() - 1
-            if (top < 0) || (text.byte_at(stack[top]) != opener_for(byte: byte)) {
-                report_error(kind: "unexpected", symbol: text.slice(index, index + 1), line: line, column: column)
+            if (top < 0) || (text.byte_at(index: stack[top]) != opener_for(byte: byte)) {
+                report_error(kind: "unexpected", symbol: text.slice(start: index, end: index + 1), line: line, column: column)
                 return false
             }
             let _: Option<Int64> = stack.pop()
@@ -62,10 +62,10 @@ effects: io.stdout
     }
     let last: Int64 = stack.length() - 1
     if last >= 0 {
-        report_error(kind: "unclosed", symbol: text.slice(stack[last], stack[last] + 1), line: lines[last], column: columns[last])
+        report_error(kind: "unclosed", symbol: text.slice(start: stack[last], end: stack[last] + 1), line: lines[last], column: columns[last])
         return false
     }
-    print("ok")
+    print(text: "ok")
     return true
 }
 
@@ -74,10 +74,10 @@ effects: io.stdout, io.fs, process
 {
     let words: Vector<String> = args()
     if words.length() != 1 {
-        print("usage: brackets <file>")
+        print(text: "usage: brackets <file>")
         return ExitCode.Failure
     }
-    let loaded: Result<String, IoError> = read_text_file(words[0].clone())
+    let loaded: Result<String, IoError> = read_text_file(path: words[0].clone())
     match move loaded {
         Ok(text) => {
             if check_text(text: ref text) {
@@ -86,7 +86,7 @@ effects: io.stdout, io.fs, process
             return ExitCode.Failure
         }
         Error(_) => {
-            print("cannot read file")
+            print(text: "cannot read file")
             return ExitCode.Failure
         }
     }
