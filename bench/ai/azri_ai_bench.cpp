@@ -57,6 +57,7 @@ constexpr std::string_view usage =
     "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
+    "       azri_ai_bench convert-calls <file.azr>... | --corpus <root>\n"
     "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
@@ -780,6 +781,11 @@ int main(int argc, char** argv) {
     }
     if (command == "run") {
         return run(rest);
+    }
+    if (command == "convert-calls") {
+        std::string reason;
+        const int code = azri::ai::convert_calls_command(rest, std::cout, reason);
+        return code == 2 ? usage_error(reason) : code;
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

@@ -1,0 +1,6 @@
+<<<<<<< FIND
+    let more_total: Int64 = add(3, 4)
+=======
+    let more_total: Int64 = add(3, 4)
+    let again: Option<Int64> = checked_add(more_total, 1)
+>>>>>>> REPLACE

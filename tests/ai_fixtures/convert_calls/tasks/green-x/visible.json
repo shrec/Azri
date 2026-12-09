@@ -1,0 +1,3 @@
+[
+  {"name": "sum-one", "args": ["1", "2"], "files": {}, "stdout": "3\n", "exit": 0}
+]

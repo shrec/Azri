@@ -1,0 +1,5 @@
+[
+  {"name": "more-one", "args": ["1"], "files": {}, "stdout": "", "exit": 0},
+  {"name": "more-two", "args": ["2"], "files": {}, "stdout": "", "exit": 0},
+  {"name": "more-three", "args": ["3"], "files": {}, "stdout": "", "exit": 0}
+]

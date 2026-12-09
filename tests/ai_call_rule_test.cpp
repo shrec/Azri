@@ -12,7 +12,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,10 +23,13 @@
 #include <doctest.h>
 
 #include "ai/call_rule.hpp"
+#include "ai/chains.hpp"
 #include "ai/driver.hpp"
+#include "ai/edits.hpp"
 #include "ai/files.hpp"
 #include "ai/process.hpp"
 #include "ai/report.hpp"
+#include "ai/tasks.hpp"
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
 #include "azri/driver.hpp"
@@ -411,4 +416,289 @@ TEST_CASE("report: the call-rule pairs show only when both arms have records") {
     CHECK((no_control.find("azri-optional-names vs azri-compact") == std::string::npos));
     const std::string control_only = report_of({Arm::azri_compact});
     CHECK((control_only.find("azri-named-all vs azri-compact") == std::string::npos));
+}
+
+// ---- convert-calls (R1-3b): bench/ai/call_rule.hpp, fixture corpus tests/ai_fixtures/convert_calls ----
+
+namespace {
+
+using FileMap = std::map<std::string, std::string>;  // relative path -> bytes
+
+fs::path convert_fixture() {
+    return azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures/convert_calls");
+}
+
+// The fixture corpus copied into `scratch`: the source tree itself is never converted.
+fs::path copy_convert_corpus(const azri_test::ScratchDir& scratch) {
+    const fs::path corpus = scratch.path() / "corpus";
+    fs::copy(convert_fixture(), corpus, fs::copy_options::recursive);
+    return corpus;
+}
+
+// Every file below `root` by its path relative to it.
+FileMap snapshot(const fs::path& root) {
+    FileMap files;
+    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(root)) {
+        if (entry.is_regular_file()) {
+            const std::optional<std::string> bytes = azri::ai::read_file(entry.path());
+            files[azri::ai::display_path(fs::relative(entry.path(), root))] =
+                bytes.value_or("<unreadable>");
+        }
+    }
+    return files;
+}
+
+bool azri_text_file(const std::string& path) {
+    return path.ends_with(".azr") || path.ends_with(".azr.edits");
+}
+
+// The AZRI states of the corpus at `root`, computed as `validate` does: every project program,
+// every task reference (greenfield file, or brownfield edits applied to the project program) and
+// every chain state_1..state_n (each the one before it with a step's edits applied).
+std::vector<std::string> corpus_states(const fs::path& root) {
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(root, *corpus, &errors);
+    CHECK(errors.empty());
+    std::vector<std::string> states;
+    for (const azri::ai::Project& project : corpus->projects) {
+        states.push_back(azri::ai::read_corpus_text(project.dir / "main.azr").value_or(""));
+    }
+    for (const azri::ai::Task& task : corpus->tasks) {
+        std::string error;
+        const std::optional<std::string> text =
+            azri::ai::reference_source(*corpus, task, azri::ai::Lang::azri, &error);
+        REQUIRE_MESSAGE(text.has_value(), error);
+        states.push_back(*text);
+    }
+    for (const azri::ai::Chain& chain : chains) {
+        std::string state =
+            azri::ai::read_corpus_text(chain.project_dir / "main.azr").value_or("");
+        for (const azri::ai::ChainStep& step : chain.steps) {
+            std::string error;
+            const std::optional<std::string> next =
+                azri::ai::apply_step(state, step, azri::ai::Lang::azri, &error);
+            REQUIRE_MESSAGE(next.has_value(), error);
+            state = *next;
+            states.push_back(state);
+        }
+    }
+    return states;
+}
+
+// The text of a file of the corpus, with its LF line ends.
+std::string corpus_file(const fs::path& corpus, const std::string& relative) {
+    return azri::ai::read_corpus_text(corpus / azri::ai::utf8_path(relative)).value_or("");
+}
+
+}  // namespace
+
+TEST_CASE("convert-calls --corpus: every state is named and canonical, the edits give them, py and cpp stay") {
+    const azri_test::ScratchDir scratch("ai_call_rule_test");
+    const fs::path corpus = copy_convert_corpus(scratch);
+    const FileMap before = snapshot(corpus);
+    const std::vector<std::string> originals = corpus_states(corpus);
+    // The project, two tasks and the three states of the chain.
+    REQUIRE((originals.size() == 6U));
+    for (const std::string& original : originals) {
+        CHECK(verdict(original, Arm::azri_named_all).e0107);
+    }
+
+    std::ostringstream out;
+    const int code = azri::ai::convert_calls_corpus(corpus, out);
+    CHECK_MESSAGE(code == 0, out.str());
+    REQUIRE((code == 0));
+    // One line per written file (the project, the greenfield reference, the brownfield edits
+    // and the three step edits), then the count.
+    CHECK((out.str().find("6 files converted\n") != std::string::npos));
+
+    // Every state checks clean under named_all, and is what converting its original gives.
+    const std::vector<std::string> converted = corpus_states(corpus);
+    REQUIRE((converted.size() == originals.size()));
+    for (std::size_t index = 0; index < originals.size(); ++index) {
+        const Verdict after = verdict(converted[index], Arm::azri_named_all);
+        CHECK_FALSE(after.e0107);
+        CHECK_MESSAGE(!after.error, after.errors);
+        std::string error;
+        const std::optional<std::string> expected =
+            azri::ai::convert_to_canonical_named_calls(originals[index], "state", error);
+        REQUIRE_MESSAGE(expected.has_value(), error);
+        CHECK((converted[index] == *expected));
+    }
+
+    // Only AZRI texts change; every other file (py, cpp, json, markdown) is byte-identical.
+    const FileMap after = snapshot(corpus);
+    REQUIRE((after.size() == before.size()));
+    std::size_t changed = 0;
+    for (const auto& [path, bytes] : before) {
+        const auto found = after.find(path);
+        REQUIRE((found != after.end()));
+        if (azri_text_file(path)) {
+            changed += found->second != bytes ? 1U : 0U;
+        } else {
+            CHECK((found->second == bytes));
+        }
+    }
+    CHECK((changed == 6U));
+
+    // The rewritten brownfield edits: one block, one context line on each side of the insertion.
+    const std::string expected_edits =
+        "<<<<<<< FIND\n"
+        "    let part: String = text.slice(start: 0, end: 5)\n"
+        "    return ExitCode.Success\n"
+        "=======\n"
+        "    let part: String = text.slice(start: 0, end: 5)\n"
+        "    let wide_sum: Option<Int64> = checked_add(a: total, b: 10)\n"
+        "    return ExitCode.Success\n"
+        ">>>>>>> REPLACE\n";
+    CHECK((corpus_file(corpus, "tasks/calc-more/ref/main.azr.edits") == expected_edits));
+
+    // A second run finds nothing to do and writes nothing.
+    std::ostringstream again;
+    CHECK((azri::ai::convert_calls_corpus(corpus, again) == 0));
+    CHECK((again.str() == "0 files converted\n"));
+    CHECK((snapshot(corpus) == after));
+}
+
+TEST_CASE("convert-calls --corpus: a broken edits file writes nothing and exits 1") {
+    const azri_test::ScratchDir scratch("ai_call_rule_test");
+    const fs::path corpus = copy_convert_corpus(scratch);
+    const fs::path broken = corpus / "tasks" / "calc-more" / "ref" / "main.azr.edits";
+    REQUIRE(azri::ai::write_file(
+        broken, "<<<<<<< FIND\n    this line is nowhere\n=======\n    x\n>>>>>>> REPLACE\n"));
+    const FileMap before = snapshot(corpus);
+
+    std::ostringstream out;
+    CHECK((azri::ai::convert_calls_corpus(corpus, out) == 1));
+    const std::string output = out.str();
+    CHECK((output.find("failed ") != std::string::npos));
+    CHECK((output.find("calc-more/ref/main.azr.edits") != std::string::npos));
+    CHECK((output.find("files converted") == std::string::npos));
+    CHECK((snapshot(corpus) == before));
+}
+
+TEST_CASE("convert-calls --corpus: a root that is not a corpus fails and names it") {
+    const azri_test::ScratchDir scratch("ai_call_rule_test");
+    std::ostringstream out;
+    CHECK((azri::ai::convert_calls_corpus(scratch.path() / "nothing", out) == 1));
+    CHECK((out.str().find("failed ") != std::string::npos));
+    CHECK((out.str().find("nothing") != std::string::npos));
+}
+
+TEST_CASE("regenerate_edits: blocks with context, a unique FIND each, that apply in order") {
+    const std::vector<std::pair<std::string, std::string>> pairs{
+        {"a\nb\nc\nb\nd\ne\nf\n", "a\nb\nc\nb\nX\nd\ne\nf\nY\n"},  // two insertions
+        {"1\n2\n3\n4\n5\n", "1\n3\n4\nfive\n"},                      // a deletion and a replacement
+        {"a\nb\na\nb\na\nb\n", "a\nb\na\nb\nQ\na\nb\n"},             // repeated lines: the FIND grows
+        {"x\ny\n", "z\n"},                                            // everything changes
+        {"only\n", "only\n"},                                         // no change: an identity block
+    };
+    for (const std::pair<std::string, std::string>& pair : pairs) {
+        const std::string& from = pair.first;
+        const std::string& to = pair.second;
+        std::string error;
+        const std::optional<std::string> edits = azri::ai::regenerate_edits(from, to, error);
+        INFO(pair.first);
+        REQUIRE_MESSAGE(edits.has_value(), error);
+        std::string reason;
+        const std::optional<std::string> applied = azri::ai::apply_edits(from, *edits, &reason);
+        CHECK_MESSAGE(applied.has_value(), reason);
+        CHECK((applied == to));
+        CHECK((edits->starts_with("<<<<<<< FIND\n")));
+        CHECK((edits->ends_with(">>>>>>> REPLACE\n")));
+    }
+    // Blocks are separated by one empty line.
+    std::string error;
+    const std::optional<std::string> two =
+        azri::ai::regenerate_edits("a\nb\nc\nb\nd\ne\nf\n", "a\nb\nc\nb\nX\nd\ne\nf\nY\n", error);
+    REQUIRE(two.has_value());
+    CHECK((two->find(">>>>>>> REPLACE\n\n<<<<<<< FIND\n") != std::string::npos));
+    // A text without a final LF cannot be written as edit lines.
+    const std::optional<std::string> refused = azri::ai::regenerate_edits("a", "b\n", error);
+    CHECK_FALSE(refused.has_value());
+    CHECK((error.find("LF") != std::string::npos));
+}
+
+TEST_CASE("convert-calls files: converted, unchanged, skipped and failed files") {
+    const azri_test::ScratchDir scratch("ai_call_rule_test");
+    const std::string positional = program(calls(Spelling::positional));
+    const std::string named = program(calls(Spelling::named));
+    const std::string subject_107 = "// expect: AZ-E0107\n" + positional;
+    const std::string subject_108 = "// expect: AZ-E0108\n" + positional;
+    const std::string broken = program(calls(Spelling::positional) + "\nlet again: Int64 = add(1)");
+    const fs::path to_convert = scratch.path() / "convert.azr";
+    const fs::path already = scratch.path() / "named.azr";
+    const fs::path skipped_107 = scratch.path() / "subject_107.azr";
+    const fs::path skipped_108 = scratch.path() / "subject_108.azr";
+    const fs::path failing = scratch.path() / "broken.azr";
+    REQUIRE(azri::ai::write_file(to_convert, positional));
+    REQUIRE(azri::ai::write_file(already, named));
+    REQUIRE(azri::ai::write_file(skipped_107, subject_107));
+    REQUIRE(azri::ai::write_file(skipped_108, subject_108));
+    REQUIRE(azri::ai::write_file(failing, broken));
+
+    std::ostringstream out;
+    CHECK((azri::ai::convert_calls_files({to_convert, already, skipped_107, skipped_108}, out) == 0));
+    const std::string output = out.str();
+    const auto listed = [](const char* word, const fs::path& file, const char* rest) {
+        return std::string(word) + " " + azri::ai::display_path(file) + rest + "\n";
+    };
+    CHECK((output.find(listed("converted", to_convert, "")) != std::string::npos));
+    CHECK((output.find(listed("unchanged", already, "")) != std::string::npos));
+    CHECK((output.find(listed("skipped", skipped_107, ": call form is the subject")) !=
+           std::string::npos));
+    CHECK((output.find(listed("skipped", skipped_108, ": call form is the subject")) !=
+           std::string::npos));
+
+    // The converted file checks clean under named_all; the skipped ones are untouched.
+    const std::string text = azri::ai::read_file(to_convert).value_or("");
+    CHECK((text == named));
+    const Verdict after = verdict(text, Arm::azri_named_all);
+    CHECK_FALSE(after.e0107);
+    CHECK_MESSAGE(!after.error, after.errors);
+    CHECK((azri::ai::read_file(already) == named));
+    CHECK((azri::ai::read_file(skipped_107) == subject_107));
+    CHECK((azri::ai::read_file(skipped_108) == subject_108));
+
+    // The name of a file need not be its module's: the checker runs under the module's own.
+    std::string name_error;
+    const std::optional<std::string> renamed =
+        azri::ai::convert_to_named_calls(positional, "not_the_module.azr", name_error);
+    CHECK_MESSAGE(renamed.has_value(), name_error);
+    CHECK((renamed.value_or("") == named));
+    // A text the checker stops on before the type checker is refused, never reported unchanged.
+    std::string stop_error;
+    CHECK_FALSE(azri::ai::convert_to_named_calls("module Main\nfn (\n", "x.azr", stop_error)
+                    .has_value());
+    CHECK((stop_error.find("before the type checker") != std::string::npos));
+
+    // A file that cannot be converted is listed as failed, left unchanged, and the result is 1.
+    std::ostringstream failed_out;
+    CHECK((azri::ai::convert_calls_files({failing, to_convert}, failed_out) == 1));
+    CHECK((failed_out.str().find("failed " + azri::ai::display_path(failing) + ": ") !=
+           std::string::npos));
+    CHECK((failed_out.str().find(listed("unchanged", to_convert, "")) != std::string::npos));
+    CHECK((azri::ai::read_file(failing) == broken));
+
+    // A file that does not exist fails too.
+    std::ostringstream missing_out;
+    CHECK((azri::ai::convert_calls_files({scratch.path() / "absent.azr"}, missing_out) == 1));
+    CHECK((missing_out.str().find("failed ") != std::string::npos));
+}
+
+TEST_CASE("convert-calls: the command line names its usage errors") {
+    const std::vector<std::vector<std::string_view>> wrong{
+        {},
+        {"--corpus"},
+        {"--corpus", "a", "b"},
+        {"--unknown"},
+    };
+    for (const std::vector<std::string_view>& args : wrong) {
+        std::ostringstream out;
+        std::string reason;
+        CHECK((azri::ai::convert_calls_command(args, out, reason) == 2));
+        CHECK_FALSE(reason.empty());
+        CHECK(out.str().empty());
+    }
 }

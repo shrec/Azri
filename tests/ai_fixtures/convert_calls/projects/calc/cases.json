@@ -1,0 +1,4 @@
+[
+  {"name": "plain", "args": [], "files": {}, "stdout": "", "exit": 0},
+  {"name": "extra", "args": ["x"], "files": {}, "stdout": "", "exit": 0}
+]

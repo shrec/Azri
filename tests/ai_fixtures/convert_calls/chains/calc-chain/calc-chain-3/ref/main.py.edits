@@ -1,0 +1,6 @@
+<<<<<<< FIND
+print('two')
+=======
+print('two')
+print('three')
+>>>>>>> REPLACE

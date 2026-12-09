@@ -1,0 +1,6 @@
+<<<<<<< FIND
+print('calc')
+=======
+print('calc')
+print('more')
+>>>>>>> REPLACE

@@ -10,8 +10,11 @@
 
 #include <filesystem>
 #include <optional>
+#include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "azri/typecheck.hpp"
 #include "driver.hpp"
@@ -52,5 +55,45 @@ std::optional<std::string> convert_to_named_calls(std::string_view text, std::st
 // greenfield workspace, is left alone). Every other arm gets its starting code unchanged.
 // The reason on failure, nullopt otherwise.
 std::optional<std::string> convert_start_program(Arm arm, const std::filesystem::path& program);
+
+// convert-calls (R1-3b, Docs/plans/2026-12-09-azri-r1-3-named-all.md §2 item 2). Experiment
+// code like the rest of this file: the command is deleted by R1-3d.
+
+// `text` written with named calls and in the canonical layout: convert_to_named_calls; when
+// that changed the text and the result is not canonical (AZ-E0007), the layout of `azri fmt`
+// (the library formatter); then checked once more under named_all: no AZ-E0107 and no AZ-E0007
+// may remain. nullopt, with the reason (naming `name`) in `error`, otherwise. A text that needs
+// no change is returned as it is, whatever its layout.
+std::optional<std::string> convert_to_canonical_named_calls(std::string_view text,
+                                                            std::string_view name,
+                                                            std::string& error);
+
+// The edit blocks (bench/ai/edits.hpp) that turn `before` into `after`: one FIND/REPLACE block
+// per changed region of a line diff, each FIND with at least one unchanged context line and
+// unique in the text it applies to, in order, one empty line between blocks. Identical texts
+// give one block that replaces a unique line by itself (the format needs a block). nullopt,
+// with the reason in `error`, when a text does not end with a LF, the diff is too large or no
+// unique FIND exists.
+std::optional<std::string> regenerate_edits(std::string_view before, std::string_view after,
+                                            std::string& error);
+
+// File mode: converts each file in place (text read with \r\n as \n). One line per file on
+// `out`: `converted <file>`, `unchanged <file>`, `skipped <file>: call form is the subject`
+// (first line `// expect:` naming AZ-E0107 or AZ-E0108) or `failed <file>: <reason>`; a file
+// that cannot be converted is left unchanged. 0 when nothing failed, else 1.
+int convert_calls_files(const std::vector<std::filesystem::path>& files, std::ostream& out);
+
+// Corpus mode: converts the corpus under `root` (projects, tasks and chains as `validate`
+// loads them): every project main.azr, every greenfield ref/main.azr, and for every brownfield
+// task and chain step the states and the rewritten ref/main.azr.edits. All or nothing: every
+// text is computed and checked in memory first; on a failure nothing is written, `out` names
+// each file at fault as `failed <file>: <reason>` and the result is 1. On success one
+// `converted <file>` line per written file, then `<n> files converted`, result 0.
+int convert_calls_corpus(const std::filesystem::path& root, std::ostream& out);
+
+// `convert-calls <file.azr>...` or `convert-calls --corpus <root>`: the result of the mode, or 2
+// with the usage error in `usage_reason`.
+int convert_calls_command(std::span<const std::string_view> args, std::ostream& out,
+                          std::string& usage_reason);
 
 }  // namespace azri::ai
