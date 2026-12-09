@@ -24,7 +24,7 @@ struct TagRow {
     std::size_t arity;
 };
 
-constexpr std::array<TagRow, 16> builtin_types{{
+constexpr std::array<TagRow, 17> builtin_types{{
     {TypeTag::int32, "Int32", 0},
     {TypeTag::int64, "Int64", 0},
     {TypeTag::uint64, "UInt64", 0},
@@ -37,6 +37,7 @@ constexpr std::array<TagRow, 16> builtin_types{{
     {TypeTag::option, "Option", 1},
     {TypeTag::result, "Result", 2},
     {TypeTag::vector, "Vector", 1},
+    {TypeTag::dictionary, "Dictionary", 2},
     {TypeTag::own, "Own", 1},
     {TypeTag::shared, "Shared", 1},
     {TypeTag::ref, "Ref", 1},
@@ -74,6 +75,7 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
     case TypeTag::result:
         return all_args();
     case TypeTag::vector:
+    case TypeTag::dictionary:  // keys always have `==`, so it is `V` that decides
         return capability == Capability::equality && all_args();
     case TypeTag::own:
     case TypeTag::shared:
@@ -106,6 +108,38 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
     }
     }
     return false;
+}
+
+// C3: a dictionary key type other than a semantic one: `Int32`, `Int64`,
+// `UInt64`, `String`, `Bool` or a payload-less enum (`ExitCode` and `IoError`
+// included). The error type passes, so a reported error never causes a second one.
+bool hashable_key(const Type& type) {
+    switch (type.tag) {
+    case TypeTag::error:
+    case TypeTag::int32:
+    case TypeTag::int64:
+    case TypeTag::uint64:
+    case TypeTag::string:
+    case TypeTag::boolean:
+    case TypeTag::exit_code:
+    case TypeTag::io_error:
+        return true;
+    case TypeTag::enumeration: {
+        const auto* decl =
+            type.item != nullptr ? std::get_if<ast::EnumDecl>(&type.item->node) : nullptr;
+        if (decl == nullptr) {
+            return false;
+        }
+        for (const ast::VariantDecl& variant : decl->variants) {
+            if (variant.payload) {
+                return false;
+            }
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
 }
 
 }  // namespace
@@ -377,6 +411,25 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
         args.front().tag != TypeTag::structure) {
         report("AZ-E0317",
                "broken type-argument rule: `" + type.name + "<T>` needs a struct type, found `" +
+                   type_text(args.front()) + "`",
+               type_expr.args.front().span);
+        return error_;
+    }
+    // C3: a semantic key is judged by its base, read from the declaration so a
+    // semantic type declared later in the file is judged the same way.
+    const auto key_ok = [this](const Type& key) {
+        if (key.tag != TypeTag::semantic) {
+            return hashable_key(key);
+        }
+        const auto* decl =
+            key.item != nullptr ? std::get_if<ast::TypeDecl>(&key.item->node) : nullptr;
+        return decl != nullptr && hashable_key(resolve_type(decl->base));
+    };
+    if (type.tag == TypeTag::dictionary && !key_ok(args.front())) {
+        report("AZ-E0317",
+               "broken type-argument rule: the key of `Dictionary<K, V>` is `Int32`, `Int64`, "
+               "`UInt64`, `String`, `Bool`, a payload-less enum or a semantic type over one of "
+               "those, found `" +
                    type_text(args.front()) + "`",
                type_expr.args.front().span);
         return error_;

@@ -274,15 +274,28 @@ Type Checker::node(const ast::FieldExpr& n, const ast::Expr& e, const Type*) {
     return error_;
 }
 
+// `v[i]` takes an `Int64`; `d[key]` (C3) takes a `K`, or the `Ref<K>` of a
+// `for` over the dictionary (C5).
 Type Checker::node(const ast::IndexExpr& n, const ast::Expr& e, const Type*) {
     const Type base = expr_ptr(n.base, nullptr);
-    check_value(n.index, make_type(TypeTag::int64));
+    const bool derefs = !is_error(base) && is_handle(base);
+    const Type target = derefs ? base.args.front() : base;
+    if (target.tag == TypeTag::dictionary && target.args.size() == 2 && n.index) {
+        const Type& key = target.args.front();
+        const Type found = expr(*n.index, &key);
+        const bool by_ref = found.tag == TypeTag::ref && found.args.size() == 1 &&
+                            identical(found.args.front(), key);
+        if (!is_error(found) && !identical(found, key) && !by_ref) {
+            mismatch(*n.index, found, key);
+        }
+    } else {
+        check_value(n.index, make_type(TypeTag::int64));
+    }
     if (is_error(base)) {
         return error_;
     }
-    const bool derefs = is_handle(base);
-    const Type target = derefs ? base.args.front() : base;
-    if (target.tag != TypeTag::vector || target.args.empty()) {
+    if ((target.tag != TypeTag::vector && target.tag != TypeTag::dictionary) ||
+        target.args.empty()) {
         report("AZ-E0303",
                "operator or method not defined for the operand type: indexing `" +
                    type_text(base) + "`",
@@ -292,7 +305,7 @@ Type Checker::node(const ast::IndexExpr& n, const ast::Expr& e, const Type*) {
     if (derefs) {
         out_.index_derefs.insert(&e);
     }
-    return target.args.front();
+    return target.args.back();
 }
 
 // §5.6: `ref place` is `Ref<T>`, `mut place` is `Mut<T>`; on a whole `Ref<U>` or

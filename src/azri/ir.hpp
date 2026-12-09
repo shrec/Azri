@@ -20,6 +20,9 @@
 // - An enum, Option, Result, ExitCode or IoError value is an aggregate whose tag
 //   is the variant index and whose items hold its zero or one payload.
 // - Vector<T> holds its elements in order.
+// - Dictionary<K, V> holds its entries in insertion order with a hash index
+//   (vm_collections.cpp); its keys are addressed by entry position, never by
+//   `addr_index`, which looks a key up.
 // - Own<T> and Shared<T> are heap boxes; copying a Shared handle (clone) adds a
 //   reference, and the T is destroyed with the last one.
 // - Ref<T> and Mut<T> are the address of a place.
@@ -49,6 +52,7 @@ enum class TypeKind : std::uint8_t {
     semantic,
     exit_code,
     io_error,
+    dictionary,  // Dictionary<K, V>: args are K and V
 };
 
 struct Type {
@@ -93,12 +97,14 @@ enum class Op : std::uint8_t {
                   // value unless moved, stores x, clears the moved flag
     addr_local,   // [] -> [address of local a]
     addr_field,   // [address of struct] -> [address of field a]
-    addr_index,   // [address of vector, Int64 i] -> [address of element i]; AZ-P0003
+    addr_index,   // [address of vector, Int64 i] -> [address of element i]; AZ-P0003.
+                  // [address of dictionary, key] -> [address of its value]; AZ-P0013
     deref,        // [address of Ref/Mut/Own/Shared] -> [address of its referent]
     load,         // [address] -> [copy of the place]
     store,        // [address, x] -> []; replaces the place (old value destroyed)
     get_field,    // [struct or address] -> [field a]
-    get_index,    // [vector or address, Int64 i] -> [element i]; AZ-P0003
+    get_index,    // [vector or address, Int64 i] -> [element i]; AZ-P0003. A
+                  // dictionary and a key give the value; AZ-P0013
     pop,          // [x] -> []; a discarded temporary
     dup,          // [x] -> [x, x]
     add,          // [l, r] -> [l + r]; integers AZ-P0001
@@ -145,7 +151,9 @@ enum class Op : std::uint8_t {
 };
 
 // Built-in operations of reference §4.6. A receiver may be passed as a value or
-// as an address; vector_push and vector_pop need an address (they mutate).
+// as an address; the mutating ones (vector_push, vector_pop, vector_insert, ...,
+// dictionary_add, ...) need an address. Every value-level built-in comes before
+// `print`: the VM runs `print` and the ones after it as host built-ins.
 enum class Builtin : std::uint8_t {
     to_string,           // [integer, Float64 or Bool] -> [String]
     int64_from_int32,    // [Int32] -> [Int64]
@@ -190,6 +198,21 @@ enum class Builtin : std::uint8_t {
     ok_or,               // [o, e] -> [Result<T, E>]
     enum_name,           // [e] -> [String]; a indexes Module::enums
     shared_clone,        // [p] -> [Shared<T>], one more reference
+    vector_insert,       // [address of v, index, x] -> [()]; AZ-P0003 unless 0 <= index <= length
+    vector_remove_at,    // [address of v, index] -> [T]; AZ-P0003 unless 0 <= index < length
+    vector_clear,        // [address of v] -> [()]
+    vector_contains,     // [v, x] -> [Bool]
+    vector_index_of,     // [v, x] -> [Option<Int64>], the first equal element
+    dictionary_empty,    // [] -> [Dictionary<K, V>]
+    dictionary_length,   // [d] -> [Int64]
+    dictionary_add,      // [address of d, key, value] -> [()]; AZ-P0012 if key is present
+    dictionary_set,      // [address of d, key, value] -> [()]; `d[key] = value`
+    dictionary_contains_key,  // [d, key] -> [Bool]
+    dictionary_remove,   // [address of d, key] -> [Option<V>]
+    dictionary_keys,     // [d] -> [Vector<K>], in iteration order
+    dictionary_clear,    // [address of d] -> [()]
+    dictionary_next,     // [d, Int64 i] -> [Int64], the first entry position >= i, or -1
+    dictionary_key_at,   // [address of d, Int64 position] -> [address of that key]
     print,               // [String] -> [()], text and LF to stdout
     print_error,         // [String] -> [()], text and LF to stderr
     read_text_file,      // [path] -> [Result<String, IoError>]

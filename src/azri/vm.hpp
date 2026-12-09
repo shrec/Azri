@@ -87,18 +87,24 @@ struct Value {
         vector,
         address,    // Ref<T>, Mut<T>, and addresses produced by addr_*
         box,        // Own<T>, Shared<T>
+        dictionary,  // Dictionary<K, V>, see vm_collections.cpp
     };
 
     Kind kind = Kind::unit;
     bool flag = false;           // boolean
     std::int64_t integer = 0;    // int32, int64
-    std::uint64_t natural = 0;   // uint64
+    std::uint64_t natural = 0;   // uint64; a dictionary's live entry count
     double real = 0.0;           // float64
     std::uint32_t tag = 0;       // aggregate variant
     std::string text;            // string
-    std::vector<Value> items;    // aggregate fields or payload, vector elements
+    // aggregate fields or payload, vector elements; a dictionary's entries as
+    // key, value pairs in insertion order (a removed entry's key is unit)
+    std::vector<Value> items;
     Value* target = nullptr;     // address
     std::shared_ptr<Value> box;  // box
+    // A dictionary's hash index: 0 is an empty slot, n is entry n - 1. It is
+    // copied with the value, like `items`, so a copy never shares it.
+    std::vector<std::uint32_t> slots;
 };
 
 inline Value make_unit() {
@@ -203,6 +209,18 @@ void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
 // The text operations of reference §4.6 (split, contains, starts_with, ends_with,
 // find, trim, join), in vm_text.cpp: pops the arguments and returns the result.
 Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
+
+// The list methods insert, remove_at, clear, contains, index_of and every
+// Dictionary operation (vector_insert to dictionary_key_at), in
+// vm_collections.cpp: pops the arguments and returns the result.
+Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
+
+// `d[key]` as a place: the value stored under `key` (a key or the address of
+// one); AZ-P0013 at `span` when there is none.
+Value& dictionary_entry(Value& dictionary, const Value& key, Span span);
+
+// `==` on dictionaries: the same keys with equal values, in any order.
+bool dictionaries_equal(const Value& left, const Value& right);
 
 }  // namespace vm_detail
 

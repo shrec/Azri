@@ -20,11 +20,13 @@ constexpr std::size_t no_skip = std::numeric_limits<std::size_t>::max();
 
 constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
 
-constexpr std::array<std::string_view, 27> method_list{
+constexpr std::array<std::string_view, 35> method_list{
     "to_string", "length",   "slice",    "byte_at",  "concat", "clone",  "to_int32",
     "to_int64",  "to_uint64", "to_float64", "push",   "pop",    "is_some", "is_none",
     "is_ok",     "is_error", "ok_or",    "map_error", "name",  "raw",     "split",
-    "join",      "contains", "starts_with", "ends_with", "find", "trim"};
+    "join",      "contains", "starts_with", "ends_with", "find", "trim",
+    "insert",    "remove_at", "clear",   "index_of", "add",    "contains_key", "remove",
+    "keys"};
 
 ParamSig param(std::string name, Type type) {
     ParamSig out;
@@ -124,26 +126,95 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
     return text_method(receiver, name);
 }
 
+// The `Vector<T>` methods that only read the vector (C2). `contains` and
+// `index_of` need `==` on `T`; method_call reports AZ-E0318 without it.
+std::optional<Signature> vector_reader(const Type& receiver, std::string_view name) {
+    const Type& item = receiver.args.front();
+    const Type int64 = make_type(TypeTag::int64);
+    if (name == "join" && item.tag == TypeTag::string) {
+        return method(BuiltinOp::vector_join, receiver, item, {param("separator", item)});
+    }
+    if (name == "length") {
+        return method(BuiltinOp::vector_length, receiver, int64);
+    }
+    if (name == "contains") {
+        return method(BuiltinOp::vector_contains, receiver, make_type(TypeTag::boolean),
+                      {param("item", item)});
+    }
+    if (name == "index_of") {
+        return method(BuiltinOp::vector_index_of, receiver, option_of(int64),
+                      {param("item", item)});
+    }
+    return std::nullopt;
+}
+
+std::optional<Signature> vector_method(const Type& receiver, std::string_view name) {
+    if (std::optional<Signature> read = vector_reader(receiver, name)) {
+        return read;
+    }
+    const Type& item = receiver.args.front();
+    const Type unit = make_type(TypeTag::unit);
+    std::optional<Signature> out;
+    if (name == "push") {
+        out = method(BuiltinOp::vector_push, receiver, unit, {param("x", item)});
+    } else if (name == "pop") {
+        out = method(BuiltinOp::vector_pop, receiver, option_of(item));
+    } else if (name == "insert") {
+        out = method(BuiltinOp::vector_insert, receiver, unit,
+                     {param("index", make_type(TypeTag::int64)), param("item", item)});
+    } else if (name == "remove_at") {
+        out = method(BuiltinOp::vector_remove_at, receiver, item,
+                     {param("index", make_type(TypeTag::int64))});
+    } else if (name == "clear") {
+        out = method(BuiltinOp::vector_clear, receiver, unit);
+    }
+    if (out) {
+        out->mutating = true;
+    }
+    return out;
+}
+
+// C3: `Dictionary<K, V>`; `add`, `remove` and `clear` mutate.
+std::optional<Signature> dictionary_method(const Type& receiver, std::string_view name) {
+    const Type& key = receiver.args.front();
+    const Type& value = receiver.args.back();
+    const Type unit = make_type(TypeTag::unit);
+    if (name == "length") {
+        return method(BuiltinOp::dictionary_length, receiver, make_type(TypeTag::int64));
+    }
+    if (name == "contains_key") {
+        return method(BuiltinOp::dictionary_contains_key, receiver, make_type(TypeTag::boolean),
+                      {param("key", key)});
+    }
+    if (name == "keys") {
+        std::vector<Type> keys;
+        keys.push_back(key);
+        return method(BuiltinOp::dictionary_keys, receiver,
+                      make_type(TypeTag::vector, std::move(keys)));
+    }
+    std::optional<Signature> out;
+    if (name == "add") {
+        out = method(BuiltinOp::dictionary_add, receiver, unit,
+                     {param("key", key), param("value", value)});
+    } else if (name == "remove") {
+        out = method(BuiltinOp::dictionary_remove, receiver, option_of(value), {param("key", key)});
+    } else if (name == "clear") {
+        out = method(BuiltinOp::dictionary_clear, receiver, unit);
+    }
+    if (out) {
+        out->mutating = true;
+    }
+    return out;
+}
+
 std::optional<Signature> container_method(const Type& receiver, std::string_view name) {
     const Type boolean = make_type(TypeTag::boolean);
     const Type& inner = receiver.args.front();
     if (receiver.tag == TypeTag::vector) {
-        if (name == "join" && inner.tag == TypeTag::string) {  // read-only, not mutating
-            return method(BuiltinOp::vector_join, receiver, inner, {param("separator", inner)});
-        }
-        std::optional<Signature> out;
-        if (name == "length") {
-            out = method(BuiltinOp::vector_length, receiver, make_type(TypeTag::int64));
-        } else if (name == "push") {
-            out = method(BuiltinOp::vector_push, receiver, make_type(TypeTag::unit),
-                         {param("x", inner)});
-        } else if (name == "pop") {
-            out = method(BuiltinOp::vector_pop, receiver, option_of(inner));
-        }
-        if (out && name != "length") {
-            out->mutating = true;
-        }
-        return out;
+        return vector_method(receiver, name);
+    }
+    if (receiver.tag == TypeTag::dictionary) {
+        return receiver.args.size() == 2 ? dictionary_method(receiver, name) : std::nullopt;
     }
     std::optional<Signature> out;
     if (receiver.tag == TypeTag::option) {
@@ -279,8 +350,8 @@ std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiv
     if (tag == TypeTag::string) {
         return string_method(receiver, name);
     }
-    if ((tag == TypeTag::vector || tag == TypeTag::option || tag == TypeTag::result ||
-         tag == TypeTag::shared) &&
+    if ((tag == TypeTag::vector || tag == TypeTag::dictionary || tag == TypeTag::option ||
+         tag == TypeTag::result || tag == TypeTag::shared) &&
         !receiver.args.empty()) {
         return container_method(receiver, name);
     }
@@ -488,6 +559,15 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
         return map_error_call(n, e, std::move(*signature));
     }
     check_args(n.args, signature->params, e, n.method.name);
+    // C2: `contains` and `index_of` compare items with `==`.
+    if ((signature->op == BuiltinOp::vector_contains ||
+         signature->op == BuiltinOp::vector_index_of) &&
+        !out_.has_equality(signature->receiver.args.front())) {
+        report("AZ-E0318",
+               "equality or ordering on a type that lacks it: `" + n.method.name +
+                   "` needs `==` on `" + type_text(signature->receiver.args.front()) + "`",
+               n.method.span);
+    }
     Type result = signature->result;
     out_.calls[&e] = std::move(*signature);
     return result;
@@ -634,8 +714,10 @@ std::optional<Signature> Checker::static_signature(const ast::StaticCallExpr& n,
         out.op = BuiltinOp::round_from;
         out.params.push_back(param("x", error_));
         return out;
-    } else if (name == "empty" && type.tag == TypeTag::vector) {
-        out.op = BuiltinOp::vector_empty;
+    } else if (name == "empty" &&
+               (type.tag == TypeTag::vector || type.tag == TypeTag::dictionary)) {
+        out.op = type.tag == TypeTag::vector ? BuiltinOp::vector_empty
+                                             : BuiltinOp::dictionary_empty;
         return out;
     } else if (name == "create" && (type.tag == TypeTag::own || type.tag == TypeTag::shared)) {
         out.op = type.tag == TypeTag::own ? BuiltinOp::own_create : BuiltinOp::shared_create;

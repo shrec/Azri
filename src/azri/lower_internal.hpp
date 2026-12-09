@@ -85,6 +85,10 @@ private:
     void stmt_node(const ast::ExprStmt& node, const ast::Stmt& stmt);
     void arm(const ast::MatchArm& arm);
     bool moves_implicitly(const ast::Expr& value) const;
+    // `d[key] = v` on a dictionary; false for any other assignment.
+    bool assign_entry(const ast::AssignStmt& node);
+    // A `for` over a dictionary, with its address on the stack.
+    void for_keys(const ast::ForStmt& node, const Type& dictionary);
     // [x] -> returns x: binds `result`, runs the ensures checks, returns.
     void emit_return();
 

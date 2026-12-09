@@ -637,7 +637,7 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
 // Reference §6.3 fixes the AZ-P0002 text; the other texts repeat the §7.5
 // meaning, which the reference does not state as message text.
 std::string_view panic_message(std::string_view code) {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> kMessages{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 13> kMessages{{
         {"AZ-P0001", "integer overflow"},
         {"AZ-P0002", "division by zero"},
         {"AZ-P0003", "vector index or string byte index out of bounds"},
@@ -649,6 +649,8 @@ std::string_view panic_message(std::string_view code) {
         {"AZ-P0009", "call depth limit exceeded"},
         {"AZ-P0010", "step limit exceeded"},
         {"AZ-P0011", "empty separator in split"},
+        {"AZ-P0012", "dictionary add of a key that is present"},
+        {"AZ-P0013", "dictionary read of a key that is absent"},
     }};
     for (const auto& [known, message] : kMessages) {
         if (known == code) {
@@ -747,6 +749,8 @@ void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
         result = text_builtin(instruction, stack);
     } else if (builtin <= Builtin::shared_clone) {
         result = container_builtin(instruction, stack, module);
+    } else if (builtin <= Builtin::dictionary_key_at) {
+        result = collection_builtin(instruction, stack);
     } else {
         fault("host built-ins run in the machine");
     }

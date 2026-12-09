@@ -52,10 +52,10 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0315 | `try` error type differs from the function's error type | append `.map_error(c: Enum.Variant)` when unique |
 | AZ-E0316 | `try` operand is not a `Result`/`Option`, or the kind differs from the return type | none |
 | AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | none |
-| AZ-E0318 | equality or ordering on a type that lacks it | none |
+| AZ-E0318 | equality or ordering on a type that lacks it, including `contains` and `index_of` on a `Vector<T>` whose `T` has no `==` | none |
 | AZ-E0319 | invalid converter or converter reference | none |
 | AZ-E0320 | `result` in `requires`, or in `ensures` of a `Unit` function | none |
-| AZ-E0321 | `for` collection is a place whose type is not `Vector<T>`, `Ref<Vector<T>>` or `Mut<Vector<T>>` (a non-place there is AZ-E0101) | none |
+| AZ-E0321 | `for` collection is a place whose type is not `Vector<T>` or `Dictionary<K, V>`, or a `Ref` or `Mut` of one (a non-place there is AZ-E0101) | none |
 | AZ-E0401 | operators of different families mixed without parentheses | parenthesize per §3.3 |
 | AZ-E0402 | `*`, `/` or `%` after `/` or `%` without parentheses | parenthesize the left part |
 | AZ-E0403 | chained comparison or shift operators | shift: parenthesize the left part; comparison: none |
@@ -102,6 +102,8 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 | AZ-P0009 | call depth limit exceeded |
 | AZ-P0010 | step limit exceeded |
 | AZ-P0011 | empty separator in `split` |
+| AZ-P0012 | `Dictionary.add` of a key that is present |
+| AZ-P0013 | `d[key]` read, `ref`, `mut` or field write of a key that is absent (`d[key] = v` inserts instead) |
 
 All rows are [proposal]; panic as an abort is [spec].
 

@@ -210,25 +210,24 @@ void Checker::stmt_node(const ast::WhileStmt& n, const ast::Stmt&) {
 }
 
 // §5.6: `for x: Ref<T> in c` with `c` of type `Vector<T>`, `Ref<Vector<T>>` or
-// `Mut<Vector<T>>` (AZ-E0321); another loop-variable type is AZ-E0301.
+// `Mut<Vector<T>>`, or `for key: Ref<K> in d` over a `Dictionary<K, V>` place,
+// directly or through `Ref`/`Mut` (C5, AZ-E0321); another loop-variable type is
+// AZ-E0301.
 void Checker::stmt_node(const ast::ForStmt& n, const ast::Stmt&) {
     const Type collection = expr_ptr(n.collection, nullptr);
     const Type declared = resolve_type(n.type);
     Type element = error_;
     if (!is_error(collection)) {
-        const Type* vector = nullptr;
-        if (collection.tag == TypeTag::vector) {
-            vector = &collection;
-        } else if ((collection.tag == TypeTag::ref || collection.tag == TypeTag::mut) &&
-                   collection.args.size() == 1 && collection.args.front().tag == TypeTag::vector) {
-            vector = &collection.args.front();
-        }
-        if (vector != nullptr && vector->args.size() == 1) {
-            element = vector->args.front();
+        const bool handle = (collection.tag == TypeTag::ref || collection.tag == TypeTag::mut) &&
+                            collection.args.size() == 1;
+        const Type& items = handle ? collection.args.front() : collection;
+        if ((items.tag == TypeTag::vector && items.args.size() == 1) ||
+            (items.tag == TypeTag::dictionary && items.args.size() == 2)) {
+            element = items.args.front();
         } else {
             report("AZ-E0321",
-                   "`for` collection is a place whose type is not `Vector<T>`, `Ref<Vector<T>>` "
-                   "or `Mut<Vector<T>>`: found `" +
+                   "`for` collection is a place whose type is not `Vector<T>`, "
+                   "`Dictionary<K, V>`, or a `Ref` or `Mut` of one: found `" +
                        type_text(collection) + "`",
                    n.collection ? n.collection->span : n.type.span);
         }

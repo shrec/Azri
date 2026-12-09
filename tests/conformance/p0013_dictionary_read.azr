@@ -1,0 +1,11 @@
+// run-panic: AZ-P0013
+module P0013DictionaryRead
+
+entry main() -> ExitCode
+effects: none
+{
+    let mut ages: Dictionary<String, Int64> = Dictionary<String, Int64>.empty()
+    ages["ann"] = 30
+    let age: Int64 = ages["bob"]
+    return ExitCode.Success
+}

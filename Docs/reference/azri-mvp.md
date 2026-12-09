@@ -34,7 +34,7 @@ if else while for in match return try requires ensures effects true false hole p
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 19 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
-- No other built-in name is a value: methods (`x.name(...)` rows of §4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) are looked up only after a `.`, so they never collide with a declared name: `let length: Int64 = text.length()` is legal.
+- No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
 
@@ -57,7 +57,7 @@ Literal typing [spec: no implicit conversion]: a literal never converts a typed 
 - `true`/`false` are `Bool`, a STRING `String`, `()` `Unit`, a FLOAT `Float64`.
 - An INT literal takes its expected type (§5.2), which must be `Int32`, `Int64` or `UInt64`: expected `Float64` is AZ-E0307 (fix for a decimal literal: append `.0`; none for hex or binary), another type AZ-E0301, none AZ-E0306.
 - The value must fit (two's complement for `Int32`/`Int64`, 0..2^64-1 for `UInt64`; hex and binary are non-negative), else AZ-E0305, as is a negative `UInt64` constant or a FLOAT literal rounding to infinity. A prefix `-` whose whole operand is a bare INT literal without postfix forms one negative constant: `-2147483648` fits `Int32`.
-- Postfix binds tighter than prefix (§3.2 rule 6): `-5.to_string()` is `-(5.to_string())`, a unary `-` on a `String`, AZ-E0303 with the fix `(-5).to_string()`. A method receiver gets no expected type, so the receiver `5` is AZ-E0306 in either spelling (`to_string()` still has type `String`, and checking continues outside it); bind the value to a typed local first.
+- Postfix binds tighter than prefix (§3.2 rule 6): `-5.to_string()` is `-(5.to_string())`, `-` on a `String`, AZ-E0303 with the fix `(-5).to_string()`. A method receiver gets no expected type, so the receiver `5` is AZ-E0306 in either spelling (its `to_string()` is still a `String`); bind it to a typed local first.
 - `Some(x)`, `None`, `Ok(x)`, `Error(x)` take their full type from the expected type likewise; without one, AZ-E0306.
 
 ```azri
@@ -212,15 +212,7 @@ A chain is the `operand { binop operand }` sequence at one parenthesis level; a 
 
 ### 3.3 Comparable and incomparable pairs
 
-Two binary operators in one chain:
-
-| first \ second | Arithmetic | Shift | Bitwise | Comparison | Logic |
-|---|---|---|---|---|---|
-| Arithmetic | comparable per rule 2 | AZ-E0401 | AZ-E0401 | AZ-E0401 | AZ-E0401 |
-| Shift | AZ-E0401 | AZ-E0403 | AZ-E0401 | AZ-E0401 | AZ-E0401 |
-| Bitwise | AZ-E0401 | AZ-E0401 | same operator: comparable; else AZ-E0404 | AZ-E0401 | AZ-E0401 |
-| Comparison | AZ-E0401 | AZ-E0401 | AZ-E0401 | AZ-E0403 | AZ-E0401 |
-| Logic | AZ-E0401 | AZ-E0401 | AZ-E0401 | AZ-E0401 | same operator: comparable; else AZ-E0404 |
+Two binary operators in one chain, by §3.2: of different families, AZ-E0401; both arithmetic, comparable per rule 2; both shift or both comparison, AZ-E0403; both bitwise or both logic, comparable when the same operator, else AZ-E0404.
 
 Readings ([spec]: `*`/`/` before `+`/`-`, and the `/` rule):
 
@@ -248,7 +240,7 @@ The fix for AZ-E0401, AZ-E0402, AZ-E0404 and AZ-E0405 (two above are the spec's 
 
 ### 4.1 MVP types
 
-All are [spec] except the `Vector<T>` API and `IoError`.
+All are [spec] except the `Vector<T>` and `Dictionary<K, V>` APIs and `IoError`.
 
 | Type | Meaning |
 |---|---|
@@ -261,6 +253,7 @@ All are [spec] except the `Vector<T>` API and `IoError`.
 | `Option<T>` | `Some(T)` or `None`; absence without null or sentinel |
 | `Result<T, E>` | `Ok(T)` or `Error(E)` |
 | `Vector<T>` | growable owned sequence, indexed by `Int64` from 0 |
+| `Dictionary<K, V>` | owned map, iterated in insertion order |
 | `Own<T>` | exclusive heap ownership, no reference count |
 | `Shared<T>` | shared ownership with a reference count, read-only |
 | `Ref<T>`, `Mut<T>` | temporary read, and mutable, reference |
@@ -269,12 +262,12 @@ All are [spec] except the `Vector<T>` API and `IoError`.
 | `ExitCode` | built-in enum `{ Success, Failure }` |
 | `IoError` | built-in enum `{ NotFound, PermissionDenied, InvalidUtf8, Other }` |
 
-An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type. `Option`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
+An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `String`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
 
 ### 4.2 Identity, assignability, equality
 
 - Types are identical when their names and type arguments are; user and semantic types are nominal: `type UserId = semantic UInt64` is distinct from `UInt64` and every other semantic type [spec]. A value is assignable to a place or parameter only of identical type, with no subtyping or numeric widening [spec] and no automatic `ref` or dereference at assignment, argument or return; else AZ-E0301.
-- `==`/`!=` operands have identical type [spec], else AZ-E0304. Equality and ordering (`<`, `<=`, `>`, `>=`; `String` bytewise lexicographic) need the §4.3 capability, else AZ-E0318. Struct and enum equality compares field by field, or variant then payload.
+- `==`/`!=` operands have identical type [spec], else AZ-E0304. Equality and ordering (`<`, `<=`, `>`, `>=`; `String` bytewise lexicographic) need the §4.3 capability, else AZ-E0318. Struct and enum equality compares field by field, or variant then payload; dictionaries, keys and values in any order.
 
 ### 4.3 Capabilities
 
@@ -284,7 +277,7 @@ An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is
 | `Bool`, `Unit`, `ExitCode`, `IoError` | yes | yes | no |
 | `String` | no | yes | yes |
 | `Option<T>` / `Result<T, E>` | if all arguments are copy | if all arguments have `==` | no |
-| `Vector<T>` | no | if `T` has `==` | no |
+| `Vector<T>`, `Dictionary<K, V>` | no | if `T`, `V` has `==` | no |
 | `Own<T>`, `Shared<T>`, `Mut<T>` | no | no | no |
 | `Ref<T>` | yes | no | no |
 | struct / enum | if every field or payload is copy | if every field or payload has `==` | no |
@@ -337,11 +330,14 @@ effects: none
 | `s.find(part: String)` | `Option<Int64>` | byte index of the first occurrence; an empty `part` gives `Some(0)` |
 | `s.trim()` | `String` | without leading and trailing ASCII space, tab, CR and LF |
 | `is_ascii_digit`, `is_ascii_letter`, `is_ascii_space` `(byte: Int64)` | `Bool` | `0`-`9`; `A`-`Z`, `a`-`z`; space, tab, CR, LF (as `trim`); any other value, even negative or above 255, is `false` |
-| `Vector<T>.empty()` | `Vector<T>` | an empty vector |
-| `v.length()` | `Int64` | element count |
-| `v.push(x: T)` | `Unit` | mutating |
-| `v.pop()` | `Option<T>` | mutating; removes the last element |
+| `Vector<T>.empty()`, `v.length()` | `Vector<T>`, `Int64` | element count |
+| `v.push(x: T)`, `v.pop()` | `Unit`, `Option<T>` | mutating; `pop` removes the last element |
+| `v.insert(index: Int64, item: T)`, `v.remove_at(index: Int64)`, `v.clear()` | `Unit`, `T`, `Unit` | mutating; panics AZ-P0003 unless 0 <= index <= length (`insert`), < length (`remove_at`) |
+| `v.contains(item: T)`, `v.index_of(item: T)` | `Bool`, `Option<Int64>` | the first equal element; needs `==` on `T`, else AZ-E0318 |
 | `v[i]` | `T` place | `i: Int64`; panics AZ-P0003 if `i < 0` or `i >= length` |
+| `Dictionary<K, V>.empty()`, `d.length()`, `d.contains_key(key: K)`, `d.keys()` | `Dictionary<K, V>`, `Int64`, `Bool`, `Vector<K>` | `keys` copies them in iteration order |
+| `d.add(key: K, value: V)`, `d.remove(key: K)`, `d.clear()` | `Unit`, `Option<V>`, `Unit` | mutating; `add` of a present key panics AZ-P0012 |
+| `d[key]` | `V` place | panics AZ-P0013 if `key` is absent, but `d[key] = v` inserts (last) or replaces (in place) |
 | `o.is_some()`, `o.is_none()`, `r.is_ok()`, `r.is_error()` | `Bool` | read |
 | `o.ok_or(e: E)` | `Result<T, E>` | consumes `o` [spec] |
 | `r.map_error(c)` | `Result<T, F>` | consumes `r`; `c` is an `Enum.Variant` whose payload type is exactly `E` (`F` is that enum), or the name of a function with one parameter of type `E`, return type `F` and `effects: none`; anything else is AZ-E0319 [spec: explicit conversion] |
@@ -379,7 +375,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - No implicit conversions: `Int32` to `Int64`, integer to float and number to string are explicit (§4.6) [spec]. A mismatch is AZ-E0301 (fix: insert `ref ` when `Ref<T>` was expected and a place of type `T` given, else wrap in the lossless `from` (§4.6) or, for a semantic wrap, `S.from(...)`, else none).
 - Conditions of `if` and `while`, `requires`, `ensures`, `expect`, and operands of `&&`, `||`, `!` must be `Bool`, no truthiness [spec], else AZ-E0302, never AZ-E0303.
 - Operand types, else AZ-E0303: arithmetic, two operands of one integer type or `Float64`; `%`, integers only; unary `-`, a signed integer or `Float64`; bitwise and shift, `UInt64` only, shift amount `UInt64`. Equality and ordering: §4.2. `String` has no `+`; use `concat`.
-- Expected-type sources for literals (§1.4) and constructors: the `let` annotation; the assigned place's type; the callee's parameter type; the declared return type for `return`; the field type in struct literals and `create`; the payload type for variant constructors; the element type for `push`; `Int64` for index, `slice` and `byte_at` arguments; for a binary operator, the other operand's type when determinable without context, else the whole arithmetic expression's expected type; for `checked_*`/`wrapping_*`, the first argument whose type is determinable. Never a method receiver (§1.4).
+- Expected-type sources for literals (§1.4) and constructors: the `let` annotation; the assigned place's type; the callee's parameter type; the declared return type for `return`; the field type in struct literals and `create`; the payload type for variant constructors; the element type for `push`; `Int64` (a dictionary's `K`) for index, `slice` and `byte_at` arguments; for a binary operator, the other operand's type when determinable without context, else the whole arithmetic expression's expected type; for `checked_*`/`wrapping_*`, the first argument whose type is determinable. Never a method receiver (§1.4).
 - A call supplies exactly the declared parameters, else AZ-E0308.
 - A `hole` takes its expected type like a literal (§1.4), else AZ-E0306. As the last statement of a function body it stands for the rest: the return type is expected and control flow ends. In `requires:`/`ensures:`, or as any other statement, it is AZ-E0112. It uses no place and adds no effect. `check` lists each hole (AZ-H0001); `run` and `test` refuse it (AZ-E0111).
 - Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
@@ -417,24 +413,13 @@ effects: none
 No GC, no lifetime annotations, no ownership system beyond these rules [spec §6.4].
 
 - Copy types (§4.3) are duplicated when used by value; all other values move [spec].
-- Consuming positions: a `let` initializer; an assignment's right side; a call argument; a struct literal or `create` field; a variant, `Some`, `Ok` or `Error` payload; a `return` operand; the `push` argument; the receiver of `ok_or` and `map_error`. A non-copy place there is written `move place` [spec], else AZ-E0602, but `return name` of a whole local, by-value parameter or owned binder moves implicitly [spec]. Temporaries (call results, literals, constructors, struct literals) move without `move`. Fix: insert `move ` if that creates no AZ-E0601, or append `.clone()` for `String` and `Shared<T>`; else none.
-- A `String` argument that a built-in only reads (`print`, `print_error`, `panic`, `read_text_file`, `write_text_file`, `concat`, the other `String` operations of §4.6) is a read: a place needs no `move`.
+- Consuming positions: a `let` initializer; an assignment's right side; a call argument; a struct literal or `create` field; a variant, `Some`, `Ok` or `Error` payload; a `return` operand; the `push`, `insert` and `add` arguments; the receiver of `ok_or` and `map_error`. A non-copy place there is written `move place` [spec], else AZ-E0602, but `return name` of a whole local, by-value parameter or owned binder moves implicitly [spec]. Temporaries (call results, literals, constructors, struct literals) move without `move`. Fix: insert `move ` if that creates no AZ-E0601, or append `.clone()` for `String` and `Shared<T>`; else none.
+- An argument that a built-in only reads (`print`, `print_error`, `panic`, `read_text_file`, `write_text_file`, `concat`, the other `String` operations of §4.6, `contains`, `index_of`, `contains_key`) is a read: a place needs no `move`.
 - A `Mut<T>` variable is never moved or copied but reborrowed with `mut p`; passing it bare is AZ-E0602 (fix: insert `mut `).
 - `move` needs a whole local, by-value parameter or owned binder of non-reference type, inside a loop one declared in its innermost body, else AZ-E0603, as is `move` of a `for` variable, a `match ref` binder (no fix) or a copy type (fix: delete `move `).
 - Use after move [spec rule 3]: a forward data-flow pass marks a variable *maybe moved* after a `move` on any path; joins merge marks, loops iterate to a fixed point. Reading, `ref`, `mut` or `move` of a maybe-moved variable is AZ-E0601. Assigning a `let mut` variable re-initializes it; each execution of a `let`, and each iteration's `for` variable, is fresh, initialized and unmarked.
 - Read positions never move: operator operands, receivers of non-consuming methods, the base of a field access or index, `ref`/`mut` operands, conditions, `expect`.
 - Assignment, a mutating method, or `mut place` needs a mutable root: a `let mut` local, a `Mut<T>` variable, or an `Own<T>` in a `let mut` (by-value parameters are immutable), else AZ-E0604 (fix: insert `mut ` after the root's `let`). Writing through `Ref<T>` or `Shared<T>` is AZ-E0605.
-
-```azri
-fn make_processor() -> Own<ImageProcessor>
-effects: none
-{
-    let image: Own<Image> = Own<Image>.create()
-    let processor: Own<ImageProcessor> = Own<ImageProcessor>.create(image: move image)
-    // any use of `image` here is AZ-E0601
-    return processor
-}
-```
 
 ### 5.6 References: the local rule of spec §12.5(a)
 
@@ -447,7 +432,7 @@ effects: none
 - Derived references: a reference derived from a reference variable `r` copies `r` (`let s: Ref<T> = r`) or is `ref`/`mut` of a place rooted at `r` (`mut r`, `ref r`, `ref r.a`, `ref r[i]`). While it is live, so is `r`: for `r`'s live range only, each use of it counts, transitively, as a use of `r` through it, never as AZ-E0607/AZ-E0608 on `r`.
 - Whole-variable lock [spec §12.5(a)]: while a `Ref` rooted at `x` is live, `x` may be read and `ref`'d, but assigning `x` or any part of it, moving it, `mut x`, or a mutating method on it is AZ-E0607. While a `Mut` rooted at `x` is live, any use of `x` not through that `Mut` is AZ-E0608. `ref s.a` locks all of `s`, with no per-field splitting [spec]. A conditional reference locks both sources [spec] (inexpressible in the MVP).
 - The AZ-E0607/AZ-E0608 fix moves the offending statement S to just after the statement U holding the reference's last use, only if S and U share a block, S precedes U, and no statement from S through U mentions S's root except through the reference [spec: a ready fix].
-- `for` is read-only [spec]: in `for x: Ref<T> in c`, `c` is a place of type `Vector<T>`, `Ref<Vector<T>>` or `Mut<Vector<T>>`, else AZ-E0321; another loop-variable type is AZ-E0301. Mutating `c` in the body is AZ-E0607; change elements by index in a `while`.
+- `for` is read-only [spec]: in `for x: Ref<T> in c`, `c` is a place of type `Vector<T>`, `Ref<Vector<T>>` or `Mut<Vector<T>>`, or likewise `Dictionary<T, V>`, whose keys it visits in insertion order, else AZ-E0321; another loop-variable type is AZ-E0301. Mutating `c` in the body is AZ-E0607; change elements by index in a `while`.
 - Same-call exclusivity [spec rule 4]: if an argument or the receiver of a call is `mut` of root `x` (a mutating method's receiver included), another argument or receiver of it mentioning `x` (`f(a: mut v, b: ref v)`) is AZ-E0609, reported instead of AZ-E0608.
 
 ```azri
@@ -476,7 +461,7 @@ The P1 executor is a bytecode VM; later native and JIT modes must match this sec
 
 - `azri run` checks the program fully, then calls `main`; `ExitCode.Success` exits 0, `ExitCode.Failure` 1.
 - Calls are strict, with fresh parameters and locals; recursion is allowed; call depth beyond 10,000 frames panics AZ-P0009.
-- The command line has no instruction limit; `run` and `test` through `azri mcp` stop after 100,000,000 with AZ-P0010 (§7.5).
+- Only `azri mcp` limits instructions: AZ-P0010 after 100,000,000 (§7.5).
 - Evaluation is strictly left to right: operands; call arguments as written (declaration order for named ones); a receiver before its arguments; struct literal fields as written; an index's base before the index. `&&` and `||` short-circuit.
 - Assignment: (1) the target's index and field subexpressions left to right, (2) the right side, (3) destroy the old value, (4) store the new one. A `let` evaluates its initializer, then binds.
 
@@ -531,13 +516,13 @@ panic[AZ-P0002]: calc.azr:12:20-12:25: division by zero
 
 ### 7.3 Output formats
 
-Text is the default (one diagnostic below); `--json` prints one JSON object per line instead. Both go to stderr.
+Text is the default (one diagnostic below); `--json` prints one JSON object per line instead, with the keys shown last (spans as in §7.1). Both go to stderr.
 
 ```text
 error[AZ-E0501]: calc.azr:9:5-9:17: undeclared effect io.stdout (print)
   note: calc.azr:7:10-7:14: effects declared here
   fix: declare io.stdout
-{"code":"AZ-E0501","severity":"error","message":"undeclared effect io.stdout (print)","span":{"file":"calc.azr","start":121,"end":133,"line":9,"column":5,"end_line":9,"end_column":17},"notes":[{"message":"effects declared here","span":{"file":"calc.azr","start":87,"end":91,"line":7,"column":10,"end_line":7,"end_column":14}}],"fix":{"title":"declare io.stdout","edits":[{"span":{"file":"calc.azr","start":87,"end":91,"line":7,"column":10,"end_line":7,"end_column":14},"replacement":"io.stdout"}]}}
+{"code","severity","message","span":{"file","start","end","line","column","end_line","end_column"},"notes":[{"message","span"}],"fix":{"title","edits":[{"span","replacement"}]}}
 ```
 
 ### 7.4 Catalog of MVP checker diagnostics — in Docs/reference/azri-toolchain.md §7.4
@@ -550,5 +535,5 @@ error[AZ-E0501]: calc.azr:9:5-9:17: undeclared effect io.stdout (print)
 
 The checker rejects these constructs (AZ-E0101, AZ-E0201, AZ-E0006 or AZ-E0317), never silently accepting them; these commands are usage errors (exit 2).
 
-- [spec]: generics beyond the built-in `Option`, `Result`, `Vector`, `Own`, `Shared`, `Ref`, `Mut` (no user-declared generic structs, enums or functions); interfaces, dynamic dispatch, concurrency and async, including `Mutex` and `Shared<Mutex<T>>` (P5); JIT (P5) and native code, `azri build --native` (P4); multiple modules, imports, packages, `azri publish`; refinement types, static contract proving; reading and writing `.azrn` (P2b); a standard library beyond §4.6, such as `Path`, file metadata, HTTP (only a minimal IO/Process part).
+- [spec]: generics beyond the built-in `Option`, `Result`, `Vector`, `Dictionary`, `Own`, `Shared`, `Ref`, `Mut` (no user-declared generic structs, enums or functions); interfaces, dynamic dispatch, concurrency and async, including `Mutex` and `Shared<Mutex<T>>` (P5); JIT (P5) and native code, `azri build --native` (P4); multiple modules, imports, packages, `azri publish`; refinement types, static contract proving; reading and writing `.azrn` (P2b); a standard library beyond §4.6, such as `Path`, file metadata, HTTP (only a minimal IO/Process part).
 - `Weak<T>`, `Raw<T>`, `unsafe`; closures and function values other than the `map_error` converter reference; user methods (`impl`), `if`/`match` as expressions, `break`/`continue`, wildcard and nested patterns, a character type, compound assignment, vector literals. `azri mcp` (P2a, `Docs/reference/azri-mcp.md`) serves no resources, prompts or transport but stdio.

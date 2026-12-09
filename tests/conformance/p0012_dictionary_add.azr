@@ -1,0 +1,11 @@
+// run-panic: AZ-P0012
+module P0012DictionaryAdd
+
+entry main() -> ExitCode
+effects: none
+{
+    let mut seen: Dictionary<Int64, Bool> = Dictionary<Int64, Bool>.empty()
+    seen.add(key: 1, value: true)
+    seen.add(key: 1, value: false)
+    return ExitCode.Success
+}

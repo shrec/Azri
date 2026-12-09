@@ -251,6 +251,7 @@ ir::Type Context::ir_type(const Type& type) const {
         case TypeTag::option: return ir::make_type(K::option, std::move(args));
         case TypeTag::result: return ir::make_type(K::result, std::move(args));
         case TypeTag::vector: return ir::make_type(K::vector, std::move(args));
+        case TypeTag::dictionary: return ir::make_type(K::dictionary, std::move(args));
         case TypeTag::own: return ir::make_type(K::own, std::move(args));
         case TypeTag::shared: return ir::make_type(K::shared, std::move(args));
         case TypeTag::ref: return ir::make_type(K::ref, std::move(args));

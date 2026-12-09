@@ -49,6 +49,8 @@ bool values_equal(const Value& left, const Value& right) {
                 return left.box == right.box;
             }
             return values_equal(*left.box, *right.box);
+        case Value::Kind::dictionary:
+            return dictionaries_equal(left, right);
     }
     return false;
 }
@@ -225,8 +227,11 @@ Value& field(Value& aggregate, std::uint32_t index) {
     return aggregate.items[index];
 }
 
-// v[i]: AZ-P0003 unless 0 <= i < length (§4.6).
+// v[i]: AZ-P0003 unless 0 <= i < length (§4.6); d[key]: AZ-P0013 if absent.
 Value& element(Value& vector, const Value& index, Span span) {
+    if (vector.kind == Kind::dictionary) {
+        return vm_detail::dictionary_entry(vector, index, span);
+    }
     if (vector.kind != Kind::vector || !(index.kind == Kind::int64)) {
         fault("indexing needs a vector and an Int64");
     }

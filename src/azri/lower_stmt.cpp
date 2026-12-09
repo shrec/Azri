@@ -88,9 +88,35 @@ void FunctionLowerer::stmt_node(const ast::AssignStmt& node, const ast::Stmt&) {
         emit(ir::make_operand(Op::store_local, target));
         return;
     }
+    if (assign_entry(node)) {
+        return;
+    }
     address(*node.target);
     value(*node.value);
     emit(ir::make(Op::store));
+}
+
+// C3 `d[key] = v` inserts or replaces: a missing key has no address, so the
+// store goes through dictionary_set, in the same §6.1 order.
+bool FunctionLowerer::assign_entry(const ast::AssignStmt& node) {
+    const auto* index = std::get_if<ast::IndexExpr>(&node.target->node);
+    if (index == nullptr) {
+        return false;
+    }
+    const bool derefs = cx_.typed.index_derefs.contains(node.target.get());
+    const Type& base = cx_.type_of(*index->base);
+    if ((derefs ? base.args.at(0) : base).tag != TypeTag::dictionary) {
+        return false;
+    }
+    address(*index->base);
+    if (derefs) {
+        emit(ir::make(Op::deref));
+    }
+    value(*index->index);
+    value(*node.value);
+    emit(ir::make_builtin(ir::Builtin::dictionary_set, node.target->span));
+    emit(ir::make(Op::pop));
+    return true;
 }
 
 void FunctionLowerer::stmt_node(const ast::IfStmt& node, const ast::Stmt&) {
@@ -120,6 +146,41 @@ void FunctionLowerer::stmt_node(const ast::WhileStmt& node, const ast::Stmt&) {
     patch(exit, next());
 }
 
+// `for key: Ref<K> in d` (C5): the hidden index runs over entry positions,
+// dictionary_next skips removed entries, and dictionary_key_at addresses the key
+// in place. The body cannot change `d` (AZ-E0607), so the positions stay valid.
+void FunctionLowerer::for_keys(const ast::ForStmt& node, const Type& dictionary) {
+    const Span at = node.collection->span;
+    const std::uint32_t items =
+        hidden("for.collection", ir::make_type(ir::TypeKind::ref, {cx_.ir_type(dictionary)}));
+    emit(ir::make_operand(Op::store_local, items));
+    const std::uint32_t index = hidden("for.index", ir::make_type(ir::TypeKind::int64));
+    emit(ir::push_int(ir::Num::int64, 0));
+    emit(ir::make_operand(Op::store_local, index));
+    const std::uint32_t top = next();
+    emit(ir::make_operand(Op::load_local, items));
+    emit(ir::make_operand(Op::load_local, index));
+    emit(ir::make_builtin(ir::Builtin::dictionary_next, at));
+    emit(ir::make_operand(Op::store_local, index));
+    emit(ir::make_operand(Op::load_local, index));
+    emit(ir::push_int(ir::Num::int64, 0));
+    emit(ir::make(Op::ge));
+    const std::uint32_t exit = emit(ir::make(Op::jump_if_false));
+    emit(ir::make(Op::scope_begin));
+    emit(ir::make_operand(Op::load_local, items));
+    emit(ir::make_operand(Op::load_local, index));
+    emit(ir::make_builtin(ir::Builtin::dictionary_key_at, at));
+    emit(ir::make_operand(Op::bind_local, declare(local_index(cx_.resolved.local(node)))));
+    statements(node.body.stmts);
+    emit(ir::make(Op::scope_end));
+    emit(ir::make_operand(Op::load_local, index));
+    emit(ir::push_int(ir::Num::int64, 1));
+    emit(ir::make(Op::add, at));
+    emit(ir::make_operand(Op::store_local, index));
+    emit(ir::make_operand(Op::jump, top));
+    patch(exit, next());
+}
+
 // `for x: Ref<T> in c`: the address of the vector and the index live in hidden
 // slots; each iteration binds a fresh `x` to the address of element i.
 void FunctionLowerer::stmt_node(const ast::ForStmt& node, const ast::Stmt&) {
@@ -129,6 +190,10 @@ void FunctionLowerer::stmt_node(const ast::ForStmt& node, const ast::Stmt&) {
     address(*node.collection);
     if (handle) {
         emit(ir::make(Op::deref));
+    }
+    if (vector.tag == TypeTag::dictionary) {
+        for_keys(node, vector);
+        return;
     }
     const std::uint32_t items =
         hidden("for.collection", ir::make_type(ir::TypeKind::ref, {cx_.ir_type(vector)}));

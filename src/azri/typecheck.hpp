@@ -66,6 +66,7 @@ enum class TypeTag : std::uint8_t {
     option,
     result,
     vector,
+    dictionary,
     own,
     shared,
     ref,
@@ -144,6 +145,18 @@ enum class BuiltinOp : std::uint8_t {
     vector_push,
     vector_pop,
     vector_join,
+    vector_insert,
+    vector_remove_at,
+    vector_clear,
+    vector_contains,
+    vector_index_of,
+    dictionary_empty,
+    dictionary_length,
+    dictionary_add,
+    dictionary_contains_key,
+    dictionary_remove,
+    dictionary_keys,
+    dictionary_clear,
     is_some,
     is_none,
     is_ok,
@@ -162,7 +175,8 @@ enum class BuiltinOp : std::uint8_t {
     panic,
 };
 
-// §5.5: the built-ins that only read their `String` arguments, never keep them.
+// §5.5: the built-ins that only read their arguments, never keep them: the
+// `String` operations, and the `contains`, `index_of` and `contains_key` lookups.
 constexpr bool reads_arguments(BuiltinOp op) {
     switch (op) {
     case BuiltinOp::print:
@@ -177,6 +191,9 @@ constexpr bool reads_arguments(BuiltinOp op) {
     case BuiltinOp::string_ends_with:
     case BuiltinOp::string_find:
     case BuiltinOp::vector_join:
+    case BuiltinOp::vector_contains:
+    case BuiltinOp::vector_index_of:
+    case BuiltinOp::dictionary_contains_key:
         return true;
     default:
         return false;

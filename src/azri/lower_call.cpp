@@ -51,6 +51,18 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::vector_push: return Builtin::vector_push;
         case BuiltinOp::vector_pop: return Builtin::vector_pop;
         case BuiltinOp::vector_join: return Builtin::vector_join;
+        case BuiltinOp::vector_insert: return Builtin::vector_insert;
+        case BuiltinOp::vector_remove_at: return Builtin::vector_remove_at;
+        case BuiltinOp::vector_clear: return Builtin::vector_clear;
+        case BuiltinOp::vector_contains: return Builtin::vector_contains;
+        case BuiltinOp::vector_index_of: return Builtin::vector_index_of;
+        case BuiltinOp::dictionary_empty: return Builtin::dictionary_empty;
+        case BuiltinOp::dictionary_length: return Builtin::dictionary_length;
+        case BuiltinOp::dictionary_add: return Builtin::dictionary_add;
+        case BuiltinOp::dictionary_contains_key: return Builtin::dictionary_contains_key;
+        case BuiltinOp::dictionary_remove: return Builtin::dictionary_remove;
+        case BuiltinOp::dictionary_keys: return Builtin::dictionary_keys;
+        case BuiltinOp::dictionary_clear: return Builtin::dictionary_clear;
         case BuiltinOp::is_some: return Builtin::is_some;
         case BuiltinOp::is_none: return Builtin::is_none;
         case BuiltinOp::is_ok: return Builtin::is_ok;
