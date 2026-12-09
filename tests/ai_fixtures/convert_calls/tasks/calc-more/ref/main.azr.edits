@@ -1,6 +1,0 @@
-<<<<<<< FIND
-    let part: String = text.slice(0, 5)
-=======
-    let part: String = text.slice(0, 5)
-    let wide_sum: Option<Int64> = checked_add(total, 10)
->>>>>>> REPLACE

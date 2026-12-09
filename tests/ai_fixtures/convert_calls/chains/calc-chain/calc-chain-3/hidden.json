@@ -1,7 +1,0 @@
-[
-  {"name": "plain", "args": [], "files": {}, "stdout": "", "exit": 0},
-  {"name": "extra", "args": ["x"], "files": {}, "stdout": "", "exit": 0},
-  {"name": "step-one", "args": ["1"], "files": {}, "stdout": "", "exit": 0},
-  {"name": "step-two", "args": ["2"], "files": {}, "stdout": "", "exit": 0},
-  {"name": "step-three", "args": ["3"], "files": {}, "stdout": "", "exit": 0}
-]

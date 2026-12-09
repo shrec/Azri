@@ -1,6 +1,0 @@
-<<<<<<< FIND
-    let again: Option<Int64> = checked_add(more_total, 1)
-=======
-    let again: Option<Int64> = checked_add(more_total, 1)
-    let tail_text: String = text.slice(6, 11)
->>>>>>> REPLACE

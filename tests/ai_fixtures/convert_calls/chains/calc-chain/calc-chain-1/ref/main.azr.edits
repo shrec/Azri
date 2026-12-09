@@ -1,6 +1,0 @@
-<<<<<<< FIND
-    let part: String = text.slice(0, 5)
-=======
-    let part: String = text.slice(0, 5)
-    let more_total: Int64 = add(3, 4)
->>>>>>> REPLACE
