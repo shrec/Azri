@@ -109,7 +109,7 @@ const std::string error_items =
     "fn inner() -> Result<Int64, Inner>\neffects: none\n{\n    return Error(Inner.Bad)\n}\n\n"
     "fn one() -> Int64\neffects: none\n{\n    return 1\n}\n\n";
 
-const std::string read_file = "let r: Result<String, IoError> = read_text_file(\"p\")";
+const std::string read_file = "let r: Result<String, IoError> = read_text_file(path: \"p\")";
 
 }  // namespace
 
@@ -117,7 +117,7 @@ const std::string read_file = "let r: Result<String, IoError> = read_text_file(\
 // §5.3 effects, §5.4 contracts.
 
 TEST_CASE("AZ-E0102 missing effects clause; the fix inserts the computed set") {
-    const std::string text = "module Test\n\nfn g() -> Unit\n{\n    print(\"x\")\n}\n";
+    const std::string text = "module Test\n\nfn g() -> Unit\n{\n    print(text: \"x\")\n}\n";
     const azri::Diagnostic diagnostic = only(text, "AZ-E0102");
     CHECK(fixed_clean(text, diagnostic).find("-> Unit\neffects: io.stdout\n{") != std::string::npos);
     const std::string pure = "module Test\n\nfn g() -> Unit\n{\n}\n";
@@ -125,7 +125,7 @@ TEST_CASE("AZ-E0102 missing effects clause; the fix inserts the computed set") {
 }
 
 TEST_CASE("AZ-E0501 undeclared effect, with the reference §7.3 message, note and fix") {
-    const std::string text = in_function("", {"print(\"x\")"});
+    const std::string text = in_function("", {"print(text: \"x\")"});
     const azri::Diagnostic diagnostic = only(text, "AZ-E0501");
     CHECK(diagnostic.message == "undeclared effect io.stdout (print)");
     REQUIRE(diagnostic.notes.size() == 1);
@@ -134,7 +134,8 @@ TEST_CASE("AZ-E0501 undeclared effect, with the reference §7.3 message, note an
     CHECK(diagnostic.fix->title == "declare io.stdout");
     CHECK(fixed_clean(text, diagnostic).find("effects: io.stdout\n") != std::string::npos);
     // Through a user function, once per effect, added in canonical order.
-    const std::string noisy = "fn noisy() -> Unit\neffects: io.stdout\n{\n    print(\"x\")\n}\n\n";
+    const std::string noisy =
+        "fn noisy() -> Unit\neffects: io.stdout\n{\n    print(text: \"x\")\n}\n\n";
     const std::string calls = in_function(noisy, {"noisy()", "noisy()"}, "io.fs");
     const Run result = run(calls);
     REQUIRE(codes_of(result.diagnostics) == Codes{"AZ-E0501", "AZ-E0502"});
@@ -144,13 +145,13 @@ TEST_CASE("AZ-E0501 undeclared effect, with the reference §7.3 message, note an
         "test g {\n    case \"a\":\n        let v: Vector<String> = args()\n        expect g()\n}\n";
     CHECK_FALSE(only(test, "AZ-E0501").fix.has_value());
     CHECK(clean("module Test\n\nfn g() -> Bool\neffects: none\n{\n    return true\n}\n\n"
-                "test g {\n    case \"a\":\n        print(\"x\")\n        expect g()\n}\n"));
+                "test g {\n    case \"a\":\n        print(text: \"x\")\n        expect g()\n}\n"));
 }
 
 TEST_CASE("AZ-E0502 effect declared but not used; the fix removes it or writes none") {
     const std::string unused = in_function("", {}, "io.fs");
     CHECK(fixed_clean(unused, only(unused, "AZ-E0502")).find("effects: none\n") != std::string::npos);
-    const std::string partly = in_function("", {"print(\"x\")"}, "io.stdout, io.fs");
+    const std::string partly = in_function("", {"print(text: \"x\")"}, "io.stdout, io.fs");
     CHECK(fixed_clean(partly, only(partly, "AZ-E0502")).find("effects: io.stdout\n") !=
           std::string::npos);
 }
@@ -158,21 +159,22 @@ TEST_CASE("AZ-E0502 effect declared but not used; the fix removes it or writes n
 TEST_CASE("AZ-E0503 unknown or duplicate effect, none combined, non-canonical order") {
     const std::string unknown = in_function("", {}, "io.net");
     fixed_clean(unknown, only(unknown, "AZ-E0503"));
-    const std::string order = in_function("", {"print(\"x\")", read_file}, "io.fs, io.stdout");
+    const std::string order = in_function("", {"print(text: \"x\")", read_file}, "io.fs, io.stdout");
     CHECK(fixed_clean(order, only(order, "AZ-E0503")).find("effects: io.stdout, io.fs\n") !=
           std::string::npos);
-    const std::string twice = in_function("", {"print(\"x\")"}, "io.stdout, io.stdout");
+    const std::string twice = in_function("", {"print(text: \"x\")"}, "io.stdout, io.stdout");
     fixed_clean(twice, only(twice, "AZ-E0503"));
-    const std::string combined = in_function("", {"print(\"x\")"}, "none, io.stdout");
+    const std::string combined = in_function("", {"print(text: \"x\")"}, "none, io.stdout");
     fixed_clean(combined, only(combined, "AZ-E0503"));
 }
 
 TEST_CASE("AZ-E0504 contract calls a function that has effects") {
     const std::string noisy =
-        "fn noisy() -> Bool\neffects: io.stdout\n{\n    print(\"x\")\n    return true\n}\n\n";
+        "fn noisy() -> Bool\neffects: io.stdout\n{\n    print(text: \"x\")\n    return true\n}\n\n";
     only("module Test\n\n" + noisy + "fn g() -> Unit\nrequires: noisy()\neffects: none\n{\n}\n",
          "AZ-E0504");
-    only("module Test\n\nfn g() -> Unit\nrequires: read_text_file(\"p\").is_ok()\neffects: none\n{\n}\n",
+    only("module Test\n\nfn g() -> Unit\nrequires: read_text_file(path: \"p\").is_ok()\n"
+         "effects: none\n{\n}\n",
          "AZ-E0504");
     CHECK(clean("module Test\n\nfn g(a: String) -> Unit\nrequires: a.length() > 0\neffects: none\n{\n}\n"));
 }
@@ -241,13 +243,14 @@ TEST_CASE("AZ-E0312 non-Unit function can finish without return") {
     only("module Test\n\nfn g(a: Bool) -> Int64\neffects: none\n{\n    if a {\n        return 1\n"
          "    }\n}\n",
          "AZ-E0312");
-    CHECK(clean("module Test\n\nfn g() -> Int64\neffects: none\n{\n    panic(\"x\")\n}\n"));
+    CHECK(clean("module Test\n\nfn g() -> Int64\neffects: none\n{\n    panic(message: \"x\")\n}\n"));
     CHECK(clean("module Test\n\nfn g(a: Bool) -> Int64\neffects: none\n{\n    if a {\n"
                 "        return 1\n    } else {\n        return 2\n    }\n}\n"));
 }
 
 TEST_CASE("AZ-E0313 unreachable statement; the fix deletes the unreachable statements") {
-    const std::string text = in_function("", {"return", "panic(\"x\")", "panic(\"y\")"});
+    const std::string text =
+        in_function("", {"return", "panic(message: \"x\")", "panic(message: \"y\")"});
     const std::string out = fixed_clean(text, only(text, "AZ-E0313"));
     CHECK(out.find("panic") == std::string::npos);
 }
@@ -263,8 +266,8 @@ TEST_CASE("AZ-E0315 try error type differs; the fix appends map_error when uniqu
     const std::string text =
         in_function(error_items, {"let v: Int64 = try inner()", "return Ok(v)"}, "none",
                     "Result<Int64, Outer>");
-    CHECK(fixed_clean(text, only(text, "AZ-E0315")).find("try inner().map_error(Outer.Wrap)") !=
-          std::string::npos);
+    CHECK(fixed_clean(text, only(text, "AZ-E0315"))
+              .find("try inner().map_error(Outer.Wrap)") != std::string::npos);
     CHECK_FALSE(only(in_function(error_items, {"let v: Int64 = try inner()", "return Ok(v)"},
                                  "none", "Result<Int64, Twice>"),
                      "AZ-E0315")

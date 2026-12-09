@@ -314,7 +314,7 @@ TEST_CASE("the plan signature without a SourceFile still types calculator.azr") 
 TEST_CASE("§4.2-§4.3: identity, capabilities and the canonical type spelling") {
     const Run result = run(in_function("type UserId = semantic UInt64\n\nstruct Pair { a: Int64, b: String }\n\n",
                                        {"let a: Result<Unit, IoError> = Ok(())",
-                                        "let b: Option<Pair> = None", "let c: UserId = UserId.from(5)"}));
+                                        "let b: Option<Pair> = None", "let c: UserId = UserId.from(x: 5)"}));
     REQUIRE(result.earlier.empty());
     REQUIRE(codes_of(result.diagnostics).empty());
     const azri::TypedProgram& typed = result.typed;
@@ -444,28 +444,33 @@ TEST_CASE("§4.6 text operations have exactly the stated signatures and result t
     const std::string params = "s: String, p: String, v: Vector<String>";
     CHECK(codes_of(run(in_function(
                            "",
-                           {"let parts: Vector<String> = s.split(p)", "let joined: String = v.join(p)",
-                            "let has: Bool = s.contains(p)", "let starts: Bool = s.starts_with(p)",
-                            "let ends: Bool = s.ends_with(p)", "let at: Option<Int64> = s.find(p)",
-                            "let cut: String = s.trim()"},
+                           {"let parts: Vector<String> = s.split(separator: p)",
+                            "let joined: String = v.join(separator: p)",
+                            "let has: Bool = s.contains(part: p)",
+                            "let starts: Bool = s.starts_with(prefix: p)",
+                            "let ends: Bool = s.ends_with(suffix: p)",
+                            "let at: Option<Int64> = s.find(part: p)", "let cut: String = s.trim()"},
                            params))
                        .diagnostics)
               .empty());
     // Result types: a Bool is not an Int64, a Vector is not a String.
-    only(in_function("", {"let n: Int64 = s.contains(p)"}, params), "AZ-E0301");
-    only(in_function("", {"let n: String = s.split(p)"}, params), "AZ-E0301");
-    only(in_function("", {"let n: Option<Int32> = s.find(p)"}, params), "AZ-E0301");
-    // Arguments are positional Strings, one each, none for `trim`.
-    only(in_function("", {"let n: Int64 = 1", "let parts: Vector<String> = s.split(n)"}, params),
+    only(in_function("", {"let n: Int64 = s.contains(part: p)"}, params), "AZ-E0301");
+    only(in_function("", {"let n: String = s.split(separator: p)"}, params), "AZ-E0301");
+    only(in_function("", {"let n: Option<Int32> = s.find(part: p)"}, params), "AZ-E0301");
+    // Arguments are named Strings, one each, none for `trim`.
+    only(in_function("",
+                     {"let n: Int64 = 1", "let parts: Vector<String> = s.split(separator: n)"},
+                     params),
          "AZ-E0301");
     CHECK(codes_of(run(in_function(
                            "", {"let parts: Vector<String> = s.split(separator: p)"}, params))
                        .diagnostics)
               .empty());
-    only(in_function("", {"let cut: String = s.trim(p)"}, params), "AZ-E0308");
+    only(in_function("", {"let cut: String = s.trim(part: p)"}, params), "AZ-E0308");
     only(in_function("", {"let has: Bool = s.contains()"}, params), "AZ-E0308");
     // `join` exists on Vector<String> only; the text operations only on String.
-    only(in_function("", {"let joined: String = v.join(p)"}, "p: String, v: Vector<Int64>"),
+    only(in_function("", {"let joined: String = v.join(separator: p)"},
+                     "p: String, v: Vector<Int64>"),
          "AZ-E0303");
     only(in_function("", {"let cut: Int64 = n.trim()"}, "n: Int64"), "AZ-E0303");
 }
