@@ -1,6 +1,7 @@
 #include "azri/workspace.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -8,6 +9,7 @@
 #include <iterator>
 #include <sstream>
 #include <system_error>
+#include <thread>
 
 #include "azri/ast.hpp"
 #include "azri/bounded_output.hpp"
@@ -298,6 +300,28 @@ Reply read_lines(const std::string& prefix, const FileState& state, std::string_
         out += '\n';
     }
     return Reply{true, std::move(out)};
+}
+
+// Renames `from` over `to`, retrying a refused rename. On Windows another
+// process (an antivirus scan, the search indexer, a concurrent reader) can hold
+// the target open for a moment without FILE_SHARE_DELETE, and the rename then
+// fails with access denied although nothing is wrong. The retry waits 10 ms
+// before the first repeat and doubles the wait each time: 10 + 20 + ... + 320 ms
+// = 630 ms of sleep at most (the next wait, 640 ms, would pass 1 s). A permanent
+// failure, such as a directory standing at the target, still fails, only after
+// that bounded wait. `error` holds the last attempt's error.
+void rename_with_retry(const fs::path& from, const fs::path& to, std::error_code& error) {
+    constexpr std::chrono::milliseconds kFirstWait{10};
+    constexpr std::chrono::milliseconds kTotalWait{1000};
+    std::chrono::milliseconds wait = kFirstWait;
+    std::chrono::milliseconds slept{0};
+    fs::rename(from, to, error);
+    while (error && slept + wait <= kTotalWait) {
+        std::this_thread::sleep_for(wait);
+        slept += wait;
+        wait *= 2;
+        fs::rename(from, to, error);
+    }
 }
 
 // Returns `target` to its state before the commit: the `previous` bytes written
@@ -602,7 +626,7 @@ std::optional<std::string> Workspace::write_files(const Transaction& transaction
     }
     for (std::size_t i = 0; i < pending.size(); ++i) {
         std::error_code error;
-        fs::rename(pending[i].temporary, pending[i].target, error);
+        rename_with_retry(pending[i].temporary, pending[i].target, error);
         if (!error) {
             continue;
         }

@@ -6,6 +6,7 @@
 // text.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,8 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <doctest.h>
@@ -648,6 +651,39 @@ TEST_CASE("a rename failure in phase 2 restores every file already renamed") {
                     replaced(old_extra, text_of("extra.azr", old_extra, "fn one"), new_one)));
     CHECK(f.scratch.read("z.azr") == canonical("z.azr", "module Z\n"));
     CHECK_FALSE(temporary_left());
+}
+
+// Regression for a transient Windows rename refusal: another thread holds the
+// commit target open through a std::ifstream (no FILE_SHARE_DELETE) for 150 ms,
+// so the first renames over it fail with access denied and only the bounded
+// retry in `rename_with_retry` lets the commit through. On POSIX, rename over an
+// open file succeeds at once, so this test is a no-op there and passes trivially.
+TEST_CASE("commit retries a phase-2 rename while another reader holds the target open") {
+    Fixture f;
+    const std::string old_extra = canonical("extra.azr", std::string(kExtra));
+    f.scratch.write("extra.azr", old_extra);
+    const std::string new_one = "fn one() -> Int64\neffects: none\n{\n    return 1 + 0\n}";
+    REQUIRE(f.workspace.begin("tester", std::nullopt).ok);
+    REQUIRE(f.workspace
+                .edit(request("extra.azr", "replace", "fn one",
+                              hash_of("extra.azr", old_extra, "fn one"), new_one))
+                .ok);
+
+    std::ifstream holder(f.scratch.path("extra.azr"), std::ios::binary);
+    REQUIRE(holder.is_open());
+    // std::jthread joins on scope exit, so a throw from commit() cannot leave a
+    // joinable thread behind and abort the whole test binary.
+    std::jthread releaser([held = std::move(holder)]() mutable {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        held.close();
+    });
+
+    const azri::Reply committed = f.workspace.commit();
+    releaser.join();
+    CHECK(committed.ok);
+    CHECK(f.scratch.read("extra.azr") ==
+          canonical("extra.azr",
+                    replaced(old_extra, text_of("extra.azr", old_extra, "fn one"), new_one)));
 }
 
 // read_disk: only a status lookup that reports "not found", or a path naming no
