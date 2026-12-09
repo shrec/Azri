@@ -50,6 +50,7 @@ constexpr std::string_view usage =
     "                              [--part tasks|chains] [--shard K/N]\n"
     "                              (--shard 1 <= K <= N <= 8 needs --part tasks, not --min-tasks)\n"
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
+    "                          [--form one-file|directory]\n"
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
     "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all] [--seed 1]\n"
     "                         [--jobs 1] [--results <file>] [--transcripts <dir>] [--work <dir>]\n"
@@ -167,7 +168,7 @@ int validate(std::span<const std::string_view> args) {
 }
 
 int test(std::span<const std::string_view> args) {
-    constexpr std::array<std::string_view, 3> allowed{"--lang", "--cases", "--dir"};
+    constexpr std::array<std::string_view, 4> allowed{"--lang", "--cases", "--dir", "--form"};
     Options options;
     if (const std::optional<std::string> reason = parse_options(args, allowed, options)) {
         return usage_error(*reason);
@@ -184,10 +185,17 @@ int test(std::span<const std::string_view> args) {
     if (!cases) {
         return usage_error("missing --cases");
     }
+    // The task's program form; one-file when absent (greenfield and every older test.sh).
+    const std::string form = option(options, "--form").value_or("one-file");
+    if (form != "one-file" && form != "directory") {
+        return usage_error("unknown form '" + form + "'");
+    }
     azri::ai::TestOptions settings;
     settings.lang = *lang;
     settings.cases = azri::ai::utf8_path(*cases);
     settings.dir = azri::ai::utf8_path(option(options, "--dir").value_or("."));
+    settings.form =
+        form == "directory" ? azri::ai::ProgramForm::directory : azri::ai::ProgramForm::one_file;
     settings.tools = toolchain(options);
     return azri::ai::test_command(settings, std::cout);
 }

@@ -7,12 +7,14 @@
 //   <root>/chains/<c>/chain.json                {"id": "<c>", "project": "<p>", "steps": ["<c>-1", ...]}
 //   <root>/chains/<c>/<c>-<k>/task.json         a brownfield task of project <p>
 //   <root>/chains/<c>/<c>-<k>/visible.json hidden.json
-//   <root>/chains/<c>/<c>-<k>/ref/main.{azr,py,cpp}.edits
+//   <root>/chains/<c>/<c>-<k>/ref/main.<ext>.edits   per language, one-file form
+//   <root>/chains/<c>/<c>-<k>/ref/<lang>/<f>.edits|.new  per language, directory form
 //   <root>/chains/<c>/<c>-<k>/retire.json       optional: names of carried cases the step changes
 //
 // state_0 is the project's program; state_k is state_{k-1} with step k's edits
-// applied. carried_1 is the project's cases.json, carried_k is step k-1's
-// hidden.json. Text files are read with each \r\n replaced by \n.
+// and new files applied, per language (program.hpp). carried_1 is the project's
+// cases.json, carried_k is step k-1's hidden.json. Text files are read with each
+// \r\n replaced by \n.
 
 #include <array>
 #include <cstddef>
@@ -23,6 +25,7 @@
 #include <vector>
 
 #include "lang.hpp"
+#include "program.hpp"
 #include "tasks.hpp"
 
 namespace azri::ai {
@@ -31,9 +34,14 @@ struct ChainStep {
     Task task;                         // a brownfield task of the chain's project; id = "<c>-<k>"
     std::vector<std::string> retire;   // retire.json, empty when the file is absent
     std::vector<std::string> carried;  // names of carried_k, in order
-    std::array<std::string, 3> edits;  // ref/main.{azr,py,cpp}.edits, indexed by Lang
+    std::array<std::string, 3> edits;  // one-file form: ref/main.<ext>.edits, indexed by Lang
+    // Directory form: the changes of ref/<lang>/ in name order, indexed by Lang.
+    std::array<std::vector<FileChange>, 3> changes{};
 
     const std::string& edits_for(Lang lang) const { return edits[static_cast<std::size_t>(lang)]; }
+    const std::vector<FileChange>& changes_for(Lang lang) const {
+        return changes[static_cast<std::size_t>(lang)];
+    }
 };
 
 struct Chain {
@@ -42,6 +50,9 @@ struct Chain {
     std::filesystem::path dir;
     std::filesystem::path project_dir;
     std::vector<ChainStep> steps;  // 3 to 10, step k at index k - 1
+    std::array<ProgramForm, 3> forms{};  // the project's form per language, indexed by Lang
+
+    ProgramForm form(Lang lang) const { return forms[static_cast<std::size_t>(lang)]; }
 };
 
 // Loads every chain of <root>/chains, sorted by directory name; entries that are
@@ -60,8 +71,15 @@ std::vector<Chain> load_chains(const std::filesystem::path& root, const Corpus& 
                                std::vector<std::string>* errors);
 
 // `state` with the step's reference edits for `lang` applied (state_{k-1} ->
-// state_k); nullopt with the reason when an edit block does not apply.
+// state_k) to a one-file program's text; nullopt with the reason when an edit
+// block does not apply.
 std::optional<std::string> apply_step(std::string_view state, const ChainStep& step, Lang lang,
                                       std::string* error);
+
+// The same for a program of either form: a one-file program gets ref/main.<ext>.edits
+// on main.<ext>, a directory-form program the changes of ref/<lang>/ (apply_changes).
+// nullopt with the reference file at fault and the reason in `failure`.
+std::optional<Program> apply_step(const Program& state, const ChainStep& step, Lang lang,
+                                  ApplyFailure* failure);
 
 }  // namespace azri::ai

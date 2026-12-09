@@ -1,0 +1,11 @@
+<<<<<<< FIND
+def sum_lines(text):
+=======
+def first_word(words):
+    if len(words) < 2:
+        return None
+    return words[1]
+
+
+def sum_lines(text):
+>>>>>>> REPLACE

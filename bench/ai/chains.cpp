@@ -174,8 +174,10 @@ std::optional<Finding> check_carried(const std::vector<Case>& carried,
 // One step directory. `carried` is carried_k, unknown (nullopt) when the step
 // before it could not be read. Violations are appended to `errors`; the step is
 // returned whenever its task could be read, so the next step still has its carried set.
+// `forms` is the project's form per language: it says which reference files the
+// step has (ref/main.<ext>.edits or ref/<lang>/).
 std::optional<ChainStep> load_step(const fs::path& dir, const std::string& project,
-                                   const Corpus& corpus,
+                                   const std::array<ProgramForm, 3>& forms, const Corpus& corpus,
                                    const std::optional<std::vector<Case>>& carried,
                                    Errors& errors) {
     std::optional<Task> task = load_chain_step_task(dir, corpus.projects, project, errors);
@@ -196,13 +198,20 @@ std::optional<ChainStep> load_step(const fs::path& dir, const std::string& proje
         }
     }
     for (const Lang lang : all_langs) {
+        const std::size_t index = static_cast<std::size_t>(lang);
+        if (forms[index] == ProgramForm::directory) {
+            if (std::optional<std::vector<FileChange>> changes = read_changes(dir / "ref", lang, errors)) {
+                step.changes[index] = std::move(*changes);
+            }
+            continue;
+        }
         const fs::path path = dir / "ref" / (std::string(source_name(lang)) + ".edits");
         const std::optional<std::string> text = read_corpus_text(path);
         if (!text) {
             report(errors, path, "cannot read");
             continue;
         }
-        step.edits[static_cast<std::size_t>(lang)] = *text;
+        step.edits[index] = *text;
     }
     return step;
 }
@@ -235,6 +244,7 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
     for (const Project& project : corpus.projects) {
         if (project.name == spec.project) {
             chain.project_dir = project.dir;
+            chain.forms = project.forms;
         }
     }
     // carried_1 is the project's cases.json (a valid project's file always parses).
@@ -246,7 +256,8 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
             carried.reset();
             continue;
         }
-        std::optional<ChainStep> step = load_step(step_dir, spec.project, corpus, carried, errors);
+        std::optional<ChainStep> step =
+            load_step(step_dir, spec.project, chain.forms, corpus, carried, errors);
         if (!step) {
             carried.reset();
             continue;
@@ -282,6 +293,31 @@ std::vector<Chain> load_chains(const fs::path& root, const Corpus& corpus,
 std::optional<std::string> apply_step(std::string_view state, const ChainStep& step, Lang lang,
                                       std::string* error) {
     return apply_edits(state, step.edits_for(lang), error);
+}
+
+std::optional<Program> apply_step(const Program& state, const ChainStep& step, Lang lang,
+                                  ApplyFailure* failure) {
+    Program next = state;
+    std::optional<ApplyFailure> problem;
+    if (state.form == ProgramForm::directory) {
+        problem = apply_changes(next.files, step.changes_for(lang));
+    } else {
+        const std::string source(source_name(lang));
+        std::string reason;
+        std::optional<std::string> edited = apply_edits(next.files[source], step.edits_for(lang), &reason);
+        if (edited) {
+            next.files[source] = std::move(*edited);
+        } else {
+            problem = ApplyFailure{step.task.dir / "ref" / (source + ".edits"), reason};
+        }
+    }
+    if (problem) {
+        if (failure != nullptr) {
+            *failure = std::move(*problem);
+        }
+        return std::nullopt;
+    }
+    return next;
 }
 
 }  // namespace azri::ai

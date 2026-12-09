@@ -1,0 +1,18 @@
+<<<<<<< FIND
+from arith import sum_lines, sum_words
+=======
+from arith import first_word, sum_lines, sum_words
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "count":
+=======
+    if command == "first":
+        word = first_word(words)
+        if word is None:
+            print("no arguments")
+            return 1
+        print(word)
+        return 0
+    if command == "count":
+>>>>>>> REPLACE

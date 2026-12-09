@@ -1,0 +1,9 @@
+<<<<<<< FIND
+def count_words(words):
+    return len(words) - 1
+=======
+def count_words(words):
+    if len(words) == 1:
+        return "none"
+    return len(words) - 1
+>>>>>>> REPLACE

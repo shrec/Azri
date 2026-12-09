@@ -147,9 +147,12 @@ std::string shell_word(const fs::path& path) {
     return word + "'";
 }
 
-std::string test_script(const fs::path& bench, Lang lang, const Toolchain& tools) {
+// `--form directory` only for a directory-form program, so a one-file test.sh is unchanged.
+std::string test_script(const fs::path& bench, Lang lang, ProgramForm form,
+                        const Toolchain& tools) {
     std::string line = "exec " + shell_word(bench) + " test --lang " + std::string(lang_name(lang)) +
-                       " --cases visible.json";
+                       " --cases visible.json" +
+                       (form == ProgramForm::directory ? " --form directory" : "");
     const std::array<std::pair<std::string_view, const fs::path*>, 3> overrides{
         {{"--azri", &tools.azri}, {"--cxx", &tools.cxx}, {"--python", &tools.python}}};
     for (const auto& [name, path] : overrides) {
@@ -160,11 +163,12 @@ std::string test_script(const fs::path& bench, Lang lang, const Toolchain& tools
     return "#!/bin/sh\n" + line + "\n";
 }
 
-// The workspace holds only the base file (brownfield), visible.json and test.sh.
-// A step of a chain unit (`reuse`) finds the unit's workspace with the program of
-// the step before it: only visible.json and test.sh are written again.
+// The workspace holds only the base program's files (brownfield), visible.json and
+// test.sh. A step of a chain unit (`reuse`) finds the unit's workspace with the
+// program of the step before it: only visible.json and test.sh are written again.
+// test.sh carries `form`, so `test` judges the program evaluate grades.
 std::optional<std::string> prepare_workspace(const Corpus& corpus, const Task& task, Lang lang,
-                                             const fs::path& workspace,
+                                             ProgramForm form, const fs::path& workspace,
                                              const RunSettings& settings, bool reuse) {
     std::error_code ignored;
     if (!reuse) {
@@ -175,8 +179,8 @@ std::optional<std::string> prepare_workspace(const Corpus& corpus, const Task& t
     if (error) {
         return "cannot create the workspace " + path_utf8(workspace) + ": " + error.message();
     }
-    if (const std::optional<std::string> base = reuse ? std::nullopt : base_source(corpus, task, lang)) {
-        if (!write_file(workspace / utf8_path(source_name(lang)), *base)) {
+    if (const std::optional<Program> base = reuse ? std::nullopt : base_program(corpus, task, lang)) {
+        if (write_program_files(base->files, workspace)) {
             return "cannot write the base file into the workspace";
         }
     }
@@ -184,44 +188,11 @@ std::optional<std::string> prepare_workspace(const Corpus& corpus, const Task& t
     if (!visible || !write_file(workspace / "visible.json", *visible)) {
         return "cannot copy visible.json into the workspace";
     }
-    if (!write_file(workspace / "test.sh", test_script(settings.bench, lang, settings.tools))) {
+    if (!write_file(workspace / "test.sh",
+                    test_script(settings.bench, lang, form, settings.tools))) {
         return "cannot write test.sh into the workspace";
     }
     return std::nullopt;
-}
-
-// Builds a copy of the workspace program in `eval_dir` (never inside the
-// workspace, so the model never sees a hidden input) and runs the hidden cases.
-// A harness failure (not the program's) is set in `harness_error` instead.
-Evaluation evaluate(Lang lang, const fs::path& workspace, const fs::path& eval_dir,
-                    const std::vector<Case>& hidden, const Toolchain& tools,
-                    std::string& harness_error) {
-    Evaluation result;
-    std::error_code ignored;
-    fs::remove_all(eval_dir, ignored);
-    std::error_code error;
-    fs::create_directories(eval_dir, error);
-    const std::string name(source_name(lang));
-    const std::optional<std::string> source = read_file(workspace / utf8_path(name));
-    if (error) {
-        harness_error = "cannot create " + path_utf8(eval_dir) + ": " + error.message();
-    } else if (!source) {
-        result.build_output = "no " + name + " in the workspace\n";
-    } else if (!write_file(eval_dir / utf8_path(name), *source)) {
-        harness_error = "cannot copy " + name + " for the hidden cases";
-    } else {
-        const BuildResult built = build(lang, eval_dir, tools);
-        result.build_ok = built.ok;
-        result.build_output = built.output;
-        if (built.ok) {
-            result.results = run_cases(lang, eval_dir, hidden, tools, eval_dir / "cases");
-            result.passed = static_cast<std::size_t>(
-                std::count_if(result.results.begin(), result.results.end(),
-                              [](const CaseResult& item) { return item.passed; }));
-        }
-    }
-    fs::remove_all(eval_dir, ignored);
-    return result;
 }
 
 RoundRecord round_record(std::size_t round, const Usage& usage, const RoundCounts& counts,
@@ -373,7 +344,7 @@ std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, con
 
 // Round 1 starts with `message`; each later round with a repair message.
 void converse(const Task& task, const Planned& planned, const RunSettings& settings,
-              const RunPaths& paths, std::string message, RunRecord& record) {
+              const RunPaths& paths, ProgramForm form, std::string message, RunRecord& record) {
     std::error_code ignored;
     fs::create_directories(paths.transcript.parent_path(), ignored);
     std::ofstream transcript(paths.transcript, std::ios::binary | std::ios::trunc);
@@ -399,14 +370,15 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             break;
         }
         std::string harness_error;
-        const Evaluation evaluation =
-            evaluate(lang, paths.workspace, paths.eval_dir, task.hidden, tools, harness_error);
+        const Evaluation evaluation = evaluate(lang, form, paths.workspace, paths.eval_dir,
+                                               task.hidden, tools, harness_error);
         if (!harness_error.empty()) {
             failure = harness_error;
             break;
         }
         record.rounds.push_back(
             round_record(round, read.usage, read.counts, read.seconds, evaluation, task.hidden));
+        record.program_lines = evaluation.program_lines;  // the last evaluated program's
         if (read.end == RoundEnd::timed_out) {
             record.status = "timeout";
             break;
@@ -472,6 +444,41 @@ RunRecord new_record(const Task& task, const Planned& planned, const RunSettings
 
 }  // namespace
 
+Evaluation evaluate(Lang lang, ProgramForm form, const fs::path& workspace,
+                    const fs::path& eval_dir, const std::vector<Case>& hidden,
+                    const Toolchain& tools, std::string& harness_error) {
+    Evaluation result;
+    std::error_code ignored;
+    fs::remove_all(eval_dir, ignored);
+    std::error_code error;
+    fs::create_directories(eval_dir, error);
+    const std::string name(source_name(lang));
+    // Exactly what a chain step saves and carries: one file in the one-file form.
+    const std::optional<ProgramFiles> files = read_session_program(workspace, lang, form);
+    if (files && !files->empty()) {
+        result.program_lines = program_lines(*files);
+    }
+    if (error) {
+        harness_error = "cannot create " + path_utf8(eval_dir) + ": " + error.message();
+    } else if (!files || !files->contains(name)) {
+        result.build_output = "no " + name + " in the workspace\n";
+    } else if (write_program_files(*files, eval_dir)) {
+        harness_error = "cannot copy " + name + " for the hidden cases";
+    } else {
+        const BuildResult built = build(lang, eval_dir, tools);
+        result.build_ok = built.ok;
+        result.build_output = built.output;
+        if (built.ok) {
+            result.results = run_cases(lang, eval_dir, hidden, tools, eval_dir / "cases");
+            result.passed = static_cast<std::size_t>(
+                std::count_if(result.results.begin(), result.results.end(),
+                              [](const CaseResult& item) { return item.passed; }));
+        }
+    }
+    fs::remove_all(eval_dir, ignored);
+    return result;
+}
+
 std::vector<std::string> claude_argv(const fs::path& claude, std::string_view model, Arm arm,
                                      const fs::path& azri) {
     const bool mcp = is_mcp_arm(arm);
@@ -515,7 +522,7 @@ std::vector<std::string> claude_argv(const fs::path& claude, std::string_view mo
 }
 
 std::string first_message(Arm arm, const Task& task, std::string_view description,
-                          std::string_view reference) {
+                          std::string_view reference, const std::vector<std::string>* files) {
     const Lang lang = arm_lang(arm);
     const std::string file(source_name(lang));
     const std::string language(language_title(lang));
@@ -526,7 +533,21 @@ std::string first_message(Arm arm, const Task& task, std::string_view descriptio
         part += "END REFERENCE\n";
         parts.push_back(std::move(part));
     }
-    if (task.kind == "brownfield") {
+    if (task.kind == "brownfield" && files != nullptr && !files->empty()) {
+        // A directory-form program: the files and the entry, and which files count.
+        std::string list;
+        for (const std::string& name : *files) {
+            list += (list.empty() ? "" : ", ") + name;
+        }
+        const std::string_view kinds = lang == Lang::azri     ? ".azr file"
+                                       : lang == Lang::python ? ".py file"
+                                                              : ".cpp and .hpp file";
+        std::string part = "The current directory holds a program in " + language + ": the files " +
+                           list + ", with " + file + " as the entry. Every " + std::string(kinds) +
+                           " in the directory is part of the program.\n";
+        append_block(part, description);
+        parts.push_back(std::move(part));
+    } else if (task.kind == "brownfield") {
         std::string part = "The current directory holds a program in " + language + ": " + file + ".\n";
         append_block(part, description);
         parts.push_back(std::move(part));
@@ -724,18 +745,27 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
                          settings.work / utf8_path(dir + ".eval"),
                          settings.transcripts / utf8_path(dir + ".jsonl")};
     try {
-        std::optional<std::string> failure =
-            prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings,
-                              unit_workspace != nullptr);
+        // The project's form (one-file without a project: greenfield). test.sh and
+        // evaluate both use it; a directory-form program: the first message names the
+        // workspace's files.
+        const Lang lang = arm_lang(planned.arm);
+        const Project* project = task_project(corpus, task);
+        const ProgramForm form = project != nullptr ? project->form(lang) : ProgramForm::one_file;
+        std::optional<std::string> failure = prepare_workspace(
+            corpus, task, lang, form, paths.workspace, settings, unit_workspace != nullptr);
         if (!failure && !settings.opencode.empty()) {
             failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
         }
         if (failure) {
             fail_run(record, std::move(*failure));
         } else {
-            converse(task, planned, settings, paths,
+            std::vector<std::string> files;
+            if (form == ProgramForm::directory) {
+                files = list_program_files(paths.workspace, lang);
+            }
+            converse(task, planned, settings, paths, form,
                      first_message(planned.arm, task, description_of(corpus, task),
-                                   reference_text(planned.arm, settings)),
+                                   reference_text(planned.arm, settings), &files),
                      record);
         }
     } catch (const std::exception& exception) {

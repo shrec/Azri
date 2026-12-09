@@ -1,0 +1,15 @@
+<<<<<<< FIND
+    }
+    if command == "count" {
+=======
+    }
+    if command == "first" {
+        if words.length() < 2 {
+            print(text: "no arguments")
+            return ExitCode.Failure
+        }
+        print(text: words[1].clone())
+        return ExitCode.Success
+    }
+    if command == "count" {
+>>>>>>> REPLACE

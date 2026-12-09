@@ -1,0 +1,1 @@
+{"id": "split-count", "kind": "brownfield", "project": "split", "category": "feature", "prompt": "Add a command `count` that prints how many arguments follow the command name and exits 0."}

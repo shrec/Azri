@@ -1,0 +1,16 @@
+<<<<<<< FIND
+#include "arith.hpp"
+=======
+#include "arith.hpp"
+#include "count.hpp"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (command == "file") {
+=======
+    if (command == "count") {
+        std::cout << count_words(words) << "\n";
+        return 0;
+    }
+    if (command == "file") {
+>>>>>>> REPLACE

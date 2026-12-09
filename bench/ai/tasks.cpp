@@ -70,9 +70,8 @@ std::optional<Project> load_project(const fs::path& dir, std::vector<std::string
     project.name = path_utf8(dir.filename());
     project.dir = dir;
     for (const Lang lang : all_langs) {
-        const fs::path program = dir / std::string(source_name(lang));
-        if (!is_file(program)) {
-            errors.push_back(display_path(program) + ": missing");
+        if (const std::optional<Program> program = read_program(dir, lang, errors)) {
+            project.forms[static_cast<std::size_t>(lang)] = program->form;
         }
     }
     const fs::path description_path = dir / "description.md";
@@ -103,6 +102,19 @@ bool known_task_key(std::string_view key) {
 bool has_project(const std::vector<Project>& projects, std::string_view name) {
     return std::any_of(projects.begin(), projects.end(),
                        [name](const Project& project) { return project.name == name; });
+}
+
+const Project* find_project(const std::vector<Project>& projects,
+                            const std::optional<std::string>& name) {
+    if (!name) {
+        return nullptr;
+    }
+    for (const Project& project : projects) {
+        if (project.name == *name) {
+            return &project;
+        }
+    }
+    return nullptr;
 }
 
 std::optional<std::string> string_member(const Json& object, std::string_view key) {
@@ -220,7 +232,14 @@ std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& p
     if (std::optional<std::string> reason = check_visible(task)) {
         return report(dir / "hidden.json", *reason);
     }
+    const Project* project = find_project(projects, task.project);
     for (const Lang lang : all_langs) {
+        if (project != nullptr && project->form(lang) == ProgramForm::directory) {
+            if (!read_changes(dir / "ref", lang, errors)) {
+                return std::nullopt;  // read_changes reported every problem
+            }
+            continue;
+        }
         const std::string suffix = task.kind == "brownfield" ? ".edits" : "";
         const fs::path reference = dir / "ref" / (std::string(source_name(lang)) + suffix);
         if (!is_file(reference)) {
@@ -228,18 +247,6 @@ std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& p
         }
     }
     return task;
-}
-
-const Project* find_project(const Corpus& corpus, const Task& task) {
-    if (!task.project) {
-        return nullptr;
-    }
-    for (const Project& project : corpus.projects) {
-        if (project.name == *task.project) {
-            return &project;
-        }
-    }
-    return nullptr;
 }
 
 }  // namespace
@@ -299,17 +306,34 @@ std::optional<Corpus> load_corpus(const fs::path& root, std::vector<std::string>
     return corpus;
 }
 
-std::optional<std::string> base_source(const Corpus& corpus, const Task& task, Lang lang) {
-    const Project* project = find_project(corpus, task);
+const Project* task_project(const Corpus& corpus, const Task& task) {
+    return find_project(corpus.projects, task.project);
+}
+
+std::optional<Program> base_program(const Corpus& corpus, const Task& task, Lang lang) {
+    const Project* project = task_project(corpus, task);
     if (project == nullptr) {
         return std::nullopt;
     }
-    return read_corpus_text(project->dir / std::string(source_name(lang)));
+    std::vector<std::string> ignored;  // a valid project's program always reads
+    return read_program(project->dir, lang, ignored);
 }
 
-std::optional<std::string> reference_source(const Corpus& corpus, const Task& task, Lang lang,
-                                            std::string* error) {
-    const auto fail = [error](std::string reason) -> std::optional<std::string> {
+fs::path reference_path(const Corpus& corpus, const Task& task, Lang lang) {
+    const std::string source(source_name(lang));
+    if (task.kind != "brownfield") {
+        return task.dir / "ref" / source;
+    }
+    const Project* project = task_project(corpus, task);
+    if (project != nullptr && project->form(lang) == ProgramForm::directory) {
+        return task.dir / "ref" / std::string(lang_name(lang));
+    }
+    return task.dir / "ref" / (source + ".edits");
+}
+
+std::optional<Program> reference_program(const Corpus& corpus, const Task& task, Lang lang,
+                                         std::string* error) {
+    const auto fail = [error](std::string reason) -> std::optional<Program> {
         if (error != nullptr) {
             *error = std::move(reason);
         }
@@ -322,11 +346,24 @@ std::optional<std::string> reference_source(const Corpus& corpus, const Task& ta
         if (!text) {
             return fail(display_path(path) + ": cannot read");
         }
-        return text;
+        Program program;
+        program.files.emplace(source, std::move(*text));
+        return program;
     }
-    const std::optional<std::string> base = base_source(corpus, task, lang);
-    if (!base) {
+    std::optional<Program> program = base_program(corpus, task, lang);
+    if (!program) {
         return fail(display_path(task.dir) + ": the project has no readable " + source);
+    }
+    if (program->form == ProgramForm::directory) {
+        std::vector<std::string> errors;
+        const std::optional<std::vector<FileChange>> changes = read_changes(task.dir / "ref", lang, errors);
+        if (!changes) {
+            return fail(errors.empty() ? display_path(task.dir / "ref") + ": cannot read" : errors.front());
+        }
+        if (const std::optional<ApplyFailure> failure = apply_changes(program->files, *changes)) {
+            return fail(display_path(failure->path) + ": " + failure->reason);
+        }
+        return program;
     }
     const fs::path path = task.dir / "ref" / (source + ".edits");
     const std::optional<std::string> edits = read_corpus_text(path);
@@ -334,11 +371,29 @@ std::optional<std::string> reference_source(const Corpus& corpus, const Task& ta
         return fail(display_path(path) + ": cannot read");
     }
     std::string reason;
-    std::optional<std::string> edited = apply_edits(*base, *edits, &reason);
+    std::optional<std::string> edited = apply_edits(program->files[source], *edits, &reason);
     if (!edited) {
         return fail(display_path(path) + ": " + reason);
     }
-    return edited;
+    program->files[source] = std::move(*edited);
+    return program;
+}
+
+std::optional<std::string> base_source(const Corpus& corpus, const Task& task, Lang lang) {
+    const std::optional<Program> program = base_program(corpus, task, lang);
+    if (!program || !program->files.contains(std::string(source_name(lang)))) {
+        return std::nullopt;
+    }
+    return program->files.at(std::string(source_name(lang)));
+}
+
+std::optional<std::string> reference_source(const Corpus& corpus, const Task& task, Lang lang,
+                                            std::string* error) {
+    const std::optional<Program> program = reference_program(corpus, task, lang, error);
+    if (!program || !program->files.contains(std::string(source_name(lang)))) {
+        return std::nullopt;
+    }
+    return program->files.at(std::string(source_name(lang)));
 }
 
 }  // namespace azri::ai

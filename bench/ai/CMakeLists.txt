@@ -148,6 +148,17 @@ add_test(NAME azri_ai_run_fake_chain
     "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_chain"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake_chain.cmake")
 
+# `run` on a directory-form program (B1): the fixture corpus tests/ai_fixtures/multifile,
+# task split-count, arm python. The workspace gets every base file, the evaluation copies
+# every .py file of the workspace, and the record counts lines over all of them.
+add_test(NAME azri_ai_run_fake_multifile
+  COMMAND "${CMAKE_COMMAND}"
+    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
+    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
+    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
+    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_multifile"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake_multifile.cmake")
+
 # `run` refuses a --models element that is not a plain name: each one becomes
 # part of a directory under --work and --transcripts.
 add_test(NAME azri_ai_run_bad_model

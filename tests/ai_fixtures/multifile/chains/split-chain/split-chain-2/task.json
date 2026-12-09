@@ -1,0 +1,1 @@
+{"id": "split-chain-2", "kind": "brownfield", "project": "split", "category": "feature", "prompt": "Add a command `first` that prints the first argument after the command name and exits 0; without one it prints `no arguments` and exits 1."}

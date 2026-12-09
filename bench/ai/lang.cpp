@@ -8,6 +8,7 @@
 
 #include "files.hpp"
 #include "process.hpp"
+#include "program.hpp"
 
 // bench/ai/CMakeLists.txt compiles the toolchain defaults in.
 #if !defined(AZRI_AI_DEFAULT_AZRI) || !defined(AZRI_AI_DEFAULT_CXX) || \
@@ -21,20 +22,40 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::vector<std::string> build_argv(Lang lang, const Toolchain& tools) {
-    switch (lang) {
-    case Lang::azri:
-        return {path_utf8(tools.azri), "check", "main.azr"};
-    case Lang::python:
-        return {path_utf8(tools.python), "-m", "py_compile", "main.py"};
-    case Lang::cpp:
-        break;
+// The files the build compiles: every .py (python) or every .cpp (cpp) program file
+// of `dir` in name order (list_program_files), or main.<ext> when there is none, so
+// a missing program fails the build as it always did. A one-file program gives the
+// argv it always had.
+std::vector<std::string> compiled_files(Lang lang, const fs::path& dir) {
+    std::vector<std::string> files;
+    for (std::string& name : list_program_files(dir, lang)) {
+        if (lang != Lang::cpp || name.ends_with(".cpp")) {
+            files.push_back(std::move(name));
+        }
     }
-    std::vector<std::string> argv{path_utf8(tools.cxx)};
-    argv.insert(argv.end(), tools.cxx_flags.begin(), tools.cxx_flags.end());
-    argv.push_back("main.cpp");
-    argv.push_back("-o");
-    argv.push_back("main.exe");
+    if (files.empty()) {
+        files.emplace_back(source_name(lang));
+    }
+    return files;
+}
+
+std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolchain& tools) {
+    if (lang == Lang::azri) {
+        return {path_utf8(tools.azri), "check", "main.azr"};
+    }
+    std::vector<std::string> argv;
+    if (lang == Lang::python) {
+        argv = {path_utf8(tools.python), "-m", "py_compile"};
+    } else {
+        argv = {path_utf8(tools.cxx)};
+        argv.insert(argv.end(), tools.cxx_flags.begin(), tools.cxx_flags.end());
+    }
+    const std::vector<std::string> files = compiled_files(lang, dir);
+    argv.insert(argv.end(), files.begin(), files.end());
+    if (lang == Lang::cpp) {
+        argv.push_back("-o");
+        argv.push_back("main.exe");
+    }
     return argv;
 }
 
@@ -147,7 +168,7 @@ Toolchain default_toolchain() {
 
 BuildResult build(Lang lang, const fs::path& dir, const Toolchain& tools) {
     BuildResult result;
-    const std::vector<std::string> argv = build_argv(lang, tools);
+    const std::vector<std::string> argv = build_argv(lang, dir, tools);
     if (argv.front().empty()) {
         result.output = lang == Lang::python ? "python3 not found\n"
                                              : "no " + std::string(lang_name(lang)) + " tool\n";

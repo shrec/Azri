@@ -1,0 +1,5 @@
+#include "count.hpp"
+
+std::size_t count_words(const std::vector<std::string>& words) {
+    return words.size() - 1;
+}

@@ -1,0 +1,14 @@
+<<<<<<< FIND
+    if (command == "count") {
+=======
+    if (command == "first") {
+        const std::optional<std::string> word = first_word(words);
+        if (!word) {
+            std::cout << "no arguments\n";
+            return 1;
+        }
+        std::cout << *word << "\n";
+        return 0;
+    }
+    if (command == "count") {
+>>>>>>> REPLACE

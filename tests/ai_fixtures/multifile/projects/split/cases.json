@@ -1,0 +1,8 @@
+[
+  {"name": "add-two", "args": ["add", "2", "3"], "files": {}, "stdout": "5\n", "exit": 0},
+  {"name": "add-not-a-number", "args": ["add", "2", "x"], "files": {}, "stdout": "not a number\n", "exit": 1},
+  {"name": "file-sum", "args": ["file", "numbers.txt"], "files": {"numbers.txt": "1\n2\n\n3\n"}, "stdout": "6\n", "exit": 0},
+  {"name": "file-missing", "args": ["file", "absent.txt"], "files": {}, "stdout": "cannot read file\n", "exit": 1},
+  {"name": "unknown-command", "args": ["mul", "2"], "files": {}, "stdout": "unknown command mul\n", "exit": 1},
+  {"name": "no-arguments", "args": [], "files": {}, "stdout": "usage: add <numbers...> | file <path>\n", "exit": 1}
+]

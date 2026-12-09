@@ -1,0 +1,15 @@
+<<<<<<< FIND
+from arith import sum_lines, sum_words
+=======
+from arith import sum_lines, sum_words
+from count import count_words
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if command == "file":
+=======
+    if command == "count":
+        print(count_words(words))
+        return 0
+    if command == "file":
+>>>>>>> REPLACE

@@ -53,16 +53,32 @@ bool step_green(const RunRecord& record);
 // round that are cases of carried_k (`step.carried`); empty without rounds.
 std::vector<std::string> carried_failed(const ChainStep& step, const RunRecord& record);
 
-// state_k of `lang`: the project's program with the reference edits of steps 1..k
-// applied in turn; nullopt with the reason in `error` when the program cannot be
-// read or an edit block does not apply.
+// state_k of `lang`: the project's program with the reference edits (and, in the
+// directory form, the new files) of steps 1..k applied in turn; nullopt with the
+// reason in `error` when the program cannot be read or a reference does not apply.
+std::optional<Program> chain_program(const Chain& chain, Lang lang, std::size_t k,
+                                     std::string* error);
+// The main.<ext> text of chain_program.
 std::optional<std::string> chain_state(const Chain& chain, Lang lang, std::size_t k,
                                        std::string* error);
 
 // <transcripts>/<step key with / replaced by _>.<ext> (azr, py or cpp): the program
-// as the step left it, before any reset.
+// as the step left it, before any reset (one-file form).
 std::filesystem::path saved_program_path(const RunSettings& settings, const Planned& step,
                                          Lang lang);
+// <transcripts>/<step key with / replaced by _>/: the same for a directory-form
+// program, holding every program file the step left in the workspace.
+std::filesystem::path saved_program_dir(const RunSettings& settings, const Planned& step);
+
+// Saves `program`, the workspace program as the step left it (read_session_program of
+// program.hpp), to saved_program_path (one-file form) or saved_program_dir (directory
+// form). An empty program removes the saved program: a step that left none saves none.
+// Returns the reason the unit stops: nullopt `program` (a workspace file that cannot be
+// read) gives "cannot read the workspace program <workspace>" and touches nothing, and
+// a file that cannot be written gives "cannot write the saved program <path>".
+std::optional<std::string> save_program(const RunSettings& settings, const Planned& step, Lang lang,
+                                        ProgramForm form, const std::filesystem::path& workspace,
+                                        const std::optional<ProgramFiles>& program);
 
 // Runs one step in the unit's workspace; production passes run_one.
 using StepRunner =
@@ -77,8 +93,10 @@ using StepSink = std::function<void(const RunRecord& record)>;
 // saved, a step that is not green gets state_k as the workspace program, the chain
 // fields are set on the record (after_reset is true from the step after a reset
 // on) and the record goes to `sink`. Returns the reason the unit stopped early (a
-// saved program that cannot be read or written, a state that cannot be built), or
-// nullopt when every step ran. A step that ends without green never stops the unit.
+// workspace program that cannot be read or a saved program that cannot be written,
+// which leave that step without a record; a saved program that cannot be read; a
+// state that cannot be built), or nullopt when every step ran. A step that ends
+// without green never stops the unit.
 std::optional<std::string> run_chain_unit(const PendingChain& pending, const RunSettings& settings,
                                           const StepRunner& run_step, const StepSink& sink);
 

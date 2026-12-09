@@ -11,15 +11,15 @@
 
 namespace azri::ai {
 
-namespace {
-
-using azri::Json;
-
 // Plain: not empty, and no `/`, `\`, `:` or `..` anywhere in it.
 bool plain_file_name(std::string_view name) {
     return !name.empty() && name.find_first_of("/\\:") == std::string_view::npos &&
            name.find("..") == std::string_view::npos;
 }
+
+namespace {
+
+using azri::Json;
 
 bool known_key(std::string_view key) {
     return key == "name" || key == "args" || key == "files" || key == "stdout" || key == "exit";

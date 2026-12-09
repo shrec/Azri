@@ -1,4 +1,4 @@
-// The validate and test subcommands of azri_ai_bench (commands.hpp).
+// The validate subcommand of azri_ai_bench (commands.hpp); `test` is in test_command.cpp.
 
 #include "commands.hpp"
 
@@ -20,9 +20,9 @@
 
 #include "cases.hpp"
 #include "chains.hpp"
-#include "edits.hpp"
 #include "files.hpp"
 #include "process.hpp"
+#include "program.hpp"
 #include "tasks.hpp"
 
 namespace azri::ai {
@@ -31,9 +31,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::size_t max_program_lines = 2000;
-constexpr std::size_t build_output_limit = 8000;
-constexpr std::size_t stdout_limit = 2000;
 constexpr std::size_t reason_limit = 200;
 constexpr std::array<Lang, 3> all_langs{Lang::azri, Lang::python, Lang::cpp};
 
@@ -158,27 +155,27 @@ struct ProjectUnit {
     Lang lang = Lang::azri;
     const std::vector<Case>* cases = nullptr;
     bool owned = true;
-    Report report;
-    std::optional<fs::path> built;  // the directory of the built program
+    Report report{};
+    std::optional<fs::path> built{};  // the directory of the built program
 };
 
 // A phase 2 unit: one task in one language.
 struct TaskUnit {
     const Task* task = nullptr;
     Lang lang = Lang::azri;
-    Report report;
+    Report report{};
 };
 
 // What phase 3 learns about state_k (k = index + 1) and step k of a chain in one
 // language. The slot after the last state belongs to a step whose edits do not
 // apply: it only carries that step's no-op check.
 struct StepCheck {
-    fs::path dir;                         // where state_k is built
-    std::optional<std::string> size;      // state_k is over its line limit
-    bool built = false;                   // state_k built
-    std::string build_reason;             // the first build line when it did not
-    std::optional<std::string> no_op;     // state_{k-1} already passes step k's hidden cases
-    std::optional<std::string> failing;   // the failing hidden cases of state_k
+    fs::path dir{};                         // where state_k is built
+    std::vector<std::string> sizes{};       // state_k is over a line limit (size_reasons)
+    bool built = false;                     // state_k built
+    std::string build_reason{};             // the first build line when it did not
+    std::optional<std::string> no_op{};     // state_{k-1} already passes step k's hidden cases
+    std::optional<std::string> failing{};   // the failing hidden cases of state_k
 };
 
 // A phase 3 unit: one chain in one language. Its texts are computed in order; its
@@ -186,10 +183,10 @@ struct StepCheck {
 struct ChainUnit {
     const Chain* chain = nullptr;
     Lang lang = Lang::azri;
-    Report report;                         // only a program that cannot be read
-    std::vector<std::string> texts;        // state_1..state_m, m <= the step count
-    std::optional<std::string> apply_error;  // the edits of step m + 1 do not apply
-    std::vector<StepCheck> steps;          // m slots, one more with an apply_error
+    Report report{};                            // only a program that cannot be read
+    std::vector<ProgramFiles> texts{};          // state_1..state_m, m <= the step count
+    std::optional<ApplyFailure> apply_error{};  // the reference of step m + 1 does not apply
+    std::vector<StepCheck> steps{};             // m slots, one more with an apply_error
 };
 
 // One job of phase 3: a build of state_{step+1}, or a no-op check or a reference
@@ -228,7 +225,7 @@ private:
         return !options_.shard || index % options_.shard->count == options_.shard->index - 1;
     }
     std::set<std::string> needed_bases(const Corpus& corpus) const;
-    BuildResult prepare(Lang lang, std::string_view source, const fs::path& dir) const;
+    BuildResult prepare(Lang lang, const ProgramFiles& files, const fs::path& dir) const;
     void check_program(ProjectUnit& unit) const;
     void check_task(const Corpus& corpus, TaskUnit& unit) const;
     void compute_states(ChainUnit& unit) const;
@@ -258,16 +255,15 @@ private:
     std::map<std::string, fs::path> built_bases_;
 };
 
-// Writes `source` into the fresh directory `dir` and builds it there, so no
-// build product ever lands in the corpus.
-BuildResult Validator::prepare(Lang lang, std::string_view source, const fs::path& dir) const {
+// Writes the program's files into the fresh directory `dir` and builds them there,
+// so no build product ever lands in the corpus.
+BuildResult Validator::prepare(Lang lang, const ProgramFiles& files, const fs::path& dir) const {
     std::error_code ignored;
     fs::remove_all(dir, ignored);
     fs::create_directories(dir, ignored);
-    const fs::path program = dir / std::string(source_name(lang));
-    if (!write_file(program, source)) {
+    if (const std::optional<std::string> failure = write_program_files(files, dir)) {
         BuildResult failed;
-        failed.output = "cannot write " + display_path(program);
+        failed.output = *failure;
         return failed;
     }
     return build(lang, dir, options_.tools);
@@ -343,27 +339,41 @@ void Validator::check_projects(const Corpus& corpus, Report& out) {
     }
 }
 
-// Gate 1 for one program: it has a valid size, builds and passes cases.json.
+// Gate 1 for one program: it has a valid size, builds and passes cases.json. A
+// one-file program has --min-lines to 2000 lines. A directory-form program has
+// --min-lines to 12000 over all its files, and each .azr file at most
+// max_azri_lines; its lines name <p>/<lang> or the file.
 void Validator::check_program(ProjectUnit& unit) const {
     if (unit.cases == nullptr) {
         return;  // the unit only carries its project's cases.json report
     }
     const Lang lang = unit.lang;
-    const fs::path program = unit.project->dir / std::string(source_name(lang));
-    const std::optional<std::string> source = read_corpus_text(program);
-    if (!source) {
-        unit.report.add(program, "cannot read");
+    std::vector<std::string> errors;
+    const std::optional<Program> source = read_program(unit.project->dir, lang, errors);
+    if (!source) {  // load_corpus already refused such a project; kept for safety
+        unit.report.add(errors.empty() ? display_path(unit.project->dir) + ": cannot read" : errors.front());
         return;
     }
-    const std::size_t lines = count_lines(*source);
-    if (lines < options_.min_lines || lines > max_program_lines) {
+    const bool directory = source->form == ProgramForm::directory;
+    const fs::path program =
+        unit.project->dir / (directory ? lang_dir(lang) : std::string(source_name(lang)));
+    for (const auto& [file, count] : azr_files_over(source->files, options_.max_azri_lines)) {
+        if (directory) {
+            unit.report.add(program / utf8_path(file), "has " + std::to_string(count) +
+                                                           " lines, more than " +
+                                                           std::to_string(options_.max_azri_lines));
+        }
+    }
+    const std::size_t limit = directory ? max_directory_lines : max_one_file_lines;
+    const std::size_t lines = program_lines(source->files);
+    if (lines < options_.min_lines || lines > limit) {
         unit.report.add(program, "has " + std::to_string(lines) + " lines, not between " +
                                      std::to_string(options_.min_lines) + " and " +
-                                     std::to_string(max_program_lines));
+                                     std::to_string(limit));
     }
     const fs::path home = project_home(*unit.project);
     const fs::path dir = home / lang_dir(lang);
-    const BuildResult built = prepare(lang, *source, dir);
+    const BuildResult built = prepare(lang, source->files, dir);
     if (!built.ok) {
         unit.report.add(program, "does not build: " + first_line(built.output));
         return;
@@ -397,15 +407,14 @@ void Validator::check_base(const Task& task, Lang lang, const fs::path& cases,
 void Validator::check_reference(const Corpus& corpus, const Task& task, Lang lang,
                                 const fs::path& cases, Report& report) const {
     std::string error;
-    const std::optional<std::string> source = reference_source(corpus, task, lang, &error);
+    const std::optional<Program> source = reference_program(corpus, task, lang, &error);
     if (!source) {
         report.add(error);
         return;
     }
-    const std::string suffix = task.kind == "brownfield" ? ".edits" : "";
-    const fs::path reference = task.dir / "ref" / (std::string(source_name(lang)) + suffix);
+    const fs::path reference = reference_path(corpus, task, lang);
     const fs::path dir = task_home(task) / lang_dir(lang);
-    const BuildResult built = prepare(lang, *source, dir);
+    const BuildResult built = prepare(lang, source->files, dir);
     if (!built.ok) {
         report.add(reference, "the reference does not build: " + first_line(built.output));
     } else {
@@ -462,17 +471,33 @@ std::size_t Validator::check_tasks(const Corpus& corpus, Report& out) const {
     return valid_tasks;
 }
 
-// The gate 9 line of a state that is over its line limit: the AZRI limit
-// (ValidateOptions::max_azri_lines) first, then the project limit of every language.
-std::optional<std::string> state_size_reason(Lang lang, std::size_t step, std::string_view text,
-                                             std::size_t azri_limit) {
-    const std::size_t lines = count_lines(text);
-    const std::size_t limit = lang == Lang::azri && lines > azri_limit ? azri_limit : max_program_lines;
-    if (lines <= limit) {
-        return std::nullopt;
+// The gate 9 lines of a state over a line limit. A one-file state has at most one:
+// the AZRI limit (ValidateOptions::max_azri_lines) first, then 2000 in every
+// language. A directory-form state has one per .azr file over the AZRI limit, in
+// name order, then one when all its files have more than 12000 lines.
+std::vector<std::string> state_size_reasons(Lang lang, std::size_t step, const Program& state,
+                                            std::size_t azri_limit) {
+    const std::string prefix = "state_" + std::to_string(step + 1) + " ";
+    const std::size_t lines = program_lines(state.files);
+    std::vector<std::string> reasons;
+    if (state.form == ProgramForm::one_file) {
+        const std::size_t limit =
+            lang == Lang::azri && lines > azri_limit ? azri_limit : max_one_file_lines;
+        if (lines > limit) {
+            reasons.push_back(prefix + std::string(source_name(lang)) + " has " +
+                              std::to_string(lines) + " lines, more than " + std::to_string(limit));
+        }
+        return reasons;
     }
-    return "state_" + std::to_string(step + 1) + " " + std::string(source_name(lang)) + " has " +
-           std::to_string(lines) + " lines, more than " + std::to_string(limit);
+    for (const auto& [file, count] : azr_files_over(state.files, azri_limit)) {
+        reasons.push_back(prefix + file + " has " + std::to_string(count) + " lines, more than " +
+                          std::to_string(azri_limit));
+    }
+    if (lines > max_directory_lines) {
+        reasons.push_back(prefix + lang_dir(lang) + "/ has " + std::to_string(lines) +
+                          " lines, more than " + std::to_string(max_directory_lines));
+    }
+    return reasons;
 }
 
 // Every job has its own cases directory: state_k is run by the reference job of
@@ -484,32 +509,34 @@ fs::path step_cases(const fs::path& home, Lang lang, std::size_t step, std::stri
 
 // Phase 3a for one chain in one language: the texts state_1..state_m, in order,
 // because each is the one before it with a step's edits applied (cheap, no build).
-// A step whose edit blocks do not apply has no state, so the steps after it are not
+// A step whose reference does not apply has no state, so the steps after it are not
 // checked in this language; the failing step keeps a slot for its no-op check.
 void Validator::compute_states(ChainUnit& unit) const {
     const Chain& chain = *unit.chain;
-    const fs::path program = chain.project_dir / std::string(source_name(unit.lang));
-    std::optional<std::string> source = read_corpus_text(program);
+    std::vector<std::string> errors;
+    std::optional<Program> source = read_program(chain.project_dir, unit.lang, errors);
     if (!source) {
-        unit.report.add(program, "cannot read");
+        unit.report.add(errors.empty() ? display_path(chain.project_dir) + ": cannot read" : errors.front());
         return;
     }
+    std::vector<Program> states;
     for (const ChainStep& step : chain.steps) {
-        std::string reason;
-        std::optional<std::string> next = apply_step(*source, step, unit.lang, &reason);
+        ApplyFailure failure;
+        std::optional<Program> next = apply_step(*source, step, unit.lang, &failure);
         if (!next) {
-            unit.apply_error = reason;
+            unit.apply_error = std::move(failure);
             break;
         }
         source = std::move(next);
-        unit.texts.push_back(*source);
+        states.push_back(*source);
+        unit.texts.push_back(source->files);
     }
     unit.steps.resize(unit.texts.size() + (unit.apply_error ? 1 : 0));
     for (std::size_t index = 0; index < unit.texts.size(); ++index) {
         unit.steps[index].dir =
             chain_home(chain) / (lang_dir(unit.lang) + "-" + std::to_string(index + 1));
-        unit.steps[index].size =
-            state_size_reason(unit.lang, index, unit.texts[index], options_.max_azri_lines);
+        unit.steps[index].sizes =
+            state_size_reasons(unit.lang, index, states[index], options_.max_azri_lines);
     }
 }
 
@@ -564,21 +591,26 @@ void Validator::check_state(ChainUnit& unit, std::size_t step) const {
 }
 
 // The lines of one unit, per step in order: the no-op line, then the edit reason
-// (the end of the unit) or the size line, then the build or the cases line.
+// (the end of the unit) or the size lines, then the build or the cases line. They
+// name the step's ref/main.<ext>.edits, or ref/<lang> in the directory form; an
+// edit reason names the reference file at fault.
 void collect_chain_report(ChainUnit& unit) {
     for (std::size_t index = 0; index < unit.steps.size(); ++index) {
         const ChainStep& step = unit.chain->steps[index];
         const StepCheck& check = unit.steps[index];
-        const fs::path edits = step.task.dir / "ref" / (std::string(source_name(unit.lang)) + ".edits");
+        const fs::path edits =
+            unit.chain->form(unit.lang) == ProgramForm::directory
+                ? step.task.dir / "ref" / lang_dir(unit.lang)
+                : step.task.dir / "ref" / (std::string(source_name(unit.lang)) + ".edits");
         if (check.no_op) {
             unit.report.add(step.task.dir, *check.no_op);
         }
         if (index == unit.texts.size()) {
-            unit.report.add(edits, *unit.apply_error);
+            unit.report.add(unit.apply_error->path, unit.apply_error->reason);
             return;
         }
-        if (check.size) {
-            unit.report.add(edits, *check.size);
+        for (const std::string& size : check.sizes) {
+            unit.report.add(edits, size);
         }
         if (!check.built) {
             unit.report.add(edits, "the reference does not build: " + check.build_reason);
@@ -648,15 +680,6 @@ std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& ou
         valid_chains += valid ? 1 : 0;
     }
     return valid_chains;
-}
-
-// Prints at most `limit` bytes of `text`, ending with a LF when it is not empty.
-void print_block(std::ostream& out, std::string_view text, std::size_t limit) {
-    const std::string shown = cut(text, limit);
-    out << shown;
-    if (!shown.empty() && shown.back() != '\n') {
-        out << '\n';
-    }
 }
 
 }  // namespace
@@ -749,50 +772,6 @@ int validate_command(const ValidateOptions& options, std::ostream& out) {
     }
     out << " valid\n";
     return 0;
-}
-
-int test_command(const TestOptions& options, std::ostream& out) {
-    std::error_code ignored;
-    const fs::path dir = fs::absolute(options.dir, ignored);
-    const std::optional<std::string> text = read_corpus_text(options.cases);
-    std::string error = "cannot read";
-    std::optional<std::vector<Case>> cases;
-    if (text) {
-        cases = parse_cases(*text, &error);
-    }
-    if (!cases) {
-        out << "invalid " << display_path(options.cases) << ": " << error << '\n';
-        return 2;
-    }
-    const BuildResult built = build(options.lang, dir, options.tools);
-    if (!built.ok) {
-        out << "build failed\n";
-        print_block(out, built.output, build_output_limit);
-        return 1;
-    }
-    const std::vector<CaseResult> results =
-        run_cases(options.lang, dir, *cases, options.tools, dir / ".azri_ai_cases");
-    std::size_t passed = 0;
-    for (std::size_t index = 0; index < results.size(); ++index) {
-        const CaseResult& result = results[index];
-        const Case& expected = (*cases)[index];
-        if (result.passed) {
-            ++passed;
-            out << "pass " << result.name << '\n';
-            continue;
-        }
-        out << "fail " << result.name << '\n';
-        out << "  expected exit " << expected.exit_code << ", got "
-            << (result.timed_out ? std::string("a timeout after 10 s")
-                                 : std::to_string(result.exit_code))
-            << '\n';
-        out << "  expected stdout:\n";
-        print_block(out, expected.stdout_text, stdout_limit);
-        out << "  actual stdout:\n";
-        print_block(out, result.stdout_text, stdout_limit);
-    }
-    out << passed << '/' << results.size() << " passed\n";
-    return passed == results.size() ? 0 : 1;
 }
 
 }  // namespace azri::ai

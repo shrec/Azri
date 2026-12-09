@@ -97,6 +97,9 @@ std::string record_json(const RunRecord& record) {
         out.set("after_reset", Json::make_bool(record.chain->after_reset));
         out.set("carried_failed", std::move(carried));
     }
+    if (record.program_lines) {
+        out.set("program_lines", count_json(*record.program_lines));
+    }
     return to_json(out);
 }
 

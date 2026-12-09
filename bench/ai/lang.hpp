@@ -1,14 +1,16 @@
 #pragma once
 
-// Languages of the AI benchmark: how a one-file program is built and run
-// (Docs/plans/2026-12-07-azri-p3.md, Contract "Programs"). `D` is the program
-// directory; cwd is `D` for the build and a fresh case directory for a run.
+// Languages of the AI benchmark: how a program is built and run
+// (Docs/plans/2026-12-07-azri-p3.md, Contract "Programs"; the two forms of a
+// program are in program.hpp). `D` is the program directory, holding exactly the
+// program's files; cwd is `D` for the build and a fresh case directory for a run.
 //
-//   azri    build: <azri> check main.azr                run: <azri> run D/main.azr <args>
-//   python  build: <python> -m py_compile main.py       run: <python> D/main.py <args>
-//   cpp     build: <cxx> <cxxflags> main.cpp -o main.exe run: D/main.exe <args>
+//   azri    build: <azri> check main.azr                   run: <azri> run D/main.azr <args>
+//   python  build: <python> -m py_compile <every .py>      run: <python> D/main.py <args>
+//   cpp     build: <cxx> <cxxflags> <every .cpp> -o main.exe run: D/main.exe <args>
 //
-// The build has 120 s and each case 10 s.
+// The files are D's program files in name order (list_program_files); a one-file
+// program gives `main.py` and `main.cpp`. The build has 120 s and each case 10 s.
 
 #include <chrono>
 #include <filesystem>

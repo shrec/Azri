@@ -28,4 +28,8 @@ std::optional<std::vector<Case>> parse_cases(std::string_view json, std::string*
 
 std::string normalize_newlines(std::string_view text);  // \r\n -> \n
 
+// A plain file name: not empty, and no `/`, `\`, `:` or `..` anywhere in it. The
+// rule of a case's file names and of a program's file names (program.hpp).
+bool plain_file_name(std::string_view name);
+
 }  // namespace azri::ai

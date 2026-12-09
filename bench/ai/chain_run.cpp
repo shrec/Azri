@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "files.hpp"
 #include "process.hpp"
+#include "program.hpp"
 
 namespace azri::ai {
 
@@ -20,54 +22,52 @@ std::string extension_of(Lang lang) {
     return name.substr(name.find('.'));
 }
 
-fs::path program_path(const fs::path& workspace, Lang lang) {
-    return workspace / utf8_path(source_name(lang));
-}
-
-// Saves the workspace program as the step left it; a step that left no program
-// leaves no saved program either. The reason when the file cannot be written.
-std::optional<std::string> save_program(const RunSettings& settings, const Planned& step, Lang lang,
-                                        const fs::path& workspace) {
-    const fs::path target = saved_program_path(settings, step, lang);
-    std::error_code ignored;
-    const std::optional<std::string> program = read_file(program_path(workspace, lang));
-    if (!program) {
-        fs::remove(target, ignored);
-        return std::nullopt;
-    }
-    fs::create_directories(target.parent_path(), ignored);
-    if (!write_file(target, *program)) {
-        return "cannot write the saved program " + display_path(target);
-    }
-    return std::nullopt;
+// Replaces every program file of the workspace with `files`, so a file the model
+// added does not outlive a reset; the reason when a file cannot be written.
+std::optional<std::string> put_program(const fs::path& workspace, Lang lang,
+                                       const ProgramFiles& files) {
+    remove_program_files(workspace, lang);
+    return write_program_files(files, workspace);
 }
 
 // The program of the workspace before the first pending step; `error` says why not.
-std::optional<std::string> start_program(const PendingChain& pending, const RunSettings& settings,
-                                         std::string& error) {
+std::optional<ProgramFiles> start_program(const PendingChain& pending, const RunSettings& settings,
+                                          std::string& error) {
     const Chain& chain = *pending.chain;
     const Lang lang = arm_lang(pending.unit.arm);
     if (pending.from_saved && pending.first_step > 1) {
         const Planned previous = step_planned(pending.unit, chain.steps[pending.first_step - 2]);
-        const fs::path saved = saved_program_path(settings, previous, lang);
-        std::optional<std::string> program = read_file(saved);
-        if (!program) {
+        const bool directory = chain.form(lang) == ProgramForm::directory;
+        const fs::path saved = directory ? saved_program_dir(settings, previous)
+                                         : saved_program_path(settings, previous, lang);
+        std::optional<ProgramFiles> program;
+        if (directory) {
+            program = read_program_files(saved, lang);
+        } else if (std::optional<std::string> text = read_file(saved)) {
+            program = ProgramFiles{{std::string(source_name(lang)), std::move(*text)}};
+        }
+        if (!program || program->empty()) {
             error = "cannot read the saved program " + display_path(saved) + " of " + previous.key;
+            return std::nullopt;
         }
         return program;
     }
-    return chain_state(chain, lang, pending.first_step - 1, &error);
+    std::optional<Program> state = chain_program(chain, lang, pending.first_step - 1, &error);
+    if (!state) {
+        return std::nullopt;
+    }
+    return std::move(state->files);
 }
 
 // A step that ended without green: the workspace program becomes state_k.
 std::optional<std::string> reset_program(const Chain& chain, Lang lang, std::size_t step,
                                          const fs::path& workspace) {
     std::string error;
-    const std::optional<std::string> state = chain_state(chain, lang, step, &error);
+    const std::optional<Program> state = chain_program(chain, lang, step, &error);
     if (!state) {
         return error;
     }
-    if (!write_file(program_path(workspace, lang), *state)) {
+    if (put_program(workspace, lang, state->files)) {
         return "cannot reset the workspace program to state_" + std::to_string(step);
     }
     return std::nullopt;
@@ -85,8 +85,12 @@ std::optional<std::string> run_steps(const PendingChain& pending, const RunSetti
         RunRecord record = run_step(step.task, planned, workspace);
         record.chain = ChainFields{chain.id, index + 1, after_reset, carried_failed(step, record)};
         // The saved program comes first and before any reset. Without it there is no
-        // record, so a resume runs the step again instead of missing its program.
-        if (std::optional<std::string> saved = save_program(settings, planned, lang, workspace)) {
+        // record, so a resume runs the step again instead of missing its program. A
+        // workspace program that cannot be read stops the unit the same way.
+        const ProgramForm form = chain.form(lang);
+        if (std::optional<std::string> saved =
+                save_program(settings, planned, lang, form, workspace,
+                             read_session_program(workspace, lang, form))) {
             return saved;
         }
         std::optional<std::string> reset;
@@ -160,20 +164,23 @@ std::vector<std::string> carried_failed(const ChainStep& step, const RunRecord& 
     return names;
 }
 
-std::optional<std::string> chain_state(const Chain& chain, Lang lang, std::size_t k,
-                                       std::string* error) {
+std::optional<Program> chain_program(const Chain& chain, Lang lang, std::size_t k,
+                                     std::string* error) {
     std::string unused;
     std::string& reason = error != nullptr ? *error : unused;
-    std::optional<std::string> state =
-        read_corpus_text(chain.project_dir / std::string(source_name(lang)));
+    std::vector<std::string> problems;
+    std::optional<Program> state = read_program(chain.project_dir, lang, problems);
     if (!state) {
         reason = "cannot read the program of the project '" + chain.project + "'";
         return std::nullopt;
     }
     for (std::size_t index = 0; index < k && index < chain.steps.size(); ++index) {
-        std::string why;
-        std::optional<std::string> next = apply_step(*state, chain.steps[index], lang, &why);
+        ApplyFailure failure;
+        std::optional<Program> next = apply_step(*state, chain.steps[index], lang, &failure);
         if (!next) {
+            const std::string why = state->form == ProgramForm::directory
+                                        ? display_path(failure.path) + ": " + failure.reason
+                                        : failure.reason;
             reason = "the reference edits of " + chain.steps[index].task.id + " do not apply: " + why;
             return std::nullopt;
         }
@@ -182,14 +189,55 @@ std::optional<std::string> chain_state(const Chain& chain, Lang lang, std::size_
     return state;
 }
 
+std::optional<std::string> chain_state(const Chain& chain, Lang lang, std::size_t k,
+                                       std::string* error) {
+    const std::optional<Program> state = chain_program(chain, lang, k, error);
+    const std::string entry(source_name(lang));
+    if (!state || !state->files.contains(entry)) {
+        return std::nullopt;
+    }
+    return state->files.at(entry);
+}
+
 fs::path saved_program_path(const RunSettings& settings, const Planned& step, Lang lang) {
     return settings.transcripts / utf8_path(key_dir(step.key) + extension_of(lang));
+}
+
+fs::path saved_program_dir(const RunSettings& settings, const Planned& step) {
+    return settings.transcripts / utf8_path(key_dir(step.key));
+}
+
+std::optional<std::string> save_program(const RunSettings& settings, const Planned& step, Lang lang,
+                                        ProgramForm form, const fs::path& workspace,
+                                        const std::optional<ProgramFiles>& program) {
+    if (!program) {  // before any removal: the saved program of an earlier run stays
+        return "cannot read the workspace program " + display_path(workspace);
+    }
+    std::error_code ignored;
+    const bool directory = form == ProgramForm::directory;
+    const fs::path target =
+        directory ? saved_program_dir(settings, step) : saved_program_path(settings, step, lang);
+    if (directory) {
+        fs::remove_all(target, ignored);
+    }
+    if (program->empty()) {
+        fs::remove(target, ignored);
+        return std::nullopt;
+    }
+    fs::create_directories(directory ? target : target.parent_path(), ignored);
+    // The one-file form holds only main.<ext> (read_session_program).
+    const bool written = directory ? !write_program_files(*program, target).has_value()
+                                   : write_file(target, program->begin()->second);
+    if (!written) {
+        return "cannot write the saved program " + display_path(target);
+    }
+    return std::nullopt;
 }
 
 std::optional<std::string> run_chain_unit(const PendingChain& pending, const RunSettings& settings,
                                           const StepRunner& run_step, const StepSink& sink) {
     std::string error;
-    const std::optional<std::string> program = start_program(pending, settings, error);
+    const std::optional<ProgramFiles> program = start_program(pending, settings, error);
     if (!program) {
         return error;
     }
@@ -201,7 +249,7 @@ std::optional<std::string> run_chain_unit(const PendingChain& pending, const Run
     std::optional<std::string> failure;
     if (code) {
         failure = "cannot create the workspace " + display_path(workspace) + ": " + code.message();
-    } else if (!write_file(program_path(workspace, arm_lang(pending.unit.arm)), *program)) {
+    } else if (write_program_files(*program, workspace)) {
         failure = "cannot write the program into the workspace " + display_path(workspace);
     } else {
         failure = run_steps(pending, settings, workspace, run_step, sink);

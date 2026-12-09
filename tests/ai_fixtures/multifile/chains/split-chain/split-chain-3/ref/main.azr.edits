@@ -1,0 +1,11 @@
+<<<<<<< FIND
+    if command == "count" {
+        let count: Int64 = words.length() - 1
+=======
+    if command == "count" {
+        if words.length() == 1 {
+            print(text: "none")
+            return ExitCode.Success
+        }
+        let count: Int64 = words.length() - 1
+>>>>>>> REPLACE

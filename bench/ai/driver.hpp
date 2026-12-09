@@ -22,6 +22,7 @@
 
 #include "cases.hpp"
 #include "lang.hpp"
+#include "program.hpp"
 #include "stream.hpp"
 #include "tasks.hpp"
 
@@ -60,9 +61,12 @@ std::vector<std::string> claude_argv(const std::filesystem::path& claude, std::s
 // The first message: the parts of the plan in order, each ending in LF and
 // separated by one empty line. `description` is used for a brownfield task and
 // `reference` (the text of the reference the arm loads: Docs/reference/azri-compact.md
-// unless `run --reference` names another) for the AZRI arms.
+// unless `run --reference` names another) for the AZRI arms. `files`, when not null
+// and not empty, are the files of a directory-form program (brownfield): part 2 names
+// them and main.<ext> as the entry instead of the one file.
 std::string first_message(Arm arm, const Task& task, std::string_view description,
-                          std::string_view reference);
+                          std::string_view reference,
+                          const std::vector<std::string>* files = nullptr);
 
 // The hidden-case verdict on the workspace program after one round.
 struct Evaluation {
@@ -70,8 +74,21 @@ struct Evaluation {
     std::string build_output;
     std::vector<CaseResult> results;  // one per hidden case, in order; empty when not built
     std::size_t passed = 0;
+    // Over every file evaluated (read_session_program); none without a program file.
+    std::optional<std::size_t> program_lines{};
 };
 bool all_passed(const Evaluation& evaluation);
+
+// Builds a copy of the workspace program in `eval_dir` (never inside the workspace, so
+// the model never sees a hidden input) and runs the hidden cases. The program is
+// read_session_program of `form` (program.hpp): main.<ext> alone in the one-file form,
+// every program file in the directory form, so a run grades exactly what a chain step
+// saves and carries. It needs main.<ext>: without it (or with a file that cannot be
+// read) the build fails with "no main.<ext> in the workspace". A harness failure (not
+// the program's) is set in `harness_error` instead.
+Evaluation evaluate(Lang lang, ProgramForm form, const std::filesystem::path& workspace,
+                    const std::filesystem::path& eval_dir, const std::vector<Case>& hidden,
+                    const Toolchain& tools, std::string& harness_error);
 
 // The repair message after a round that did not pass: the build output, or at
 // most 3 failing cases (in hidden order) and the count of the rest.
@@ -184,6 +201,10 @@ struct RunRecord {
     DiagnosticCounts diagnostics;
     double seconds = 0;
     std::optional<ChainFields> chain;  // a chain step only; written after `diagnostics`
+    // The lines over every file the last round evaluated (`program_lines`, the last
+    // field; absent when no round found a program file): main.<ext> in the one-file
+    // form, every program file in the directory form (Evaluation::program_lines).
+    std::optional<std::size_t> program_lines{};
 };
 
 // The derived fields of a run record.

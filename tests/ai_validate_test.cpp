@@ -1,20 +1,20 @@
-// Tests of `azri_ai_bench validate` and `test` (bench/ai/commands.hpp) on the
-// fixture corpus tests/ai_fixtures/: a two-command "sum" program in AZRI,
-// Python and C++, one valid brownfield task (sum-count), one valid greenfield
-// task (green-reverse), and two deliberately invalid tasks: sum-base-passes
-// (the base already passes its hidden cases) and green-ref-fails (the reference
-// fails one). The chain gates 7-9 (bench/ai/chains.hpp) are tested on the fixture
-// chains of tests/ai_fixtures/chain_fixtures/ over the same project: sum-chain
-// (valid, 3 steps), bad-chain-json, bad-step-order, bad-carried (gate 8) and
-// bad-states (gate 9: a no-op step and a step whose edits do not pass). Builds
-// and workspaces live under `.scratch/ai_validate_test/` of the source tree and
-// are removed when the test ends.
+// Tests of `azri_ai_bench validate` (bench/ai/commands.hpp) on the fixture corpus
+// tests/ai_fixtures/: a two-command "sum" program in AZRI, Python and C++, one valid
+// brownfield task (sum-count), one valid greenfield task (green-reverse), and two
+// deliberately invalid tasks: sum-base-passes (the base already passes its hidden
+// cases) and green-ref-fails (the reference fails one). The chain gates 7-9
+// (bench/ai/chains.hpp) are tested on the fixture chains of
+// tests/ai_fixtures/chain_fixtures/ over the same project: sum-chain (valid, 3 steps),
+// bad-chain-json, bad-step-order, bad-carried (gate 8) and bad-states (gate 9: a no-op
+// step and a step whose edits do not pass). The directory form of B1 (program.hpp) is
+// tested on tests/ai_fixtures/multifile/: the project split, its task split-count and
+// the chain split-chain, and one test per new failure line. `test` and run_cases are
+// in tests/ai_test_command_test.cpp. Builds and workspaces live under
+// `.scratch/ai_validate_test/` of the source tree and are removed when the test ends.
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -26,11 +26,13 @@
 
 #include <doctest.h>
 
+#include "ai/chain_run.hpp"
 #include "ai/chains.hpp"
 #include "ai/commands.hpp"
 #include "ai/files.hpp"
 #include "ai/lang.hpp"
 #include "ai/process.hpp"
+#include "ai/program.hpp"
 #include "ai/tasks.hpp"
 #include "scratch_dir.hpp"
 
@@ -77,19 +79,6 @@ Outcome validate(const Scratch& scratch, const fs::path& root, std::size_t min_t
     std::ostringstream out;
     Outcome outcome;
     outcome.code = azri::ai::validate_command(options, out);
-    outcome.out = out.str();
-    return outcome;
-}
-
-Outcome run_test(Lang lang, const fs::path& cases, const fs::path& dir) {
-    azri::ai::TestOptions options;
-    options.lang = lang;
-    options.cases = cases;
-    options.dir = dir;
-    options.tools = azri::ai::default_toolchain();
-    std::ostringstream out;
-    Outcome outcome;
-    outcome.code = azri::ai::test_command(options, out);
     outcome.out = out.str();
     return outcome;
 }
@@ -664,138 +653,128 @@ TEST_CASE("validate runs of different parts and shards use their own scratch dir
     CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
-TEST_CASE("test prints pass lines and k/n passed, and exits 0 only when every case passed") {
-    const Scratch scratch;
-    const fs::path dir = scratch.directory() / "workspace";
-    fs::create_directories(dir);
-    fs::copy_file(fixtures() / "projects/sum/main.py", dir / "main.py");
-    const Outcome passing = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
-    CHECK(passing.out ==
-          "pass add-two\npass add-not-a-number\npass file-sum\npass file-missing\n"
-          "pass unknown-command\npass no-arguments\n6/6 passed\n");
-    CHECK(passing.code == 0);
-    CHECK_FALSE(fs::exists(dir / ".azri_ai_cases"));
-
-    const Outcome failing =
-        run_test(Lang::python, fixtures() / "tasks/sum-count/visible.json", dir);
-    CHECK(failing.out ==
-          "fail count-two\n"
-          "  expected exit 0, got 1\n"
-          "  expected stdout:\n"
-          "2\n"
-          "  actual stdout:\n"
-          "unknown command count\n"
-          "0/1 passed\n");
-    CHECK(failing.code == 1);
-}
-
-TEST_CASE("test prints build failed with the build output when the program does not build") {
-    const Scratch scratch;
-    const fs::path dir = scratch.directory() / "broken";
-    fs::create_directories(dir);
-    REQUIRE(azri::ai::write_file(dir / "main.py", "def broken(:\n"));
-    const Outcome outcome = run_test(Lang::python, fixtures() / "projects/sum/cases.json", dir);
-    CHECK(outcome.out.starts_with("build failed\n"));
-    CHECK(outcome.out.find("SyntaxError") != std::string::npos);
-    CHECK(outcome.out.find("passed") == std::string::npos);
-    CHECK(outcome.code == 1);
-    const Outcome unreadable = run_test(Lang::python, dir / "absent.json", dir);
-    CHECK(unreadable.out.starts_with("invalid "));
-    CHECK(unreadable.code == 2);
-}
+// ---- B1: directory-form programs (tests/ai_fixtures/multifile) ----
 
 namespace {
 
-// Runs one case on a python program whose source is `source`. The case gets
-// `args` and expects `want_stdout` and `want_exit`; `timeout` bounds each run.
-// Returns the single result.
-azri::ai::CaseResult run_one(const Scratch& scratch, const std::string& source,
-                             std::vector<std::string> args, std::string want_stdout, int want_exit,
-                             std::chrono::milliseconds timeout) {
-    const fs::path dir = scratch.directory() / "program";
-    fs::create_directories(dir);
-    REQUIRE(azri::ai::write_file(dir / "main.py", source));
-    azri::ai::Case item;
-    item.name = "probe";
-    item.args = std::move(args);
-    item.stdout_text = std::move(want_stdout);
-    item.exit_code = want_exit;
-    const std::vector<azri::ai::CaseResult> results =
-        azri::ai::run_cases(Lang::python, dir, {item}, azri::ai::default_toolchain(),
-                            scratch.directory() / "cases", timeout);
-    REQUIRE(results.size() == 1);
-    return results.front();
+fs::path multifile() {
+    return fixtures() / "multifile";
 }
 
-std::size_t line_count(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::size_t count = 0;
-    std::string line;
-    while (std::getline(in, line)) {
-        ++count;
+// A scratch corpus under `folder`: the project split of the multifile fixtures, and
+// its task split-count when `with_task`; no chains.
+fs::path split_corpus(const Scratch& scratch, const std::string& folder, bool with_task) {
+    const fs::path corpus = scratch.directory() / folder;
+    fs::create_directories(corpus / "tasks");
+    fs::copy(multifile() / "projects", corpus / "projects", fs::copy_options::recursive);
+    if (with_task) {
+        fs::copy(multifile() / "tasks/split-count", corpus / "tasks/split-count",
+                 fs::copy_options::recursive);
     }
-    return count;
+    return corpus;
 }
-
-// Every run appends a line to the file named by argv[1] before doing anything else.
-const char* const logging_prefix =
-    "import sys, time, os\n"
-    "with open(sys.argv[1], 'a') as f:\n"
-    "    f.write('run\\n')\n";
 
 }  // namespace
 
-// The timeout is 5 s because a Python start on a loaded Windows host can take more than 1 s,
-// and the log line is written only after the interpreter has started.
-TEST_CASE("run_cases runs a program that never ends exactly twice and reports timeout") {
+TEST_CASE("multifile validate passes a directory-form project, task and chain in gates 1-9") {
     const Scratch scratch;
-    const fs::path log = scratch.directory() / "runs.log";
-    const azri::ai::CaseResult result =
-        run_one(scratch, std::string(logging_prefix) + "time.sleep(60)\n",
-                {azri::ai::path_utf8(log)}, "", 0, std::chrono::milliseconds(5000));
-    CHECK_FALSE(result.passed);
-    CHECK(result.timed_out);
-    CHECK(result.reason == "timeout");
-    CHECK(line_count(log) == 2);
+    const Outcome outcome = validate(scratch, multifile());
+    CHECK(outcome.out == "1 projects, 1 tasks, 1 chains valid\n");
+    CHECK(outcome.code == 0);
+    CHECK_FALSE(fs::exists(scratch.directory() / "build"));
 }
 
-TEST_CASE("run_cases runs a program that exited by itself exactly once") {
-    const Scratch scratch;
-    const fs::path log = scratch.directory() / "runs.log";
-    const std::string source = std::string(logging_prefix) + "print('hello')\nsys.exit(3)\n";
-    const azri::ai::CaseResult wrong_exit = run_one(
-        scratch, source, {azri::ai::path_utf8(log)}, "hello\n", 0, std::chrono::milliseconds(5000));
-    CHECK_FALSE(wrong_exit.passed);
-    CHECK(wrong_exit.reason == "exit 3, want 0");
-    CHECK(line_count(log) == 1);
-
-    fs::remove(log);
-    const azri::ai::CaseResult wrong_text = run_one(
-        scratch, source, {azri::ai::path_utf8(log)}, "bye\n", 3, std::chrono::milliseconds(5000));
-    CHECK_FALSE(wrong_text.passed);
-    CHECK(wrong_text.reason == "stdout differs");
-    CHECK(line_count(log) == 1);
-
-    fs::remove(log);
-    const azri::ai::CaseResult exit_first = run_one(
-        scratch, source, {azri::ai::path_utf8(log)}, "bye\n", 0, std::chrono::milliseconds(5000));
-    CHECK(exit_first.reason == "exit 3, want 0");
-    CHECK(line_count(log) == 1);
+TEST_CASE("multifile states apply a step's .new and .edits files in name order") {
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(multifile(), &errors);
+    REQUIRE(corpus.has_value());
+    CHECK(errors.empty());
+    const azri::ai::Project& split = corpus->projects.at(0);
+    CHECK(split.form(Lang::azri) == azri::ai::ProgramForm::one_file);
+    CHECK(split.form(Lang::python) == azri::ai::ProgramForm::directory);
+    CHECK(split.form(Lang::cpp) == azri::ai::ProgramForm::directory);
+    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(multifile(), *corpus, &errors);
+    REQUIRE(chains.size() == 1);
+    CHECK(errors.empty());
+    std::string error;
+    const std::optional<azri::ai::Program> state = azri::ai::chain_program(chains[0], Lang::cpp, 2, &error);
+    REQUIRE_MESSAGE(state.has_value(), error);
+    std::vector<std::string> names;
+    for (const auto& [name, text] : state->files) {
+        names.push_back(name);
+    }
+    CHECK(names == std::vector<std::string>{"arith.cpp", "arith.hpp", "count.cpp", "count.hpp", "main.cpp"});
+    CHECK(state->files.at("arith.hpp").find("first_word") != std::string::npos);
 }
 
-TEST_CASE("run_cases passes a program that times out only on its first run") {
+TEST_CASE("multifile validate prints both forms, a missing entry and a foreign file") {
     const Scratch scratch;
-    const fs::path log = scratch.directory() / "runs.log";
-    const fs::path marker = scratch.directory() / "marker";
-    const std::string source = std::string(logging_prefix) +
-                               "if not os.path.exists(sys.argv[2]):\n"
-                               "    open(sys.argv[2], 'w').close()\n"
-                               "    time.sleep(60)\n"
-                               "print('ok')\n";
-    const azri::ai::CaseResult result =
-        run_one(scratch, source, {azri::ai::path_utf8(log), azri::ai::path_utf8(marker)}, "ok\n", 0,
-                std::chrono::milliseconds(5000));
-    CHECK(result.passed);
-    CHECK(result.reason.empty());
-    CHECK(line_count(log) == 2);
+    const fs::path projects = scratch.directory() / "forms/projects";
+    fs::create_directories(scratch.directory() / "forms/tasks");
+    fs::create_directories(projects);
+    for (const char* name : {"both", "entry", "foreign"}) {
+        fs::copy(multifile() / "projects/split", projects / name, fs::copy_options::recursive);
+    }
+    REQUIRE(azri::ai::write_file(projects / "both/main.py", "print(1)\n"));
+    fs::remove(projects / "entry/cpp/main.cpp");
+    REQUIRE(azri::ai::write_file(projects / "foreign/python/notes.txt", "x\n"));
+    const Outcome outcome = validate(scratch, projects.parent_path(), 0, 0, ValidatePart::tasks);
+    CHECK(outcome.out ==
+          invalid_line(projects / "both/python", "both forms present (python/ and main.py)") +
+              invalid_line(projects / "entry/cpp/main.cpp", "missing") +
+              invalid_line(projects / "foreign/python/notes.txt", "not a python program file (.py)"));
+    CHECK(outcome.code == 1);
+}
+
+TEST_CASE("multifile validate prints a .new file that exists and an .edits file for a missing file") {
+    const Scratch scratch;
+    const fs::path ref = split_corpus(scratch, "changes", true) / "tasks/split-count/ref";
+    REQUIRE(azri::ai::write_file(ref / "python/arith.py.new", "VALUE = 1\n"));
+    REQUIRE(azri::ai::write_file(ref / "cpp/gone.cpp.edits",
+                                 "<<<<<<< FIND\nx\n=======\ny\n>>>>>>> REPLACE\n"));
+    const Outcome outcome = validate(scratch, ref.parent_path().parent_path().parent_path(), 0, 0,
+                                     ValidatePart::tasks);
+    CHECK(outcome.out == invalid_line(ref / "python/arith.py.new", "arith.py already exists") +
+                             invalid_line(ref / "cpp/gone.cpp.edits", "gone.cpp does not exist"));
+    CHECK(outcome.code == 1);
+}
+
+TEST_CASE("multifile validate bounds a directory-form program at 12000 lines over all files") {
+    const Scratch scratch;
+    const fs::path python = split_corpus(scratch, "big", false) / "projects/split/python";
+    std::string big;
+    for (int line = 0; line < 12000; ++line) {
+        big += "VALUE = 0\n";
+    }
+    REQUIRE(azri::ai::write_file(python / "big.py", big));
+    std::size_t lines = 0;
+    for (const char* file : {"arith.py", "big.py", "main.py"}) {
+        lines += azri::ai::count_lines(azri::ai::read_corpus_text(python / file).value_or(""));
+    }
+    const Outcome outcome =
+        validate(scratch, scratch.directory() / "big", 0, 0, ValidatePart::tasks);
+    CHECK(outcome.out == invalid_line(python, "has " + std::to_string(lines) +
+                                                  " lines, not between 1 and 12000"));
+    CHECK(outcome.code == 1);
+}
+
+// Two small .azr files and a lowered limit, so no multi-module AZRI program has to
+// build (before M1-2 `azri check main.azr` may or may not accept the directory): only
+// the two size lines are asserted.
+TEST_CASE("multifile validate names each .azr file over max_azri_lines") {
+    const Scratch scratch;
+    const fs::path project = split_corpus(scratch, "azr", false) / "projects/split";
+    fs::create_directories(project / "azri");
+    fs::rename(project / "main.azr", project / "azri/main.azr");
+    REQUIRE(azri::ai::write_file(project / "azri/helper.azr", "module Helper\n\n// small\n"));
+    const std::size_t main_lines =
+        azri::ai::count_lines(azri::ai::read_corpus_text(project / "azri/main.azr").value_or(""));
+    const Outcome outcome =
+        validate(scratch, scratch.directory() / "azr", 0, 0, ValidatePart::tasks, 2);
+    CHECK(outcome.code == 1);
+    CHECK(outcome.out.find(invalid_line(project / "azri/helper.azr", "has 3 lines, more than 2")) !=
+          std::string::npos);
+    CHECK(outcome.out.find(invalid_line(project / "azri/main.azr",
+                                        "has " + std::to_string(main_lines) +
+                                            " lines, more than 2")) != std::string::npos);
 }

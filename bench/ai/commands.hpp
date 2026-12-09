@@ -14,12 +14,14 @@
 #include <system_error>
 
 #include "lang.hpp"
+#include "program.hpp"
 
 namespace azri::ai {
 
-// The most lines a state_k of a chain may have in main.azr (the plan's line
-// budget: 40 lines below AZ-E0704's 800 for a model's own style). Every language
-// is also held to the 2000-line project limit.
+// The most lines a state_k of a chain may have in main.azr, and every single .azr
+// file of a directory-form program in gate 1 and gate 9 (the plan's line budget: 40
+// lines below AZ-E0704's 800 for a model's own style). Every language is also held
+// to the program limit: 2000 lines one-file, 12000 directory form (program.hpp).
 inline constexpr std::size_t max_azri_state_lines = 760;
 
 // Which gates `validate` runs: `tasks` is gates 1-6, `chains` is gates 1 and 7-9,
@@ -84,7 +86,8 @@ struct ValidateOptions {
     std::filesystem::path root = "bench/ai";
     std::size_t min_lines = 500;
     std::size_t min_tasks = 0;
-    // The line limit of a chain state's main.azr (gate 9); tests lower it.
+    // The line limit of a chain state's main.azr (gate 9) and of each .azr file of a
+    // directory-form program (gates 1 and 9); tests lower it.
     std::size_t max_azri_lines = max_azri_state_lines;
     ValidatePart part = ValidatePart::all;
     // Run only this shard of the `tasks` part (validate_command). Needs part `tasks`
@@ -140,14 +143,26 @@ struct TestOptions {
     Lang lang = Lang::azri;
     std::filesystem::path cases;
     std::filesystem::path dir = ".";
+    // The form of the task's project (`--form`); one-file when not given, which is
+    // greenfield and every test.sh written before the directory form existed.
+    ProgramForm form = ProgramForm::one_file;
     Toolchain tools;
 };
 
-// Builds the program in `dir`; on failure prints `build failed` and the build
+// The scratch directory of `test` below `dir`: a dot name, so it is never a program
+// file (list_program_files) and never part of a session's program.
+inline constexpr std::string_view test_scratch_name = ".azri_ai_test";
+
+// Judges exactly what the hidden evaluation judges: the session program of `dir`
+// (read_session_program with `form`; in the one-file form main.<ext> alone) is
+// copied to `dir`/.azri_ai_test, built and run there, and that directory is removed
+// afterwards. An unreadable case file prints `invalid <path>: <reason>` and returns
+// 2; a program file that cannot be read prints `cannot read the program` and
+// returns 2. Without main.<ext> it prints `build failed` and `no main.<ext> in the
+// workspace` and returns 1; a failed build prints `build failed` and the build
 // output cut to 8,000 bytes and returns 1. Otherwise prints `pass <name>` or a
 // `fail <name>` block per case, then `<k>/<n> passed`; returns 0 only when every
-// case passed. Cases run in `dir`/.azri_ai_cases, removed afterwards. An
-// unreadable case file prints `invalid <path>: <reason>` and returns 2.
+// case passed. Cases run in `dir`/.azri_ai_test/cases.
 int test_command(const TestOptions& options, std::ostream& out);
 
 }  // namespace azri::ai
