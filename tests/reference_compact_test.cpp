@@ -1,10 +1,14 @@
 // Guards of the compact language reference Docs/reference/azri-compact.md
 // (Docs/specs/2026-12-08-azri-compact-reference.md §3): every built-in name is
 // listed in it as inline code, and every `azri` fence is a complete module that
-// passes the front end. The byte budget is in reference_budget_test.cpp.
+// passes the front end. Fences that follow one another with only blank lines
+// between them are the modules of one program (Docs/specs/2026-12-08-azri-modules-m1.md
+// M1-5): each is written to its `<stem>.azr` in a scratch directory and the first
+// is the root. The byte budget is in reference_budget_test.cpp.
 
 #include <cctype>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <sstream>
@@ -16,7 +20,9 @@
 
 #include "azri/diag.hpp"
 #include "azri/driver.hpp"
+#include "azri/program.hpp"
 #include "azri/source.hpp"
+#include "scratch_dir.hpp"
 
 namespace {
 
@@ -71,10 +77,12 @@ const std::vector<std::string_view>& builtin_names() {
     return names;
 }
 
-// The bodies of the ```azri fences, each paired with its first line number.
+// The bodies of the ```azri fences, each paired with its first line number and whether only
+// blank lines separate it from the fence before it (the two are modules of one program).
 struct Fence {
     std::size_t line;
     std::string body;
+    bool joins_previous;
 };
 
 std::vector<Fence> azri_fences(const std::string& text) {
@@ -83,17 +91,21 @@ std::vector<Fence> azri_fences(const std::string& text) {
     std::string line;
     std::size_t number = 0;
     bool inside = false;
-    Fence current{0, {}};
+    bool only_blank_since_fence = false;
+    Fence current{0, {}, false};
     while (std::getline(lines, line)) {
         ++number;
         if (!inside && line == "```azri") {
             inside = true;
-            current = Fence{number, {}};
+            current = Fence{number, {}, only_blank_since_fence};
         } else if (inside && line == "```") {
             inside = false;
             fences.push_back(current);
+            only_blank_since_fence = true;
         } else if (inside) {
             current.body += line + "\n";
+        } else if (!line.empty()) {
+            only_blank_since_fence = false;
         }
     }
     return fences;
@@ -134,21 +146,58 @@ void check_inline_code(const char* file) {
     }
 }
 
-// Every `azri` fence of `file` is a complete module that passes the front end under `options`.
+// One program of consecutive fences: each body is written to `<stem>.azr` in a scratch
+// directory and the first is the root, checked with its `use` lines followed. Every
+// diagnostic of every module of the program must be below error severity.
+void check_program_fences(const char* file, const std::vector<const Fence*>& group,
+                          const azri::CheckOptions& options) {
+    const azri_test::ScratchDir scratch("reference_compact_test");
+    std::string root_path;
+    for (const Fence* fence : group) {
+        const std::filesystem::path path = scratch.path() / (stem_of(fence->body) + ".azr");
+        REQUIRE_FALSE(std::filesystem::exists(path));
+        std::ofstream out(path, std::ios::binary);
+        REQUIRE(out.is_open());
+        out << fence->body;
+        if (root_path.empty()) {
+            root_path = path.generic_string();
+        }
+    }
+    const azri::SourceFile root(root_path, group.front()->body);
+    const azri::Program program = azri::check_program(root, azri::CheckMode::check, options);
+    // Each fence of the group is a module the root reaches by `use`; one it does not
+    // reach would never be checked.
+    CHECK_MESSAGE(program.modules.size() == group.size(),
+                  (std::string(file) + " azri fence at line " +
+                   std::to_string(group.front()->line) +
+                   ": a fence of this program is not reached by `use` from its first fence"));
+    for (const azri::ProgramModule& module : program.modules) {
+        for (const azri::Diagnostic& diagnostic : module.diagnostics) {
+            CHECK_MESSAGE(diagnostic.severity != azri::Severity::error,
+                          (std::string(file) + " azri fence at line " +
+                           std::to_string(group.front()->line) + ", module " + module.name + ": " +
+                           diagnostic.code + " " + diagnostic.message));
+        }
+    }
+    CHECK_FALSE(program.has_errors());
+}
+
+// Every `azri` fence of `file` is a complete module; fences that follow one another with only
+// blank lines between them are the modules of one program, rooted at the first. Each program
+// passes the front end under `options`.
 void check_fences(const char* file, const azri::CheckOptions& options) {
     const std::string text = doc_text(file);
     const std::vector<Fence> fences = azri_fences(text);
     // A text without an azri fence has nothing to check; fragments live in inline code.
+    std::vector<std::vector<const Fence*>> programs;
     for (const Fence& fence : fences) {
-        const azri::SourceFile source(stem_of(fence.body) + ".azr", fence.body);
-        const azri::CheckResult checked = azri::check_source(source, options);
-        for (const azri::Diagnostic& diagnostic : checked.diagnostics) {
-            CHECK_MESSAGE(diagnostic.severity != azri::Severity::error,
-                          (std::string(file) + " azri fence at line " +
-                           std::to_string(fence.line) + ": " + diagnostic.code + " " +
-                           diagnostic.message));
+        if (!fence.joins_previous || programs.empty()) {
+            programs.emplace_back();
         }
-        CHECK_FALSE(checked.has_errors());
+        programs.back().push_back(&fence);
+    }
+    for (const std::vector<const Fence*>& group : programs) {
+        check_program_fences(file, group, options);
     }
 }
 

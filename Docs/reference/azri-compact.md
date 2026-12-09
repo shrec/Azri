@@ -17,7 +17,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 
 ```text
 x,.. is comma-separated x; {x} repeat; [x] optional; bare words and . : , = -> => literal
-file = module TypeName NL {item NL}
+file = module TypeName NL {use TypeName NL} {item NL}
 item = fn ValueName "(" [p,..] ")" -> t NL clauses block
   | entry main "(" ")" -> ExitCode NL clauses block
   | struct TypeName "{" [p,..] "}" | enum TypeName "{" v,.. "}" | type TypeName = semantic t
@@ -99,7 +99,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 ### 5.1 Names
 
-- Module name = file stem, `_` parts capitalized (`word_count.azr`: `WordCount`) E0106. No imports. A local is visible from its declaration to block end, a binder in its arm.
+- Module name = file stem, `_` parts capitalized (`word_count.azr`: `WordCount`) E0106; other modules §5.7. A local is visible from its declaration to block end, a binder in its arm.
 - Unresolved name, field, method, variant E0201; duplicate item, field, variant, parameter, case label E0202; shadowing a visible local, parameter, binder, top-level item or built-in function E0203; unqualified user variant E0205. `entry main` is no value.
 
 ### 5.2 Typing
@@ -136,6 +136,42 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 ### 5.6 Entry, tests, limits
 
 - `azri run` needs exactly one `entry main() -> ExitCode` E0701. A test's name is a declared function E0206; a test without a case or a case without `expect` E0703. Over 800 lines per file E0704, over 80 statements per function or case E0705. An unreachable function: warning W0001.
+
+### 5.7 Modules
+
+- A program is the root file plus every module it reaches through `use`, all in the root's directory. `use Ledger` names `ledger.azr`; absent, or present only in another letter case, E0207 (fix: the one module within edit distance 2). `use` lines come one per line, sorted, after `module` and a blank line, then a blank line. A `use` cycle, a module using itself included, E0209.
+- An item of another module is written only qualified: `Ledger.post(..)`, `Ledger.Journal`, `Ledger.Kind.Income`. No alias, wildcard or unqualified import; an unqualified name only a used module declares stays E0201 (E0317 as a type; fix: qualify it). A second `use` of a module, or a top-level type named like a used module, E0202.
+- Items are private. `pub` before `fn` `struct` `enum` `type` exports it with every field and variant; `M.x` naming a private item E0208 (names the definition's `file:line`); `pub` before `entry`, `test` or a local E0101.
+- A `use` whose module no qualified name of the file names E0210 (fix: delete the line). In a module other than the root, a `pub` signature, field, payload or semantic base naming a private type E0211, and `entry main` E0212: it belongs in the root only.
+- Example, `main.azr` the root, then `ledger.azr`:
+
+```azri
+module Main
+
+use Ledger
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let posted: Ledger.Entry = Ledger.post(kind: Ledger.Kind.Income, amount: 5)
+    print(text: posted.amount.to_string())
+    return ExitCode.Success
+}
+```
+
+```azri
+module Ledger
+
+pub enum Kind { Income, Expense }
+
+pub struct Entry { kind: Kind, amount: Int64 }
+
+pub fn post(kind: Kind, amount: Int64) -> Entry
+effects: none
+{
+    return Entry { kind: kind, amount: amount }
+}
+```
 
 ## 6. Dynamic semantics
 
