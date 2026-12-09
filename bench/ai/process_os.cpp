@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cwchar>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -61,6 +63,24 @@ std::string quote_windows_argument(std::string_view argument) {
     quoted += '"';
     return quoted;
 }
+
+namespace {
+
+// Why an environment override cannot be used, or nullopt: a name is not empty and holds no
+// '=' or NUL, and a value holds no NUL (neither platform can pass them to a child).
+std::optional<std::string> environment_problem(const Environment& environment) {
+    for (const auto& [name, value] : environment) {
+        if (name.empty() || name.find_first_of(std::string_view("=\0", 2)) != std::string::npos) {
+            return "invalid environment variable name '" + name + "'";
+        }
+        if (value.find('\0') != std::string::npos) {
+            return "the value of the environment variable " + name + " holds a NUL byte";
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
 
 #ifdef _WIN32
 
@@ -153,9 +173,61 @@ std::wstring command_line(const std::vector<std::string>& argv) {
     return widen(line);
 }
 
-// Starts the child suspended, inheriting exactly its three pipe ends.
+// Case-insensitive comparison of two environment variable names.
+int compare_names(std::wstring_view first, std::wstring_view second) {
+    return CompareStringOrdinal(first.data(), static_cast<int>(first.size()), second.data(),
+                                static_cast<int>(second.size()), TRUE);
+}
+
+// A UTF-16 environment block: the parent's variables except those `overrides` names (an
+// override replaces a variable of the same name, compared case-insensitively), then the
+// overrides, sorted by name as CreateProcessW documents; each entry ends in NUL and so does
+// the block. False when the parent's environment cannot be read.
+bool environment_block(const Environment& overrides, std::wstring& block) {
+    struct Entry {
+        std::wstring name;
+        std::wstring text;
+    };
+    std::vector<Entry> entries;
+    std::vector<std::wstring> names;
+    for (const auto& item : overrides) {
+        names.push_back(widen(item.first));
+    }
+    wchar_t* const strings = GetEnvironmentStringsW();
+    if (strings == nullptr) {
+        return false;
+    }
+    for (const wchar_t* cursor = strings; *cursor != L'\0'; cursor += std::wcslen(cursor) + 1) {
+        const std::wstring_view text(cursor);
+        // A name may itself start with '=' (the per-drive directories "=C:").
+        const std::wstring_view name = text.substr(0, text.find(L'=', 1));
+        const bool replaced = std::any_of(names.begin(), names.end(), [name](const std::wstring& other) {
+            return compare_names(name, other) == CSTR_EQUAL;
+        });
+        if (!replaced) {
+            entries.push_back(Entry{std::wstring(name), std::wstring(text)});
+        }
+    }
+    FreeEnvironmentStringsW(strings);
+    for (std::size_t index = 0; index < overrides.size(); ++index) {
+        entries.push_back(Entry{names[index], names[index] + L"=" + widen(overrides[index].second)});
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& first, const Entry& second) {
+        return compare_names(first.name, second.name) == CSTR_LESS_THAN;
+    });
+    block.clear();
+    for (const Entry& entry : entries) {
+        block += entry.text;
+        block += L'\0';
+    }
+    block += L'\0';
+    return true;
+}
+
+// Starts the child suspended, inheriting exactly its three pipe ends. `environment` is the
+// child's whole UTF-16 environment block, or empty for the parent's.
 bool create_suspended(std::wstring& line, const std::filesystem::path& cwd, PipeSet& pipes,
-                      PROCESS_INFORMATION& info, std::string* reason) {
+                      std::wstring& environment, PROCESS_INFORMATION& info, std::string* reason) {
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
     std::vector<unsigned char> storage(size);
@@ -179,8 +251,12 @@ bool create_suspended(std::wstring& line, const std::filesystem::path& cwd, Pipe
         startup.StartupInfo.hStdError = pipes.child_err;
         startup.lpAttributeList = attributes;
         const std::wstring directory = cwd.empty() ? std::wstring() : cwd.wstring();
-        const DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
-        ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, flags, nullptr,
+        DWORD flags = CREATE_SUSPENDED | CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT;
+        if (!environment.empty()) {
+            flags |= CREATE_UNICODE_ENVIRONMENT;
+        }
+        ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, flags,
+                            environment.empty() ? nullptr : environment.data(),
                             directory.empty() ? nullptr : directory.c_str(),
                             &startup.StartupInfo, &info) != 0;
         if (!ok) {
@@ -194,7 +270,7 @@ bool create_suspended(std::wstring& line, const std::filesystem::path& cwd, Pipe
 }  // namespace
 
 std::optional<Spawned> spawn(const std::vector<std::string>& argv, const std::filesystem::path& cwd,
-                             std::string* error) {
+                             std::string* error, const Environment& environment) {
     PipeSet pipes;
     HANDLE job = nullptr;
     const auto fail = [&](std::string reason) -> std::optional<Spawned> {
@@ -207,6 +283,9 @@ std::optional<Spawned> spawn(const std::vector<std::string>& argv, const std::fi
     };
     if (argv.empty()) {
         return fail("empty argv");
+    }
+    if (const std::optional<std::string> problem = environment_problem(environment)) {
+        return fail(*problem);
     }
     std::wstring line = command_line(argv);
     if (line.size() >= max_command_line) {
@@ -221,9 +300,13 @@ std::optional<Spawned> spawn(const std::vector<std::string>& argv, const std::fi
     if (job == nullptr) {
         return fail(windows_error("CreateJobObject"));
     }
+    std::wstring block;  // empty: the child inherits the parent's environment unchanged
+    if (!environment.empty() && !environment_block(environment, block)) {
+        return fail(windows_error("GetEnvironmentStringsW"));
+    }
     PROCESS_INFORMATION info{};
     std::string reason;
-    if (!create_suspended(line, cwd, pipes, info, &reason)) {
+    if (!create_suspended(line, cwd, pipes, block, info, &reason)) {
         return fail("cannot start " + argv.front() + ": " + reason);
     }
     pipes.close_child_ends();
@@ -336,10 +419,38 @@ void close_fd(int& fd) {
     }
 }
 
+// `environ` without the variables `overrides` names, then the overrides as NAME=value
+// (POSIX names are case sensitive). Empty without overrides: the child gets `environ` itself.
+std::vector<std::string> merged_environment(const Environment& overrides) {
+    std::vector<std::string> merged;
+    if (overrides.empty()) {
+        return merged;
+    }
+    for (char* const* entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+        const std::string_view text(*entry);
+        const std::string_view name = text.substr(0, text.find('='));
+        const bool replaced = std::any_of(overrides.begin(), overrides.end(),
+                                          [name](const auto& item) { return item.first == name; });
+        if (!replaced) {
+            merged.emplace_back(text);
+        }
+    }
+    for (const auto& [name, value] : overrides) {
+        merged.push_back(name + "=" + value);
+    }
+    return merged;
+}
+
 }  // namespace
 
 std::optional<Spawned> spawn(const std::vector<std::string>& argv, const std::filesystem::path& cwd,
-                             std::string* error) {
+                             std::string* error, const Environment& environment) {
+    if (const std::optional<std::string> problem = environment_problem(environment)) {
+        if (error != nullptr) {
+            *error = *problem;
+        }
+        return std::nullopt;
+    }
     ignore_sigpipe();
     int in_fds[2] = {-1, -1};
     int out_fds[2] = {-1, -1};
@@ -385,9 +496,17 @@ std::optional<Spawned> spawn(const std::vector<std::string>& argv, const std::fi
         pointers.push_back(const_cast<char*>(argument.c_str()));
     }
     pointers.push_back(nullptr);
+    // The parent's environment plus the overrides; without overrides `environ` itself.
+    const std::vector<std::string> own = merged_environment(environment);
+    std::vector<char*> variables;
+    for (const std::string& variable : own) {
+        variables.push_back(const_cast<char*>(variable.c_str()));
+    }
+    variables.push_back(nullptr);
+    char* const* const child_environment = environment.empty() ? environ : variables.data();
     pid_t pid = -1;
     const int status = posix_spawnp(&pid, pointers.front(), &actions, &attributes,
-                                    pointers.data(), environ);
+                                    pointers.data(), child_environment);
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     if (status != 0) {

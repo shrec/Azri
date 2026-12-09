@@ -79,9 +79,13 @@ std::optional<std::string> run_steps(const PendingChain& pending, const RunSetti
     const Chain& chain = *pending.chain;
     const Lang lang = arm_lang(pending.unit.arm);
     bool after_reset = pending.after_reset;
+    // The workspace program comes from the corpus (not from the model) at the first step and
+    // after a reset: azri-named-all converts it before the round 1 of that step.
+    bool corpus_program = !pending.from_saved;
     for (std::size_t index = pending.first_step - 1; index < chain.steps.size(); ++index) {
         const ChainStep& step = chain.steps[index];
-        const Planned planned = step_planned(pending.unit, step);
+        Planned planned = step_planned(pending.unit, step);
+        planned.starting_code = corpus_program;
         RunRecord record = run_step(step.task, planned, workspace);
         record.chain = ChainFields{chain.id, index + 1, after_reset, carried_failed(step, record)};
         // The saved program comes first and before any reset. Without it there is no
@@ -90,8 +94,10 @@ std::optional<std::string> run_steps(const PendingChain& pending, const RunSetti
             return saved;
         }
         std::optional<std::string> reset;
+        corpus_program = false;
         if (!step_green(record)) {
             after_reset = true;
+            corpus_program = true;
             reset = reset_program(chain, lang, index + 1, workspace);
         }
         sink(record);

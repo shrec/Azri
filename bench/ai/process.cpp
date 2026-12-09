@@ -65,11 +65,12 @@ fs::path utf8_path(std::string_view text) {
 }
 
 ProcessResult run_process(const std::vector<std::string>& argv, const fs::path& cwd,
-                          std::string_view stdin_text, std::chrono::milliseconds timeout) {
+                          std::string_view stdin_text, std::chrono::milliseconds timeout,
+                          const Environment& environment) {
     const auto start = std::chrono::steady_clock::now();
     ProcessResult result;
     std::string error;
-    std::optional<os::Spawned> spawned = os::spawn(prepare_argv(argv), cwd, &error);
+    std::optional<os::Spawned> spawned = os::spawn(prepare_argv(argv), cwd, &error, environment);
     if (!spawned) {
         result.err = error;
         result.seconds = seconds_since(start);
@@ -181,9 +182,10 @@ void Child::State::finish() {
 }
 
 std::optional<Child> Child::start(const std::vector<std::string>& argv, const fs::path& cwd,
-                                  std::string* error) {
+                                  std::string* error, const Environment& environment) {
     std::string reason;
-    std::optional<os::Spawned> spawned = os::spawn(prepare_argv(argv), cwd, &reason);
+    std::optional<os::Spawned> spawned =
+        os::spawn(prepare_argv(argv), cwd, &reason, environment);
     if (!spawned) {
         if (error != nullptr) {
             *error = reason;

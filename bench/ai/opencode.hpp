@@ -40,8 +40,10 @@ std::string opencode_json(Arm arm, const std::filesystem::path& azri);
 
 // `git init -q` in the workspace (opencode's project root is the nearest git
 // root, so external_directory: deny holds) and opencode.json. The reason on failure.
+// `environment` is set for the git child only (the run's call-rule environment).
 std::optional<std::string> prepare_opencode_workspace(const std::filesystem::path& workspace,
-                                                      Arm arm, const std::filesystem::path& azri);
+                                                      Arm arm, const std::filesystem::path& azri,
+                                                      const Environment& environment = {});
 
 // Creates an empty <work>/opencode-config and sets XDG_CONFIG_HOME to it in this
 // process, so every child opencode sees no global MCP server. The reason on failure.
@@ -70,10 +72,12 @@ std::optional<SessionTokens> read_export_tokens(std::string_view text);
 Usage usage_between(const SessionTokens& before, const SessionTokens& after);
 
 // The conversation of one run; each round is one `opencode run` process in `workspace`.
+// `environment` is set in each of those processes (and the token export), for this run only.
 std::unique_ptr<Conversation> opencode_conversation(const std::filesystem::path& opencode,
                                                     std::string_view model,
                                                     const std::filesystem::path& workspace,
                                                     std::ostream& transcript,
-                                                    DiagnosticCounts& diagnostics);
+                                                    DiagnosticCounts& diagnostics,
+                                                    const Environment& environment = {});
 
 }  // namespace azri::ai

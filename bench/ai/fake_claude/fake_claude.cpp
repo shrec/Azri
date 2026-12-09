@@ -6,8 +6,9 @@
 // into its cwd, when that directory exists, and then prints one `result` event
 // with fixed usage (10 + 20 + 30 input tokens, 5 output tokens). With
 // $AZRI_AI_FAKE_FIRST_MESSAGE set, it first writes the first stdin line to that file, so a
-// test can read the first message of the run. It exits 0 at
-// stdin EOF.
+// test can read the first message of the run. With $AZRI_AI_FAKE_ENV_FILE set, it writes
+// the value of $AZRI_CALL_RULE it was started with (or `<unset>`) to that file at start-up.
+// It exits 0 at stdin EOF.
 
 #include <cstddef>
 #include <cstdlib>
@@ -80,6 +81,13 @@ int main() {
     const char* const fake_dir = std::getenv("AZRI_AI_FAKE_DIR");
     const char* const steps = std::getenv("AZRI_AI_FAKE_STEPS");
     const char* const first_message = std::getenv("AZRI_AI_FAKE_FIRST_MESSAGE");
+    const char* const env_file = std::getenv("AZRI_AI_FAKE_ENV_FILE");
+    if (env_file != nullptr && *env_file != '\0') {
+        // What the model process sees of the call rule: the value, or `<unset>`.
+        const char* const rule = std::getenv("AZRI_CALL_RULE");
+        std::ofstream(env_file, std::ios::binary | std::ios::trunc)
+            << (rule == nullptr ? "<unset>" : rule) << '\n';
+    }
     fs::path base = fake_dir == nullptr ? fs::path() : fs::path(fake_dir);
     if (!base.empty() && steps != nullptr && *steps != '\0') {
         base /= "step" + std::to_string(process_number());

@@ -14,9 +14,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace azri::ai {
+
+// Variables (name, value) set in one child only, on top of the parent's environment: an
+// override replaces a variable of the same name (case-insensitively on Windows). The
+// parent's own environment is never changed. Empty: the child inherits it unchanged.
+using Environment = std::vector<std::pair<std::string, std::string>>;
 
 struct ProcessResult {
     int exit_code = -1;  // -1 when the child could not start or was killed on timeout
@@ -30,12 +36,14 @@ struct ProcessResult {
 // its stdin and closes it, and drains stdout and stderr concurrently. Each
 // captured stream keeps at most its first 64 MiB; the rest is read and dropped.
 ProcessResult run_process(const std::vector<std::string>& argv, const std::filesystem::path& cwd,
-                          std::string_view stdin_text, std::chrono::milliseconds timeout);
+                          std::string_view stdin_text, std::chrono::milliseconds timeout,
+                          const Environment& environment = {});
 
 class Child {  // long-lived child with line-oriented stdout (stream-json)
 public:
     static std::optional<Child> start(const std::vector<std::string>& argv,
-                                      const std::filesystem::path& cwd, std::string* error);
+                                      const std::filesystem::path& cwd, std::string* error,
+                                      const Environment& environment = {});
 
     Child(Child&& other) noexcept;
     Child& operator=(Child&& other) noexcept;

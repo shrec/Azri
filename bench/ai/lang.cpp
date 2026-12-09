@@ -70,7 +70,7 @@ CaseResult run_case(Lang lang, const fs::path& dir, const Case& item, const Tool
         }
     }
     const ProcessResult run = run_process(run_argv(lang, dir, tools, item.args), case_dir, {},
-                                          timeout);
+                                          timeout, tools.environment);
     result.exit_code = run.exit_code;
     result.timed_out = run.timed_out;
     result.start_failed = !run.timed_out && run.exit_code == -1;
@@ -153,7 +153,7 @@ BuildResult build(Lang lang, const fs::path& dir, const Toolchain& tools) {
                                              : "no " + std::string(lang_name(lang)) + " tool\n";
         return result;
     }
-    const ProcessResult run = run_process(argv, dir, {}, build_timeout);
+    const ProcessResult run = run_process(argv, dir, {}, build_timeout, tools.environment);
     result.output = run.out + run.err;
     if (run.timed_out) {
         result.output += "build timed out after 120 s\n";

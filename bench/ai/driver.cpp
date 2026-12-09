@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "azri/json.hpp"
+#include "call_rule.hpp"
 #include "files.hpp"
 #include "opencode.hpp"
 #include "process.hpp"
@@ -68,12 +69,6 @@ constexpr std::string_view last_line =
 
 std::string_view language_title(Lang lang) {
     return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
-}
-
-// The reference an AZRI arm reads: azri-compact always its own (compact_reference); every other
-// AZRI arm `reference`, which is azri-compact.md unless `run --reference` named another file.
-const std::string& reference_text(Arm arm, const RunSettings& settings) {
-    return arm == Arm::azri_compact ? settings.compact_reference : settings.reference;
 }
 
 double seconds_since(Clock::time_point start) {
@@ -363,13 +358,15 @@ std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, con
                                                 const fs::path& workspace, std::ostream& transcript,
                                                 DiagnosticCounts& diagnostics,
                                                 std::string& reason) {
+    // The model CLI and, through it, its tools get the rule of the arm (none for the others).
+    const Environment environment = arm_environment(planned.arm);
     if (!settings.opencode.empty()) {
         return opencode_conversation(settings.opencode, planned.model, workspace, transcript,
-                                     diagnostics);
+                                     diagnostics, environment);
     }
     std::optional<Child> child = Child::start(
         claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri), workspace,
-        &reason);
+        &reason, environment);
     if (!child) {
         reason = "claude did not start: " + reason;
         return nullptr;
@@ -395,6 +392,7 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         return;
     }
     const Lang lang = arm_lang(planned.arm);
+    const Toolchain tools = run_toolchain(planned.arm, settings.tools);  // build and grading env
     std::optional<std::string> failure;
     for (std::size_t round = 1; round <= max_rounds; ++round) {
         const RoundRead read =
@@ -404,8 +402,8 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             break;
         }
         std::string harness_error;
-        const Evaluation evaluation = evaluate(lang, paths.workspace, paths.eval_dir, task.hidden,
-                                               settings.tools, harness_error);
+        const Evaluation evaluation =
+            evaluate(lang, paths.workspace, paths.eval_dir, task.hidden, tools, harness_error);
         if (!harness_error.empty()) {
             failure = harness_error;
             break;
@@ -732,8 +730,15 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
         std::optional<std::string> failure =
             prepare_workspace(corpus, task, arm_lang(planned.arm), paths.workspace, settings,
                               unit_workspace != nullptr);
+        if (!failure && (unit_workspace == nullptr || planned.starting_code)) {
+            // azri-named-all: the starting code is converted before round 1 (not the model's own
+            // program of a later chain step); every other arm keeps it unchanged.
+            failure = convert_start_program(
+                planned.arm, paths.workspace / utf8_path(source_name(arm_lang(planned.arm))));
+        }
         if (!failure && !settings.opencode.empty()) {
-            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
+            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri,
+                                                 arm_environment(planned.arm));
         }
         if (failure) {
             fail_run(record, std::move(*failure));

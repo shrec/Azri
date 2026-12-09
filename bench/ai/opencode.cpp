@@ -42,12 +42,14 @@ struct Scan {
 class OpencodeConversation final : public Conversation {
 public:
     OpencodeConversation(fs::path opencode, std::string model, fs::path workspace,
-                         std::ostream& transcript, DiagnosticCounts& diagnostics)
+                         std::ostream& transcript, DiagnosticCounts& diagnostics,
+                         Environment environment)
         : opencode_(std::move(opencode)),
           model_(std::move(model)),
           workspace_(std::move(workspace)),
           transcript_(transcript),
-          diagnostics_(diagnostics) {}
+          diagnostics_(diagnostics),
+          environment_(std::move(environment)) {}
 
     RoundRead round(std::size_t number, std::string_view message,
                     Clock::time_point deadline) override {
@@ -57,7 +59,7 @@ public:
         // The message is on stdin and stdin is then closed; never a positional message.
         const ProcessResult run =
             run_process(opencode_run_argv(opencode_, model_, session_), workspace_, message,
-                        std::max(left, std::chrono::milliseconds(1)));
+                        std::max(left, std::chrono::milliseconds(1)), environment_);
         read.seconds = run.seconds;  // the process only, not the export below
         stderr_ = run.err;
         const Scan scan = take_output(run.out, number == 1);
@@ -126,7 +128,7 @@ private:
     // The round's usage is the difference of two cumulative exports.
     void export_tokens(std::int64_t turns, RoundRead& read) {
         const ProcessResult exported = run_process(opencode_export_argv(opencode_, session_),
-                                                   workspace_, {}, export_limit);
+                                                   workspace_, {}, export_limit, environment_);
         stderr_ = exported.err;
         std::optional<SessionTokens> now;
         if (exported.timed_out) {
@@ -151,6 +153,7 @@ private:
     fs::path workspace_;
     std::ostream& transcript_;
     DiagnosticCounts& diagnostics_;
+    Environment environment_;  // set in every process of the run (call-rule arms)
     std::string session_;
     SessionTokens tokens_;  // the last export: cumulative over the session
     std::string stderr_;    // of the last process that ran
@@ -219,8 +222,10 @@ std::string opencode_json(Arm arm, const fs::path& azri) {
 }
 
 std::optional<std::string> prepare_opencode_workspace(const fs::path& workspace, Arm arm,
-                                                      const fs::path& azri) {
-    const ProcessResult git = run_process({"git", "init", "-q"}, workspace, {}, git_limit);
+                                                      const fs::path& azri,
+                                                      const Environment& environment) {
+    const ProcessResult git =
+        run_process({"git", "init", "-q"}, workspace, {}, git_limit, environment);
     if (git.timed_out || git.exit_code != 0) {
         return "git init failed in the workspace (exit code " + std::to_string(git.exit_code) +
                "): " + cut(git.err, error_text_limit);
@@ -299,9 +304,10 @@ Usage usage_between(const SessionTokens& before, const SessionTokens& after) {
 std::unique_ptr<Conversation> opencode_conversation(const fs::path& opencode,
                                                     std::string_view model, const fs::path& workspace,
                                                     std::ostream& transcript,
-                                                    DiagnosticCounts& diagnostics) {
+                                                    DiagnosticCounts& diagnostics,
+                                                    const Environment& environment) {
     return std::make_unique<OpencodeConversation>(opencode, std::string(model), workspace,
-                                                  transcript, diagnostics);
+                                                  transcript, diagnostics, environment);
 }
 
 }  // namespace azri::ai
