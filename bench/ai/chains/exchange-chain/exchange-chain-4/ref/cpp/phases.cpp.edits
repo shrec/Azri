@@ -1,0 +1,5 @@
+<<<<<<< FIND
+        found->status = "triggered";
+=======
+        set_status(*found, "triggered");
+>>>>>>> REPLACE

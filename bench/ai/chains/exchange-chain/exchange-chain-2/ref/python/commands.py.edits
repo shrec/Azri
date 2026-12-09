@@ -1,0 +1,7 @@
+<<<<<<< FIND
+# numbered from 1.
+=======
+# numbered from 1. After each of its trades, a buy with a price and quantity left
+# reserves exactly what a new limit buy of its remaining quantity at its price would
+# reserve, and releases the rest at once.
+>>>>>>> REPLACE

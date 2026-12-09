@@ -1,0 +1,34 @@
+<<<<<<< FIND
+Options parse_options(const Args& args, std::size_t first, Int qty, Int price) {
+=======
+Options parse_options(const Args& args, std::size_t first, Int qty, Int price, bool mtl) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (sep == std::string::npos || !known || seen.contains(key)) {
+            throw Refused{"bad option " + token};
+        }
+=======
+        if (sep == std::string::npos || !known || seen.contains(key)) {
+            throw Refused{"bad option " + token};
+        }
+        if (mtl && key == "stop") {
+            throw Refused{"bad option " + token};
+        }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const Int price = args[3] == "market" ? 0 : number(args[3], price_bounds);
+    const Options options = parse_options(args, 4, qty, price);
+=======
+    const bool mtl = args[3] == "mtl";
+    const Int price = args[3] == "market" || mtl ? 0 : number(args[3], price_bounds);
+    const Options options = parse_options(args, 4, qty, price, mtl);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    order.expire = options.expire;
+=======
+    order.expire = options.expire;
+    order.mtl = mtl;
+>>>>>>> REPLACE

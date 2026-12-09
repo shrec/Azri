@@ -1,0 +1,28 @@
+<<<<<<< FIND
+def refusal(ex, order):
+=======
+def same_owner(ex, first, second):
+    """Whether the accounts of two orders have the same owner."""
+    return ex.accounts[first.account].owner == ex.accounts[second.account].owner
+
+
+def refusal(ex, order):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            if other.account != order.account:
+=======
+            if not same_owner(ex, other, order):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if resting.account == order.account:
+=======
+        if same_owner(ex, resting, order):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if buy.account == sell.account:
+=======
+        if same_owner(ex, buy, sell):
+>>>>>>> REPLACE

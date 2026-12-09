@@ -1,0 +1,8 @@
+<<<<<<< FIND
+struct Account {
+    std::string name;
+=======
+struct Account {
+    std::string name;
+    std::string owner;  // the owner's name; a new account is its own owner
+>>>>>>> REPLACE

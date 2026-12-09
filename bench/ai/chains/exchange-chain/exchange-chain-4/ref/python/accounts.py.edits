@@ -1,0 +1,13 @@
+<<<<<<< FIND
+from book import IN_BOOK, level_remove
+=======
+from book import IN_BOOK, level_remove, set_status
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    release(ex, order)
+    order.status = status
+=======
+    release(ex, order)
+    set_status(order, status)
+>>>>>>> REPLACE

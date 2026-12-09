@@ -1,0 +1,45 @@
+<<<<<<< FIND
+# stop-market (market and a stop).
+=======
+# stop-market (market and a stop).
+# The price may also be mtl, a market-to-limit order (kind market-to-limit): it takes
+# no tif, display or stop option and is a market order until its matching at
+# activation ends. Then, with quantity left after at least one trade, it becomes a GTC
+# limit order at the price of its last trade, reserving as a limit order of its
+# remaining quantity (a buy only when what it still reserves covers that; the rest is
+# released) and resting at the back of its level; otherwise it is cancelled.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def parse_options(tokens, qty, price):
+    options = {}
+    for token in tokens:
+        key, sep, value = token.partition("=")
+        if sep != "=" or key not in ("tif", "display", "stop", "expire") or key in options:
+            raise Refused(f"bad option {token}")
+=======
+def parse_options(tokens, qty, price, mtl):
+    options = {}
+    for token in tokens:
+        key, sep, value = token.partition("=")
+        if sep != "=" or key not in ("tif", "display", "stop", "expire") or key in options:
+            raise Refused(f"bad option {token}")
+        if mtl and key == "stop":
+            raise Refused(f"bad option {token}")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    price = 0 if args[3] == "market" else number(args[3], PRICE)
+    options = parse_options(args[4:], qty, price)
+=======
+    mtl = args[3] == "mtl"
+    price = 0 if args[3] in ("market", "mtl") else number(args[3], PRICE)
+    options = parse_options(args[4:], qty, price, mtl)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    order.expire = options.get("expire", 0)
+=======
+    order.expire = options.get("expire", 0)
+    order.mtl = mtl
+>>>>>>> REPLACE

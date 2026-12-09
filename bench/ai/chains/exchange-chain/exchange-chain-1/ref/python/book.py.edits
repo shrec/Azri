@@ -1,0 +1,10 @@
+<<<<<<< FIND
+class Account:
+    def __init__(self, name):
+        self.name = name
+=======
+class Account:
+    def __init__(self, name):
+        self.name = name
+        self.owner = name     # the owner's name; a new account is its own owner
+>>>>>>> REPLACE

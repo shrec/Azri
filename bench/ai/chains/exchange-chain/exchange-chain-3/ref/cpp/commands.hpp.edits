@@ -1,0 +1,11 @@
+<<<<<<< FIND
+// stop-market (market and a stop).
+=======
+// stop-market (market and a stop).
+// The price may also be mtl, a market-to-limit order (kind market-to-limit): it takes
+// no tif, display or stop option and is a market order until its matching at
+// activation ends. Then, with quantity left after at least one trade, it becomes a GTC
+// limit order at the price of its last trade, reserving as a limit order of its
+// remaining quantity (a buy only when what it still reserves covers that; the rest is
+// released) and resting at the back of its level; otherwise it is cancelled.
+>>>>>>> REPLACE

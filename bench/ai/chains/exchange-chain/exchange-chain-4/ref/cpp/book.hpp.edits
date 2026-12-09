@@ -1,0 +1,14 @@
+<<<<<<< FIND
+    std::string status = "new";
+=======
+    std::string status = "new";
+    std::vector<std::string> history{"new"};  // every status it has had, oldest first
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+bool is_open(const std::string& status);     // new, stop-waiting, resting, partially-filled
+=======
+// Every change of an order's status goes through here and is recorded in its history.
+void set_status(Order& order, const std::string& status);
+bool is_open(const std::string& status);     // new, stop-waiting, resting, partially-filled
+>>>>>>> REPLACE

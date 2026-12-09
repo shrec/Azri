@@ -1,0 +1,40 @@
+<<<<<<< FIND
+# account <name>: "ok". A new account: status active, debt 0. "account <name> exists".
+=======
+# account <name>: "ok". A new account: status active, debt 0. "account <name> exists".
+# owner <name> <owner>: "ok". <owner>, a name that need not be an account, becomes the
+#   owner of account <name>; a new account is its own owner (its name). Two orders are
+#   of one owner when their accounts have the same owner, and wherever these rules tell
+#   the accounts of two orders apart (self-trade prevention, fill-or-kill, the uncross),
+#   they tell their owners apart instead.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "account": ("account <name>", 2, 2),
+=======
+    "account": ("account <name>", 2, 2),
+    "owner": ("owner <name> <owner>", 3, 3),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    ex.accounts[args[0]] = Account(args[0])
+    out.append("ok")
+=======
+    ex.accounts[args[0]] = Account(args[0])
+    out.append("ok")
+
+
+def cmd_owner(session, args, out):
+    acct = account(session.ex, args[0])
+    if not is_name(args[1]):
+        raise Refused(f"bad name {args[1]}")
+    acct.owner = args[1]
+    out.append("ok")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "account": cmd_account,
+=======
+    "account": cmd_account,
+    "owner": cmd_owner,
+>>>>>>> REPLACE

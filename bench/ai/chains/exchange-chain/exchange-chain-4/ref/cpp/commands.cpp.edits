@@ -1,0 +1,41 @@
+<<<<<<< FIND
+    {"order", {"order <id>", 2, 2}},
+=======
+    {"order", {"order <id>", 2, 2}},
+    {"history", {"history <id>", 2, 2}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "rejected";
+=======
+        set_status(order, "rejected");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "stop-waiting";
+=======
+        set_status(order, "stop-waiting");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// The reports: book, trades, portfolio, order, audit.
+=======
+// The reports: book, trades, portfolio, order, history, audit.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (name == "order") {
+        out.push_back(order_line(order_of(ex, args[0])));
+    } else {
+=======
+    } else if (name == "order") {
+        out.push_back(order_line(order_of(ex, args[0])));
+    } else if (name == "history") {
+        const Order& order = order_of(ex, args[0]);
+        std::string line = "history " + std::to_string(order.id);
+        for (const std::string& status : order.history) {
+            line += " " + status;
+        }
+        out.push_back(line);
+    } else {
+>>>>>>> REPLACE

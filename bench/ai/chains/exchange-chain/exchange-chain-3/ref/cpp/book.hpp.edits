@@ -1,0 +1,6 @@
+<<<<<<< FIND
+    Int display = 0;   // 0 when it is not an iceberg
+=======
+    Int display = 0;   // 0 when it is not an iceberg
+    bool mtl = false;  // a market-to-limit order
+>>>>>>> REPLACE

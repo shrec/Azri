@@ -1,0 +1,10 @@
+<<<<<<< FIND
+std::string Order::kind() const {
+    if (stop > 0) {
+=======
+std::string Order::kind() const {
+    if (mtl) {
+        return "market-to-limit";
+    }
+    if (stop > 0) {
+>>>>>>> REPLACE

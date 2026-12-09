@@ -1,0 +1,11 @@
+<<<<<<< FIND
+from book import OPEN, open_orders
+=======
+from book import OPEN, open_orders, set_status
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        found.status = "triggered"
+=======
+        set_status(found, "triggered")
+>>>>>>> REPLACE

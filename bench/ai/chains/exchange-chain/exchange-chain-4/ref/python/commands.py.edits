@@ -1,0 +1,60 @@
+<<<<<<< FIND
+# book <sym>, trades, portfolio <name>, order <id>, audit: REPORTS.
+=======
+# book <sym>, trades, portfolio <name>, order <id>, history <id>, audit: REPORTS.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+#   <price>|market <status>"; qty is filled plus left.
+=======
+#   <price>|market <status>"; qty is filled plus left.
+# history <id>: "history <id> <status> ...", every status the order has had, oldest
+#   first: it starts new and gets each status it changes to, never the same one twice in
+#   a row; an amend that loses priority makes it new again before it re-enters. Every
+#   change of an order's status goes through one place, which records it.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+from book import IN_BOOK, OPEN, Account, Exchange, Instrument, Order, open_orders
+=======
+from book import IN_BOOK, OPEN, Account, Exchange, Instrument, Order, open_orders, set_status
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "order": ("order <id>", 2, 2),
+=======
+    "order": ("order <id>", 2, 2),
+    "history": ("history <id>", 2, 2),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "rejected"
+=======
+        set_status(order, "rejected")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "stop-waiting"
+=======
+        set_status(order, "stop-waiting")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def cmd_order_report(session, args, out):
+    out.append(order_line(order_of(session.ex, args[0])))
+=======
+def cmd_order_report(session, args, out):
+    out.append(order_line(order_of(session.ex, args[0])))
+
+
+def cmd_history(session, args, out):
+    order = order_of(session.ex, args[0])
+    out.append(f"history {order.id} " + " ".join(order.history))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "order": cmd_order_report,
+=======
+    "order": cmd_order_report,
+    "history": cmd_history,
+>>>>>>> REPLACE

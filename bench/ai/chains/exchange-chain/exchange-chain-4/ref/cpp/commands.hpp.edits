@@ -1,0 +1,15 @@
+<<<<<<< FIND
+// book <sym>, trades, portfolio <name>, order <id>, audit: REPORTS.
+=======
+// book <sym>, trades, portfolio <name>, order <id>, history <id>, audit: REPORTS.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+//   <price>|market <status>"; qty is filled plus left.
+=======
+//   <price>|market <status>"; qty is filled plus left.
+// history <id>: "history <id> <status> ...", every status the order has had, oldest
+//   first: it starts new and gets each status it changes to, never the same one twice in
+//   a row; an amend that loses priority makes it new again before it re-enters. Every
+//   change of an order's status goes through one place, which records it.
+>>>>>>> REPLACE

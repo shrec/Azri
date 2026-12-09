@@ -1,0 +1,19 @@
+<<<<<<< FIND
+        self.status = "new"
+=======
+        self.status = "new"
+        self.history = ["new"]  # every status it has had, oldest first
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def opposite(side):
+=======
+def set_status(order, status):
+    """Every change of an order's status goes through here and is recorded."""
+    if status != order.status:
+        order.status = status
+        order.history.append(status)
+
+
+def opposite(side):
+>>>>>>> REPLACE

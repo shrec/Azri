@@ -1,0 +1,36 @@
+<<<<<<< FIND
+    {"account", {"account <name>", 2, 2}},
+=======
+    {"account", {"account <name>", 2, 2}},
+    {"owner", {"owner <name> <owner>", 3, 3}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    Account acct;
+    acct.name = args[0];
+    ex.accounts[args[0]] = acct;
+    out.push_back("ok");
+}
+=======
+    Account acct;
+    acct.name = args[0];
+    acct.owner = args[0];
+    ex.accounts[args[0]] = acct;
+    out.push_back("ok");
+}
+
+void cmd_owner(Session& session, const Args& args, Lines& out) {
+    Account& acct = account(session.ex, args[0]);
+    if (!is_name(args[1])) {
+        throw Refused{"bad name " + args[1]};
+    }
+    acct.owner = args[1];
+    out.push_back("ok");
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        {"restore", cmd_restore},
+=======
+        {"restore", cmd_restore},       {"owner", cmd_owner},
+>>>>>>> REPLACE

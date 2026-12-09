@@ -1,0 +1,12 @@
+<<<<<<< FIND
+bool is_open(const std::string& status) {
+=======
+void set_status(Order& order, const std::string& status) {
+    if (status != order.status) {
+        order.status = status;
+        order.history.push_back(status);
+    }
+}
+
+bool is_open(const std::string& status) {
+>>>>>>> REPLACE

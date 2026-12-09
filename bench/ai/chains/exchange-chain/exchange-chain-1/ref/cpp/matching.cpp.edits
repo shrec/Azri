@@ -1,0 +1,32 @@
+<<<<<<< FIND
+namespace {
+
+// Why the account cannot activate `order` now, or nullopt.
+=======
+namespace {
+
+// Whether the accounts of two orders have the same owner.
+bool same_owner(const Exchange& ex, const Order& first, const Order& second) {
+    return ex.accounts.at(first.account).owner == ex.accounts.at(second.account).owner;
+}
+
+// Why the account cannot activate `order` now, or nullopt.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            if (other.account != order.account) {
+=======
+            if (!same_owner(ex, other, order)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (resting.account == order.account) {
+=======
+        if (same_owner(ex, resting, order)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (buy->account == sell->account) {
+=======
+        if (same_owner(ex, *buy, *sell)) {
+>>>>>>> REPLACE

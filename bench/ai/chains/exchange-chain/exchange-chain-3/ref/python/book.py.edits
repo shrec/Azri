@@ -1,0 +1,16 @@
+<<<<<<< FIND
+        self.display = 0      # 0 when it is not an iceberg
+=======
+        self.display = 0      # 0 when it is not an iceberg
+        self.mtl = False      # a market-to-limit order
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    def kind(self):
+        if self.stop > 0:
+=======
+    def kind(self):
+        if self.mtl:
+            return "market-to-limit"
+        if self.stop > 0:
+>>>>>>> REPLACE

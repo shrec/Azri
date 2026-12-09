@@ -1,0 +1,13 @@
+<<<<<<< FIND
+    buy.filled += qty
+    sell.filled += qty
+    inst.last = price
+=======
+    buy.filled += qty
+    sell.filled += qty
+    if buy.price > 0 and buy.remaining() > 0:
+        keep = reservation(inst, "buy", buy.price, buy.remaining())
+        add_reserved(buyer, "USD", keep - buy.reserved)
+        buy.reserved = keep
+    inst.last = price
+>>>>>>> REPLACE

@@ -1,0 +1,7 @@
+<<<<<<< FIND
+    release(ex, order);
+    order.status = status;
+=======
+    release(ex, order);
+    set_status(order, status);
+>>>>>>> REPLACE

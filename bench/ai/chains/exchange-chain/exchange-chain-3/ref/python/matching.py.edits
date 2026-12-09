@@ -1,0 +1,34 @@
+<<<<<<< FIND
+from accounts import available, buy_cost, close_order, release, reservation, reserve, settle
+=======
+from accounts import (add_reserved, available, buy_cost, close_order, release, reservation,
+                      reserve, settle)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def finish_entry(ex, inst, order, out):
+    """After matching: filled, resting at the back of its level, or cancelled; its line."""
+    if order.remaining() == 0:
+        close_order(ex, order, "filled")
+    elif order.price > 0 and order.tif == "GTC":
+=======
+def limit_from_market(ex, inst, order):
+    """A market-to-limit order with quantity left after a trade becomes a limit order at
+    the last trade price when what it reserves covers that; whether it did."""
+    if not order.mtl or order.price > 0 or order.filled == 0:
+        return False
+    need = reservation(inst, order.side, inst.last, order.remaining())
+    if need > order.reserved:
+        return False
+    add_reserved(ex.accounts[order.account], order.asset(), need - order.reserved)
+    order.reserved = need
+    order.price = inst.last
+    return True
+
+
+def finish_entry(ex, inst, order, out):
+    """After matching: filled, resting at the back of its level, or cancelled; its line."""
+    if order.remaining() == 0:
+        close_order(ex, order, "filled")
+    elif (order.price > 0 and order.tif == "GTC") or limit_from_market(ex, inst, order):
+>>>>>>> REPLACE

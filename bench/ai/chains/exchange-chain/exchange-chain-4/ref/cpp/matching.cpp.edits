@@ -1,0 +1,29 @@
+<<<<<<< FIND
+        order.status = "rejected";
+=======
+        set_status(order, "rejected");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = order.filled > 0 ? "partially-filled" : "resting";
+=======
+        set_status(order, order.filled > 0 ? "partially-filled" : "resting");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    resting.status = "partially-filled";
+=======
+    set_status(resting, "partially-filled");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                order->status = "partially-filled";
+=======
+                set_status(*order, "partially-filled");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    order.status = "new";
+=======
+    set_status(order, "new");
+>>>>>>> REPLACE

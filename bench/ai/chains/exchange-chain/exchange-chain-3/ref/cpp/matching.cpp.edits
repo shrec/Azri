@@ -1,0 +1,31 @@
+<<<<<<< FIND
+}  // namespace
+
+void activate(Exchange& ex, Order& order, Lines& out) {
+=======
+// A market-to-limit order with quantity left after a trade becomes a limit order at the
+// last trade price when what it reserves covers that; whether it did.
+bool limit_from_market(Exchange& ex, const Instrument& inst, Order& order) {
+    if (!order.mtl || order.price > 0 || order.filled == 0) {
+        return false;
+    }
+    const Int need = reservation(inst, order.side, inst.last, order.remaining());
+    if (need > order.reserved) {
+        return false;
+    }
+    add_reserved(ex.accounts.at(order.account), order.asset(), need - order.reserved);
+    order.reserved = need;
+    order.price = inst.last;
+    return true;
+}
+
+}  // namespace
+
+void activate(Exchange& ex, Order& order, Lines& out) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (order.price > 0 && order.tif == "GTC") {
+=======
+    } else if ((order.price > 0 && order.tif == "GTC") || limit_from_market(ex, inst, order)) {
+>>>>>>> REPLACE

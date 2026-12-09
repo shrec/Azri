@@ -1,0 +1,36 @@
+<<<<<<< FIND
+from book import best_price, crosses, first_order, level_add, level_remove, opposite, show
+=======
+from book import (best_price, crosses, first_order, level_add, level_remove, opposite,
+                  set_status, show)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "rejected"
+=======
+        set_status(order, "rejected")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.status = "partially-filled" if order.filled > 0 else "resting"
+=======
+        set_status(order, "partially-filled" if order.filled > 0 else "resting")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    resting.status = "partially-filled"
+=======
+    set_status(resting, "partially-filled")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                order.status = "partially-filled"
+=======
+                set_status(order, "partially-filled")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    order.status = "new"
+=======
+    set_status(order, "new")
+>>>>>>> REPLACE
