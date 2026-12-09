@@ -408,7 +408,8 @@ struct TestDecl {
 
 // `span` starts at `pub` when the item has it. `is_pub` is set only on `fn`,
 // `struct`, `enum` and `type` items (the parser reports AZ-E0101 for any other
-// `pub`); a one-file program treats `pub` as a no-op (modules, M1).
+// `pub`); only `pub` items are visible to the other modules of a program, and a
+// file checked on its own treats `pub` as a no-op (modules, M1).
 struct Item {
     Span span{};
     std::variant<FnDecl, EntryDecl, StructDecl, EnumDecl, TypeDecl, TestDecl> node;
@@ -425,7 +426,8 @@ struct UseDecl {
 
 // `file = [ NL ] "module" TypeName NL { use } { item }`. `module_name` is empty
 // when the module line is missing (the parser reported AZ-E0106). `uses` is in
-// source order; nothing resolves it yet (M1-2).
+// source order; the program loader (program.hpp) follows them, and a qualified
+// name `M.x` of a used module is one Identifier spelled `M.x` (parser.hpp).
 struct File {
     std::optional<Identifier> module_name;
     Span module_span{};

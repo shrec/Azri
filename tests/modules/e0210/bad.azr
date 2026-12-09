@@ -1,0 +1,9 @@
+module Bad
+
+use Ledger
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

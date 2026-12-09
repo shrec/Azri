@@ -1,0 +1,10 @@
+module Bad
+
+use Alpha
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Alpha.one().to_string())
+    return ExitCode.Success
+}

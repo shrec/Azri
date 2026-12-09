@@ -1,0 +1,11 @@
+module Unqualified
+
+use Ledger
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: zero().to_string())
+    print(text: Ledger.double(amount: 2).to_string())
+    return ExitCode.Success
+}

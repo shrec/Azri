@@ -1,0 +1,11 @@
+module TypeUnqualified
+
+use Shelf
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let page: Page = 1
+    print(text: Shelf.width().to_string())
+    return ExitCode.Success
+}

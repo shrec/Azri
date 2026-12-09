@@ -1,0 +1,9 @@
+module Loop
+
+use Loop
+
+pub fn four() -> Int64
+effects: none
+{
+    return Loop.four()
+}

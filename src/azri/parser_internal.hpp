@@ -142,11 +142,20 @@ public:
     void parse_type_args(ast::TypeExpr& type);
     ast::Pattern parse_pattern();
     std::optional<ast::Pattern> match_strict_pattern(std::size_t arrow);
+    // Modules (M1): `Module "." Name` at token `ahead`, where `Module` names a
+    // `use` line of this file and `Name` starts with a capital exactly when
+    // `capital` is set. take_qualified consumes it as one name, spelled
+    // `Module.Name`, whose span covers both parts.
+    bool at_qualified(std::size_t ahead, bool capital) const;
+    ast::Identifier take_qualified();
 
     // Context flags (§2 disambiguation rules).
     bool in_case_ = false;            // inside a test case body: AZ-E0110
     bool no_struct_literal_ = false;  // the expr right after if/while/match/for-in
     bool in_contract_ = false;        // inside a requires/ensures expression: `result` is the return value
+    // The module names of the `use` lines parsed so far (modules, M1). A file
+    // without `use` lines never forms a qualified name.
+    std::vector<std::string> modules_;
 
 private:
     const SourceFile& file_;

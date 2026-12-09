@@ -29,12 +29,18 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0110 | `expect` outside a test case, or `return` inside one | none |
 | AZ-E0111 | unfilled hole: `azri run` or `azri test` on a program that still has a hole (one per hole) | none |
 | AZ-E0112 | `hole` in a `requires:` or `ensures:` clause, or a `hole` statement that is not the last statement of a function body | none |
-| AZ-E0201 | unresolved name, field, method or variant | the single candidate within edit distance 2 |
-| AZ-E0202 | duplicate declaration, or a redeclared built-in name | none |
+| AZ-E0201 | unresolved name, field, method or variant; in a module of a program also `M.x` naming nothing of the used module `M`, and an unqualified name that only used modules declare | the single candidate within edit distance 2; an unqualified name that exactly one used module declares `pub`: qualify it (`M.x`) |
+| AZ-E0202 | duplicate declaration, or a redeclared built-in name; in a module of a program also a second `use` of one module, and a top-level type named like a used module | none |
 | AZ-E0203 | shadowing: a name reuses a visible or top-level name | none |
 | AZ-E0204 | identifier violates the naming shape | rename all occurrences, if collision-free |
 | AZ-E0205 | user enum variant not qualified | qualify it with its unique enum |
 | AZ-E0206 | test target is not a declared function | none |
+| AZ-E0207 | `use M` names a module whose file (`m.azr`, the inverse of the AZ-E0106 stem rule) does not exist or cannot be read in the root's directory, or is present there only under another letter case (`M.azr`; the message names the file found), on every platform alike; reported at the module name. The directory is listed once, up to 4096 entries; a larger one offers no fix and no letter-case check | the single module file of the directory within edit distance 2 |
+| AZ-E0208 | `M.x` names an item of the used module `M` that is not `pub`; the message gives the definition's `file:line` | none |
+| AZ-E0209 | the `use` graph has a cycle (a module using itself included); reported at the `use` line that closes it, the message lists the cycle's modules in order (`Alpha -> Beta -> Alpha`) | none |
+| AZ-E0210 | a `use` line whose module no qualified name of the file names | delete the line (the only `use` line with the blank line after it) |
+| AZ-E0211 | a `pub` item of a module other than the root names a private type of its module: a `pub` function's parameter or result, a `pub` struct's field, a `pub` enum's payload or a `pub` semantic type's base; the message gives the type's `file:line` | none |
+| AZ-E0212 | `entry main` in a module other than the root | none |
 | AZ-E0301 | type mismatch: expected and found types differ | `ref `, lossless `from`, or semantic `S.from` (§5.2), written `S.from(x: v)` |
 | AZ-E0302 | non-`Bool` condition or logic operand | none |
 | AZ-E0303 | operator or method not defined for the operand type; never used for logic operands (AZ-E0302) or for equality and ordering (AZ-E0304, AZ-E0318) | for `-L.m(...)` with a literal `L` (§1.4): `(-L).m(...)`; otherwise none |
@@ -51,7 +57,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0314 | non-`Unit` value discarded | prefix `let _: T = ` |
 | AZ-E0315 | `try` error type differs from the function's error type | append `.map_error(c: Enum.Variant)` when unique |
 | AZ-E0316 | `try` operand is not a `Result`/`Option`, or the kind differs from the return type | none |
-| AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | none |
+| AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | in a module of a program, an unknown type gets the AZ-E0201 fixes: an unqualified `T` that exactly one used module declares `pub`: qualify it (`M.T`); `M.T` that the used module `M` does not declare: the single `pub` type of `M` within edit distance 2; otherwise none |
 | AZ-E0318 | equality or ordering on a type that lacks it, including `contains` and `index_of` on a `Vector<T>` whose `T` has no `==` | none |
 | AZ-E0319 | invalid converter or converter reference | none |
 | AZ-E0320 | `result` in `requires`, or in `ensures` of a `Unit` function | none |
@@ -131,6 +137,7 @@ azri mcp   [<dir>]
 - `run` always performs the full check first and executes only when no error remains [spec]. `program-args` reach the program through `args()` [proposal].
 - `test` performs the full check first [spec: no mode skips the check], then runs every case of every test block in source order [proposal].
 - A hole is a task for `check` (AZ-H0001, §7.4) and a refusal for `run` and `test` (AZ-E0111) [proposal]. The hole report is the last stage, after layout, and runs only for a program without errors, so `azri fmt` and `check` never block on a hole.
+- The file a command names is the root of a program: the root plus every module it reaches through `use` lines, all in the root's directory (`use Ledger` names `ledger.azr`; modules, `Docs/specs/2026-12-08-azri-modules-m1.md` D1, D5) [proposal]. Each module is read and parsed once; loading belongs to the syntax stage (AZ-E0207, AZ-E0209). Every later stage runs over every module, dependencies first, and only when no module had an error in an earlier stage. Diagnostics are printed in one rendering per file, the root's first, so every line names its file; a diagnostic about an item of another module also gives the definition's `file:line` (D10). A root without `use` lines reads no other file and gives exactly the output of a one-file program. `run` and `test` check the program the same way; one of several modules that checks clean is then refused with one `azri:` line on stderr and exit 1, and no part of it runs, until lowering links several modules (M1-3).
 - `fmt` lexes and parses, then rewrites the file in place with the canonical layout only when the bytes differ, printing nothing; on a lexical or syntax error it leaves the file untouched [proposal].
 - The source path must end in `.azr` [spec: owner decision].
 - `skeleton` inserts the structure of a tested template into a function whose body is `hole`, deterministically; §8.5 is its contract [proposal].
@@ -142,7 +149,7 @@ azri mcp   [<dir>]
 | Code | Meaning | Tag |
 |---|---|---|
 | 0 | check: no errors. run: `main` returned `ExitCode.Success`. test: no failed case and at least one executed. fmt: done. `--version`. mcp: stdin ended. skeleton: inserted, or `--list` or `--show` printed | [proposal] |
-| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. mcp: stdout failed. skeleton: refused, nothing changed | [proposal]; "zero executed is not a pass" [spec §6.8] |
+| 1 | run: `main` returned `ExitCode.Failure`. test: a case failed, or zero cases executed. run, test: a program of several modules that checks clean, which they do not run yet (§8.1). mcp: stdout failed. skeleton: refused, nothing changed | [proposal]; "zero executed is not a pass" [spec §6.8] |
 | 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode; for skeleton also a template name that is not in the catalog | [proposal] |
 | 3 | at least one error diagnostic; nothing was executed | [proposal] |
 | 4 | runtime panic | [proposal] |

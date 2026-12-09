@@ -75,10 +75,19 @@ struct CallSite {
     bool converter = false;  // a `map_error` converter reference, not a call
 };
 
+// A call of a function of another module (M1) while its arguments are checked:
+// a diagnostic at the call or at one of its arguments names the definition's
+// `path:line` beside the use site (D10).
+struct ForeignCall {
+    std::string name;      // as written: `Ledger.post`
+    std::string location;  // `path:line` of the definition
+    std::vector<Span> spans;  // the call and each argument (label included or not)
+};
+
 class Checker {
 public:
     Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-            DiagnosticSink& sink, const CheckOptions& = {});
+            DiagnosticSink& sink, const CheckOptions& = {}, const ModuleTypes* imports = nullptr);
     TypedProgram run();
 
 private:
@@ -216,6 +225,11 @@ private:
     CallContext context_ = CallContext::body;
     bool in_ensures_ = false;
     std::vector<CallSite> sites_;
+
+    // Modules (M1): what the modules checked before this one give it; null for
+    // a file checked on its own.
+    const ModuleTypes* imports_ = nullptr;
+    std::optional<ForeignCall> foreign_call_;
 };
 
 // The variants a match over `type` must cover: (display name, payload type).

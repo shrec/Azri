@@ -55,6 +55,13 @@ TypedProgram check_types(const SourceFile& source, const ast::File& file,
     return checker.run();
 }
 
+TypedProgram check_module_types(const SourceFile& source, const ast::File& file,
+                                const ResolvedProgram& program, const ModuleTypes& imports,
+                                DiagnosticSink& sink, const CheckOptions& options) {
+    typecheck_detail::Checker checker(file, program, &source, sink, options, &imports);
+    return checker.run();
+}
+
 void report_missing_entry(const ast::File& file, const TypedProgram& typed, DiagnosticSink& sink) {
     if (typed.entry != nullptr) {
         return;
@@ -67,15 +74,21 @@ void report_missing_entry(const ast::File& file, const TypedProgram& typed, Diag
 namespace typecheck_detail {
 
 Checker::Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-                 DiagnosticSink& sink, const CheckOptions&)
+                 DiagnosticSink& sink, const CheckOptions&, const ModuleTypes* imports)
     : file_(file),
       program_(program),
       source_(source),
       sink_(sink),
-      error_(error_type()) {}
+      error_(error_type()),
+      imports_(imports) {}
 
+// The items of the used modules (M1) are known before this module's own.
 TypedProgram Checker::run() {
     out_.local_types.assign(program_.locals.size(), error_);
+    if (imports_ != nullptr) {
+        out_.functions.insert(imports_->functions.begin(), imports_->functions.end());
+        out_.members.insert(imports_->members.begin(), imports_->members.end());
+    }
     declare_types();
     for (const ast::Item& item : file_.items) {
         if (const auto* fn = std::get_if<ast::FnDecl>(&item.node)) {
@@ -493,6 +506,14 @@ void Checker::check_reachability() {
         if (site.caller != nullptr && (std::holds_alternative<ast::EntryDecl>(site.caller->node) ||
                                        std::holds_alternative<ast::TestDecl>(site.caller->node))) {
             reach(site.callee);
+        }
+    }
+    // A used module (M1): its `pub` functions are reached from the modules that use it.
+    if (imports_ != nullptr && !imports_->is_root) {
+        for (const ast::Item& item : file_.items) {
+            if (item.is_pub && std::holds_alternative<ast::FnDecl>(item.node)) {
+                reach(&item);
+            }
         }
     }
     while (!work.empty()) {

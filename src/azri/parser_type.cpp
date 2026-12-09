@@ -1,17 +1,41 @@
 // Type expressions and match patterns (reference §2).
 
+#include <algorithm>
 #include <utility>
 
 #include "azri/parser_internal.hpp"
 
 namespace azri::parser_detail {
 
-// `type = TypeName [ "<" type { "," type } ">" ]`. `follow` is the keyword the
-// enclosing production needs after the type (see expect_name).
+bool Parser::at_qualified(std::size_t ahead, bool capital) const {
+    const auto name_at = [this](std::size_t at) {
+        return kind(at) == TokenKind::identifier || kind(at) == TokenKind::reserved_word;
+    };
+    if (modules_.empty() || !name_at(ahead) || kind(ahead + 1) != TokenKind::dot ||
+        !name_at(ahead + 2)) {
+        return false;
+    }
+    const std::string_view head = text(peek(ahead).span);
+    if (std::find(modules_.begin(), modules_.end(), head) == modules_.end()) {
+        return false;
+    }
+    return starts_with_capital(text(peek(ahead + 2).span)) == capital;
+}
+
+ast::Identifier Parser::take_qualified() {
+    const Token module = advance();
+    advance();
+    const Token name = advance();
+    return ast::Identifier{std::string(text(module.span)) + "." + std::string(text(name.span)),
+                           Span{module.span.start, name.span.end}};
+}
+
+// `type = [ Module "." ] TypeName [ "<" type { "," type } ">" ]`. `follow` is
+// the keyword the enclosing production needs after the type (see expect_name).
 ast::TypeExpr Parser::parse_type(std::optional<TokenKind> follow) {
     ast::TypeExpr type;
     const std::uint32_t start = start_offset();
-    type.name = expect_name("a type", follow);
+    type.name = at_qualified(0, true) ? take_qualified() : expect_name("a type", follow);
     parse_type_args(type);
     type.span = span_from(start);
     return type;
@@ -79,14 +103,17 @@ std::optional<ast::Pattern> Parser::match_strict_pattern(std::size_t arrow) {
     const auto capital_at = [&](std::size_t ahead) {
         return name_at(ahead) && starts_with_capital(text(peek(ahead).span));
     };
-    if (!capital_at(0)) {
+    // `Module.Enum.Variant` (modules, M1): the enum is one qualified name.
+    const std::size_t lead =
+        at_qualified(0, true) && kind(3) == TokenKind::dot && capital_at(4) ? 2 : 0;
+    if (!capital_at(lead)) {
         return std::nullopt;
     }
-    const bool qualified = kind(1) == TokenKind::dot;
-    if (qualified && !capital_at(2)) {
+    const bool qualified = kind(lead + 1) == TokenKind::dot;
+    if (qualified && !capital_at(lead + 2)) {
         return std::nullopt;
     }
-    std::size_t length = qualified ? 3 : 1;
+    std::size_t length = lead + (qualified ? 3 : 1);
     const bool has_binder = kind(length) == TokenKind::lparen;
     if (has_binder) {
         const std::size_t inner = length + 1;
@@ -102,7 +129,7 @@ std::optional<ast::Pattern> Parser::match_strict_pattern(std::size_t arrow) {
     }
     ast::Pattern pattern;
     const std::uint32_t start = start_offset();
-    ast::Identifier first = expect_name("a variant");
+    ast::Identifier first = lead != 0 ? take_qualified() : expect_name("a variant");
     if (qualified) {
         advance();
         pattern.enum_name = std::move(first);

@@ -312,6 +312,29 @@ TypedProgram check_types(const SourceFile& source, const ast::File& file,
                          const ResolvedProgram& program, DiagnosticSink& sink,
                          const CheckOptions& options = {});
 
+// Modules (M1): what the checker of one module of a program takes from the
+// modules checked before it (dependencies first). Every type is spelled as the
+// checked module writes it (`Ledger.Journal`), so a call is checked against the
+// callee's `pub` signature exactly as within one file.
+struct ModuleTypes {
+    // The functions and member types of the items of the other modules.
+    std::unordered_map<const ast::Item*, FunctionInfo> functions;
+    std::unordered_map<const ast::Item*, std::vector<std::optional<Type>>> members;
+    // `path:line` of every item of the other modules: a diagnostic of a call to
+    // one of them names the definition beside the use site (D10).
+    std::unordered_map<const ast::Item*, std::string> locations;
+    // False for a module another module uses: its `pub` functions are reachable
+    // from those modules, so AZ-W0001 never reports them.
+    bool is_root = true;
+};
+
+// check_types of one module of a program. The seeded functions and members are
+// copied into the result, so it also answers for the items it uses. With empty
+// imports and `is_root` set it reports exactly what check_types reports.
+TypedProgram check_module_types(const SourceFile& source, const ast::File& file,
+                                const ResolvedProgram& program, const ModuleTypes& imports,
+                                DiagnosticSink& sink, const CheckOptions& options = {});
+
 // §5.7: `azri run` needs an `entry main`; reports AZ-E0701 when `typed` has
 // none. `check` and `test` never call it.
 void report_missing_entry(const ast::File& file, const TypedProgram& typed, DiagnosticSink& sink);

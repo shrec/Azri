@@ -1,0 +1,10 @@
+module Good
+
+use Gamma
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Gamma.three().to_string())
+    return ExitCode.Success
+}

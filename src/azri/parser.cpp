@@ -228,6 +228,7 @@ ast::File Parser::parse_file() {
             // A failed `use` line is skipped to its line end: the next line is parsed on.
             try {
                 out.uses.push_back(parse_use(item_seen));
+                modules_.push_back(out.uses.back().module.name);
             } catch (const ParseFailure&) {
                 sync_statement(start);
             }

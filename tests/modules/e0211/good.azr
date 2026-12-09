@@ -1,0 +1,10 @@
+module Good
+
+use Safe
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Safe.count().to_string())
+    return ExitCode.Success
+}

@@ -327,9 +327,12 @@ ResolvedProgram resolve(const SourceFile& source, const ast::File& file, Diagnos
 
 namespace detail {
 
-Resolver::Resolver(const ast::File& file, const SourceFile* source, DiagnosticSink& sink)
-    : file_(file), source_(source), sink_(sink) {}
+Resolver::Resolver(const ast::File& file, const SourceFile* source, DiagnosticSink& sink,
+                   const ModuleContext* context)
+    : file_(file), source_(source), sink_(sink), context_(context) {}
 
+// A module of a program (context_ set) first sees the `pub` items of the
+// modules it uses, and its `use` lines are checked after every name is seen.
 ResolvedProgram Resolver::run() {
     for (const std::string_view name : builtin_type_names) {
         result_.types.emplace(std::string(name),
@@ -338,11 +341,20 @@ ResolvedProgram Resolver::run() {
     if (file_.module_name) {
         result_.module_name = file_.module_name->name;
     }
+    if (context_ != nullptr) {
+        declare_imports();
+    }
     declare_top_level();
+    if (context_ != nullptr) {
+        check_module_rules();
+    }
     for (const ast::Item& item : file_.items) {
         walk_item(item);
     }
     report_names();
+    if (context_ != nullptr) {
+        report_unused_uses();
+    }
     return std::move(result_);
 }
 
@@ -492,13 +504,25 @@ void Resolver::check_case_label(const ast::TestCase& test_case,
 }
 
 // A type expression: its name resolves in the type namespace, its arguments
-// recursively. An unknown name is AZ-E0317 (P1-07), listed in unresolved_types.
+// recursively. An unknown name is AZ-E0317 (P1-07), listed in unresolved_types;
+// `M.T` naming a private type of a used module is AZ-E0208 here (M1). In a
+// module of a program the AZ-E0317 fixes are the value path's (§5.1):
+// qualify_fix for `T`, qualified_fix for `M.T`.
 void Resolver::resolve_type(const ast::TypeExpr& type) {
     note_name(type.name, true);
     const auto found = result_.types.find(type.name.name);
     if (found != result_.types.end()) {
         result_.type_uses[&type] = found->second;
     } else {
+        const bool qualified = type.name.name.find('.') != std::string::npos;
+        const bool reported = qualified && report_private(type.name, true);
+        if (context_ != nullptr && !reported) {
+            std::optional<Fix> fix =
+                qualified ? qualified_fix(type.name, true) : qualify_fix(type.name, true);
+            if (fix) {
+                result_.unresolved_type_fixes.emplace(&type, std::move(*fix));
+            }
+        }
         result_.unresolved_types.push_back(&type);
     }
     for (const ast::TypeExpr& argument : type.args) {
@@ -509,7 +533,13 @@ void Resolver::resolve_type(const ast::TypeExpr& type) {
 // ---------------------------------------------------------------------------
 // Naming shapes (§1.2, AZ-E0204).
 
+// A qualified name `M.x` (M1) names module `M`, which keeps its `use` line
+// (AZ-E0210); the shape of `x` is its own module's matter.
 void Resolver::note_name(const ast::Identifier& name, bool as_type) {
+    if (const std::size_t dot = name.name.find('.'); dot != std::string::npos) {
+        named_modules_.insert(name.name.substr(0, dot));
+        return;
+    }
     NameUse& use = names_[name.name];
     use.spans.push_back(name.span);
     if (as_type) {

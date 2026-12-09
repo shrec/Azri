@@ -1,0 +1,10 @@
+module Mismatch
+
+use Ledger
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Ledger.double(amount: "two").to_string())
+    return ExitCode.Success
+}

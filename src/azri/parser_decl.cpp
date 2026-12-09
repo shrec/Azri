@@ -4,14 +4,13 @@
 #include <numeric>
 #include <utility>
 
+#include "azri/parser.hpp"
 #include "azri/parser_internal.hpp"
 
-namespace azri::parser_detail {
-
-namespace {
+namespace azri {
 
 // §5.1: the file stem with each `_`-separated part capitalized.
-std::string expected_module_name(std::string_view path) {
+std::string module_name_for_path(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
     std::string_view stem = slash == std::string_view::npos ? path : path.substr(slash + 1);
     const std::size_t dot = stem.rfind('.');
@@ -30,6 +29,14 @@ std::string expected_module_name(std::string_view path) {
     }
     return out;
 }
+
+}  // namespace azri
+
+namespace azri::parser_detail {
+
+namespace {
+
+std::string expected_module_name(std::string_view path) { return module_name_for_path(path); }
 
 // §1.2 TypeName.
 bool is_type_name(std::string_view name) {

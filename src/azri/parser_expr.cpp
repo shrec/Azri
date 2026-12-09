@@ -501,7 +501,9 @@ ast::ExprPtr Parser::parse_value_led(std::uint32_t start) {
 // The primaries that start with a TypeName: `type_ref "." TypeName [ "(" expr
 // ")" ]`, `type_ref "." ValueName args`, `Some(e)`/`Ok(e)`/`Error(e)`/`None`
 // (and unqualified user variants, AZ-E0205 later), and struct literals. In
-// expression position `TypeName <` always opens type arguments.
+// expression position `TypeName <` always opens type arguments. `Module.name`
+// of a used module (M1) is one qualified value name: a call or a converter
+// reference; `Module.Type` is a qualified type_ref (parse_type).
 ast::ExprPtr Parser::parse_type_led(std::uint32_t start) {
     auto payload = [this] {
         advance();
@@ -510,6 +512,14 @@ ast::ExprPtr Parser::parse_type_led(std::uint32_t start) {
         expect(TokenKind::rparen, "`)`");
         return inner;
     };
+    if (at_qualified(0, false)) {
+        ast::Identifier name = take_qualified();
+        if (!at(TokenKind::lparen)) {
+            return make_expr(span_from(start), ast::NameExpr{std::move(name)});
+        }
+        std::vector<ast::Arg> args = parse_args();
+        return make_expr(span_from(start), ast::CallExpr{std::move(name), std::move(args)});
+    }
     ast::TypeExpr type = parse_type();
     if (accept(TokenKind::dot)) {
         ast::Identifier member = expect_name("a variant or function name");

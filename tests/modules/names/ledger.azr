@@ -1,0 +1,13 @@
+module Ledger
+
+pub fn zero() -> Int64
+effects: none
+{
+    return 0
+}
+
+pub fn double(amount: Int64) -> Int64
+effects: none
+{
+    return amount * 2
+}

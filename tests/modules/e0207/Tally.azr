@@ -1,0 +1,7 @@
+module Tally
+
+pub fn count() -> Int64
+effects: none
+{
+    return 1
+}

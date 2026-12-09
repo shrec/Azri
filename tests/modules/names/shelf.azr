@@ -1,0 +1,9 @@
+module Shelf
+
+pub struct Page { lines: Int64 }
+
+pub fn width() -> Int64
+effects: none
+{
+    return 80
+}

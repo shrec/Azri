@@ -391,7 +391,14 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
     }
     const TypeBinding* binding = program_.type(type_expr);
     if (binding == nullptr) {
-        report("AZ-E0317", "unknown type `" + type_expr.name.name + "`", type_expr.name.span);
+        // In a module of a program the resolver gives the fix (M1, §5.1).
+        std::optional<Fix> fix;
+        if (const auto found = program_.unresolved_type_fixes.find(&type_expr);
+            found != program_.unresolved_type_fixes.end()) {
+            fix = found->second;
+        }
+        report("AZ-E0317", "unknown type `" + type_expr.name.name + "`", type_expr.name.span,
+               std::move(fix));
         return error_;
     }
     Type type = binding_type(*binding);
@@ -416,10 +423,14 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
         return error_;
     }
     // C3: a semantic key is judged by its base, read from the declaration so a
-    // semantic type declared later in the file is judged the same way.
+    // semantic type declared later in the file is judged the same way. A base
+    // already checked (always, for a type of another module, M1) is used as is.
     const auto key_ok = [this](const Type& key) {
         if (key.tag != TypeTag::semantic) {
             return hashable_key(key);
+        }
+        if (const Type* base = out_.semantic_base(key)) {
+            return hashable_key(*base);
         }
         const auto* decl =
             key.item != nullptr ? std::get_if<ast::TypeDecl>(&key.item->node) : nullptr;
@@ -582,8 +593,19 @@ Type Checker::check_value(const ast::ExprPtr& value, const Type& expected) {
     return found;
 }
 
+// D10 (M1): a diagnostic at a call of another module's function, or at one of
+// its arguments, also names the definition's `path:line`.
 void Checker::report(std::string code, std::string message, Span span, std::optional<Fix> fix,
                      std::vector<Note> notes, Severity severity) {
+    if (foreign_call_) {
+        for (const Span& at : foreign_call_->spans) {
+            if (at.start == span.start && at.end == span.end) {
+                message += " (`" + foreign_call_->name + "` is declared at " +
+                           foreign_call_->location + ")";
+                break;
+            }
+        }
+    }
     sink_.report(Diagnostic{std::move(code), severity, std::move(message), span, std::move(notes),
                             std::move(fix)});
 }

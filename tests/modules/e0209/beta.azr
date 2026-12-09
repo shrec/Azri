@@ -1,0 +1,9 @@
+module Beta
+
+use Alpha
+
+pub fn two() -> Int64
+effects: none
+{
+    return Alpha.one()
+}

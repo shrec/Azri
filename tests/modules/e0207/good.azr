@@ -1,0 +1,10 @@
+module Good
+
+use Ledger
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Ledger.zero().to_string())
+    return ExitCode.Success
+}

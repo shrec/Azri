@@ -1,0 +1,10 @@
+module Bad
+
+use Vault
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Vault.count().to_string())
+    return ExitCode.Success
+}

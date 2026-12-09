@@ -1,0 +1,12 @@
+module Books
+
+use Ledger
+
+pub struct Sale { price: Int64 }
+
+pub fn sale_entry(sale: Ref<Sale>) -> Ledger.Entry
+effects: none
+{
+    let amount: Ledger.Amount = Ledger.Amount.from(x: sale.price)
+    return Ledger.make_entry(kind: Ledger.Kind.Income, amount: amount)
+}

@@ -1,0 +1,7 @@
+module Ledger
+
+pub fn zero() -> Int64
+effects: none
+{
+    return 0
+}

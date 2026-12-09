@@ -1,0 +1,15 @@
+module Vault
+
+struct Coin { worth: Int64 }
+
+pub fn mint(worth: Int64) -> Coin
+effects: none
+{
+    return Coin { worth: worth }
+}
+
+pub fn count() -> Int64
+effects: none
+{
+    return 1
+}

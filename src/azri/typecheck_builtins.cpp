@@ -423,7 +423,25 @@ Type Checker::user_call(const ast::CallExpr& n, const ast::Expr& e, const ast::I
     }
     const std::vector<ParamSig> params = found->second.params;
     const Type result = found->second.result;
+    // D10 (M1): the arguments of a call into another module are checked against
+    // its `pub` signature; their diagnostics also name the definition.
+    std::optional<ForeignCall> outer = std::move(foreign_call_);
+    foreign_call_.reset();
+    if (imports_ != nullptr) {
+        if (const auto location = imports_->locations.find(&function);
+            location != imports_->locations.end()) {
+            ForeignCall call{n.callee.name, location->second, {e.span}};
+            for (const ast::Arg& arg : n.args) {
+                call.spans.push_back(arg.span);
+                if (arg.value) {
+                    call.spans.push_back(arg.value->span);
+                }
+            }
+            foreign_call_ = std::move(call);
+        }
+    }
     check_args(n.args, params, e, n.callee.name);
+    foreign_call_ = std::move(outer);
     Signature signature;
     signature.function = &function;
     signature.params = params;

@@ -1,0 +1,13 @@
+module Ledger
+
+fn base() -> Int64
+effects: none
+{
+    return 40
+}
+
+pub fn total() -> Int64
+effects: none
+{
+    return base() + 2
+}

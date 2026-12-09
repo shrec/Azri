@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -147,13 +148,16 @@ struct ResolvedProgram {
 
     // Uses. `values`: NameExpr and CallExpr (the callee). `expr_variants`:
     // VariantExpr. `struct_literals`: StructLiteralExpr. `type_uses`: every
-    // TypeExpr whose name resolved. `unresolved_types`: the rest, for AZ-E0317.
+    // TypeExpr whose name resolved. `unresolved_types`: the rest, for AZ-E0317;
+    // `unresolved_type_fixes`: the fix of one of them, in a module of a program
+    // only (M1, see resolve_module).
     std::unordered_map<const ast::Expr*, ValueBinding> values;
     std::unordered_map<const ast::Expr*, VariantBinding> expr_variants;
     std::unordered_map<const ast::Pattern*, VariantBinding> pattern_variants;
     std::unordered_map<const ast::Expr*, TypeBinding> struct_literals;
     std::unordered_map<const ast::TypeExpr*, TypeBinding> type_uses;
     std::vector<const ast::TypeExpr*> unresolved_types;
+    std::unordered_map<const ast::TypeExpr*, Fix> unresolved_type_fixes;
 
     // A test item to the function it names; absent when it names no function.
     std::unordered_map<const ast::Item*, const ast::Item*> test_targets;
@@ -188,7 +192,50 @@ std::span<const std::string_view> builtin_function_names();
 ResolvedProgram resolve(const ast::File& file, DiagnosticSink& sink);
 ResolvedProgram resolve(const SourceFile& source, const ast::File& file, DiagnosticSink& sink);
 
-// Shared by resolve.cpp and resolve_scope.cpp; not part of the interface.
+// Modules (M1, Docs/specs/2026-12-08-azri-modules-m1.md). One `use` line of a
+// module of a program and the module it names, already parsed.
+struct ModuleImport {
+    const ast::UseDecl* use = nullptr;
+    const ast::File* file = nullptr;
+    const SourceFile* source = nullptr;
+};
+
+// What the resolver of one module of a program is told: the used modules, and
+// whether the module is the root (the file the command names).
+struct ModuleContext {
+    std::vector<ModuleImport> imports;
+    bool is_root = true;
+};
+
+// Resolves one module of a program. The `pub` items of each used module `M`
+// resolve as `M.name` (types, functions; variants as `M.Enum.Variant`); a
+// qualified name is the parser's (it knows the `use` lines). On top of resolve()
+// it reports:
+// - AZ-E0202 for a second `use` of one module and for a top-level type named
+//   like a used module;
+// - AZ-E0208 for `M.x` where `M` declares `x` without `pub`; the message gives
+//   the definition's `file:line` (D10);
+// - AZ-E0210 for a `use` whose module no name of the file qualifies; the fix
+//   deletes the line (with the blank line after the last `use` line);
+// - AZ-E0211 for a type named in a `pub` signature (parameters, result), a `pub`
+//   struct field, a `pub` enum payload or a `pub` semantic base that is a
+//   private type of the module; only in a module other than the root;
+// - AZ-E0212 for `entry main` in a module other than the root.
+// An unqualified value or bare type name that only used modules declare stays
+// AZ-E0201; its fix qualifies it when exactly one used module declares it `pub`.
+// In a type position the code stays AZ-E0317 (the checker's) with the same fixes,
+// recorded in `unresolved_type_fixes`: `M.` before an unqualified `T` that
+// exactly one used module declares `pub`, and for `M.T` that `M` does not
+// declare, the single `pub` type of `M` within edit distance 2.
+// With no imports and `is_root` set it reports exactly what resolve() reports.
+ResolvedProgram resolve_module(const SourceFile& source, const ast::File& file,
+                               const ModuleContext& context, DiagnosticSink& sink);
+
+// `path:line` of the declared name of `item` in `source` (D10).
+std::string item_location(const SourceFile& source, const ast::Item& item);
+
+// Shared by resolve.cpp, resolve_scope.cpp and resolve_module.cpp; not part of
+// the interface.
 namespace detail {
 
 // (key compared by edit distance, replacement text) pairs.
@@ -207,10 +254,13 @@ bool is_reserved_type_name(std::string_view name);
 std::optional<VariantBinding> builtin_variant(std::string_view enum_name, std::string_view name);
 std::optional<VariantBinding> builtin_constructor(std::string_view name);
 std::vector<std::string> builtin_variant_names(std::string_view enum_name);
+// The declared name of a fn, struct, enum or type item; null for entry and test.
+const ast::Identifier* declared_name(const ast::Item& item);
 
 class Resolver {
 public:
-    Resolver(const ast::File& file, const SourceFile* source, DiagnosticSink& sink);
+    Resolver(const ast::File& file, const SourceFile* source, DiagnosticSink& sink,
+             const ModuleContext* context = nullptr);
     ResolvedProgram run();
 
 private:
@@ -297,6 +347,18 @@ private:
     void expr_node(const ast::TryExpr& node, const ast::Expr& expr);
     void expr_node(const ast::HoleExpr& node, const ast::Expr& expr);
 
+    // resolve_module.cpp: modules of a program (M1).
+    void declare_imports();
+    void check_module_rules();
+    void check_pub_signature(const ast::Item& item);
+    void check_pub_type(const ast::TypeExpr& type, const ast::Item& owner);
+    void report_unused_uses();
+    const ModuleImport* find_import(std::string_view module) const;
+    bool report_private(const ast::Identifier& name, bool as_type);
+    void report_qualified(const ast::Identifier& name, bool as_type);
+    std::optional<Fix> qualified_fix(const ast::Identifier& name, bool as_type) const;
+    std::optional<Fix> qualify_fix(const ast::Identifier& name, bool as_type) const;
+
     const ast::File& file_;
     const SourceFile* source_;
     DiagnosticSink& sink_;
@@ -304,6 +366,8 @@ private:
     std::map<std::string, NameUse> names_;
     const ast::Item* owner_ = nullptr;
     std::uint32_t current_ = no_index;
+    const ModuleContext* context_ = nullptr;  // null for a file checked on its own
+    std::set<std::string, std::less<>> named_modules_;  // modules a qualified name names
 };
 
 }  // namespace detail

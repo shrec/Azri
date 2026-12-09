@@ -279,14 +279,23 @@ void Resolver::walk_pattern(const ast::Pattern& pattern) {
     }
 }
 
+// A bare type name slot (a struct literal, the enum of a pattern). `M.T` is
+// AZ-E0208 or AZ-E0201 (report_qualified); an unqualified name that exactly one
+// used module declares `pub` gets the fix that qualifies it (M1).
 void Resolver::report_unresolved_type_name(const ast::Identifier& name) {
-    Candidates names;
-    for (const auto& entry : result_.types) {
-        add_plain(names, entry.first);
+    if (name.name.find('.') != std::string::npos) {
+        report_qualified(name, true);
+        return;
     }
-    std::optional<Fix> fix;
-    if (const auto candidate = single_candidate(name.name, names)) {
-        fix = replace_fix(name.span, name.name, *candidate);
+    std::optional<Fix> fix = qualify_fix(name, true);
+    if (!fix) {
+        Candidates names;
+        for (const auto& entry : result_.types) {
+            add_plain(names, entry.first);
+        }
+        if (const auto candidate = single_candidate(name.name, names)) {
+            fix = replace_fix(name.span, name.name, *candidate);
+        }
     }
     error("AZ-E0201", "unresolved name `" + name.name + "`", name.span, std::move(fix));
 }
@@ -414,9 +423,17 @@ void Resolver::resolve_value(const ast::Expr& expr, const ast::Identifier& name)
               name.span);
         return;
     }
-    std::optional<Fix> fix;
-    if (const auto candidate = single_candidate(name.name, visible_value_names())) {
-        fix = replace_fix(name.span, name.name, *candidate);
+    // M1: `M.x` is AZ-E0208 or AZ-E0201 (report_qualified); an unqualified name
+    // that exactly one used module declares `pub` gets the fix that qualifies it.
+    if (name.name.find('.') != std::string::npos) {
+        report_qualified(name, false);
+        return;
+    }
+    std::optional<Fix> fix = qualify_fix(name, false);
+    if (!fix) {
+        if (const auto candidate = single_candidate(name.name, visible_value_names())) {
+            fix = replace_fix(name.span, name.name, *candidate);
+        }
     }
     error("AZ-E0201", "unresolved name `" + name.name + "`", name.span, std::move(fix));
 }

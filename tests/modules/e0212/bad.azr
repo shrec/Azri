@@ -1,0 +1,10 @@
+module Bad
+
+use Tool
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    print(text: Tool.one().to_string())
+    return ExitCode.Success
+}

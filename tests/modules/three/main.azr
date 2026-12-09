@@ -1,0 +1,23 @@
+module Main
+
+use Books
+use Ledger
+
+fn describe(kind: Ledger.Kind) -> String
+effects: none
+{
+    match kind {
+        Ledger.Kind.Income => return "income"
+        Ledger.Kind.Expense => return "expense"
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout
+{
+    let sale: Books.Sale = Books.Sale { price: 25 }
+    let posted: Ledger.Entry = Books.sale_entry(sale: ref sale)
+    print(text: describe(kind: posted.kind))
+    print(text: Ledger.signed(item: posted).to_string())
+    return ExitCode.Success
+}

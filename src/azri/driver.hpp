@@ -5,6 +5,7 @@
 
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
+#include "azri/program.hpp"
 #include "azri/resolve.hpp"
 #include "azri/source.hpp"
 #include "azri/typecheck.hpp"
@@ -21,6 +22,10 @@
 // Layout is the last stage: AZ-E0007 (the file differs from format_file of its
 // tree, reference §1.8) is reported only when every other stage was clean. Its
 // span is the whole file and its fix replaces the whole file.
+//
+// A program of several modules (M1, program.hpp) runs the same stages: each one
+// over every module, dependencies first, and only when no module had an error in
+// an earlier stage. Loading (AZ-E0207, AZ-E0209) belongs to the first stage.
 namespace azri {
 
 // The outcome of check_source. `diagnostics` holds every diagnostic of every
@@ -45,7 +50,8 @@ struct CheckResult {
 // The static check of `azri check`. A hole is a task there: AZ-H0001 (severity
 // `hole`), reported last and only for a program without errors, never an error.
 // `options` carries the experiment-only call rule (typecheck.hpp); the default is
-// the reference rule.
+// the reference rule. One file on its own: its `use` lines are kept, never
+// followed (check_program follows them).
 CheckResult check_source(const SourceFile& source, const CheckOptions& options = {});
 
 // The static check of `azri run`: check_source plus the run-only AZ-E0701
@@ -56,5 +62,16 @@ CheckResult check_source_for_run(const SourceFile& source, const CheckOptions& o
 // The static check of `azri test`. Like `azri run` (and unlike `azri check`) it
 // refuses a program with a hole: each hole is AZ-E0111, an error.
 CheckResult check_source_for_test(const SourceFile& source, const CheckOptions& options = {});
+
+// Which command a program check is for: `run` adds AZ-E0701 for the root, and
+// `run` and `test` refuse holes (AZ-E0111) where `check` lists them (AZ-H0001).
+enum class CheckMode { check, run, test };
+
+// The static check of the program rooted at `root` (modules, M1): load_program,
+// then the stages above over every module. `root` must outlive the result. Each
+// module keeps its own diagnostics, in report order; for a root without `use`
+// lines they are exactly those of check_source, check_source_for_run or
+// check_source_for_test.
+Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions& options = {});
 
 }  // namespace azri

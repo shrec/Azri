@@ -1,0 +1,7 @@
+module Gamma
+
+pub fn three() -> Int64
+effects: none
+{
+    return 3
+}

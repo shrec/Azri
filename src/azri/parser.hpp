@@ -1,6 +1,8 @@
 #pragma once
 
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
@@ -17,6 +19,15 @@ namespace azri {
 // which forms it records for the later stages. A `--` token is AZ-E0101 and is
 // read as two `-` tokens (§1.6). The result is always a complete tree; when
 // `sink` received an error it covers the parts that parsed.
+//
+// Modules (M1): after the `use` lines, `M.x`, `M.T` and `M.E.V` where `M` names
+// one of them parse as one qualified identifier spelled `M.x` (a call or value
+// name, a type name, the enum of a variant or pattern), with a span covering
+// both parts. A file without `use` lines parses exactly as before.
 ast::File parse(const SourceFile& file, std::span<const Token> tokens, DiagnosticSink& sink);
+
+// The module name a file path must declare (AZ-E0106, §5.1): the file stem with
+// each `_`-separated part capitalized, `word_count.azr` is `WordCount`.
+std::string module_name_for_path(std::string_view path);
 
 }  // namespace azri

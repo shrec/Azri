@@ -1,0 +1,7 @@
+module Kit
+
+pub fn one() -> Int64
+effects: none
+{
+    return 1
+}

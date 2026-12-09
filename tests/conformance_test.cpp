@@ -362,9 +362,13 @@ TEST_CASE("every code of the reference catalogs §7.4 and §7.5 has a conformanc
     //   test case above proves that none_typed_hole.azr checks with holes only.
     // - AZ-E0111 needs `azri run` or `azri test` on a program with a hole, which a
     //   check-based header cannot ask for: the same test case and tests/hole_test.cpp.
+    // - AZ-E0207 to AZ-E0212 (modules, M1) need a program of several files, and a
+    //   conformance file is checked on its own (`use` lines kept, never followed):
+    //   tests/modules_test.cpp, on the programs of tests/modules/.
     // No other code is exempt.
-    const std::set<std::string> not_in_a_source_file = {"AZ-W0002", "AZ-P0010", "AZ-H0001",
-                                                        "AZ-E0111"};
+    const std::set<std::string> not_in_a_source_file = {
+        "AZ-W0002", "AZ-P0010", "AZ-H0001", "AZ-E0111", "AZ-E0207",
+        "AZ-E0208", "AZ-E0209", "AZ-E0210", "AZ-E0211", "AZ-E0212"};
     for (const std::string& code : catalog) {
         CAPTURE(code);
         if (not_in_a_source_file.count(code) == 1) {

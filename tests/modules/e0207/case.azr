@@ -1,0 +1,9 @@
+module Case
+
+use Tally
+
+entry main() -> ExitCode
+effects: none
+{
+    return ExitCode.Success
+}

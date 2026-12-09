@@ -1,0 +1,23 @@
+module Ledger
+
+pub type Amount = semantic Int64
+
+pub enum Kind { Income, Expense }
+
+pub struct Entry { kind: Kind, amount: Amount }
+
+pub fn make_entry(kind: Kind, amount: Amount) -> Entry
+effects: none
+{
+    return Entry { kind: kind, amount: amount }
+}
+
+pub fn signed(item: Entry) -> Int64
+effects: none
+{
+    let kind: Kind = item.kind
+    match kind {
+        Kind.Income => return item.amount.raw()
+        Kind.Expense => return -item.amount.raw()
+    }
+}

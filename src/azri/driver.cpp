@@ -1,18 +1,20 @@
 #include "azri/driver.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "azri/format.hpp"
 #include "azri/holes.hpp"
-#include "azri/lexer.hpp"
 #include "azri/ownership.hpp"
-#include "azri/parser.hpp"
-#include "azri/token.hpp"
+#include "azri/program.hpp"
+#include "azri/resolve.hpp"
 #include "azri/typecheck.hpp"
 
 namespace azri {
@@ -36,52 +38,192 @@ void check_layout(const SourceFile& source, const ast::File& file, DiagnosticSin
                                {TextEdit{whole, formatted}}}});
 }
 
-enum class Mode { check, run, test };
+void append(ProgramModule& module, const DiagnosticSink& sink) {
+    const std::vector<Diagnostic>& found = sink.all();
+    module.diagnostics.insert(module.diagnostics.end(), found.begin(), found.end());
+}
 
-CheckResult run_stages(const SourceFile& source, Mode mode, const CheckOptions& options) {
-    CheckResult result;
-    DiagnosticSink sink;
+// The module that declares each item of the program.
+using Owners = std::unordered_map<const ast::Item*, std::size_t>;
 
-    // Stage 1: lex and parse. The tree lives on the heap from the start, so
-    // every later stage keys its maps by the addresses it keeps.
-    const std::vector<Token> tokens = lex(source, sink);
-    auto file = std::make_unique<ast::File>(parse(source, tokens, sink));
-
-    std::unique_ptr<ResolvedProgram> resolved;
-    std::unique_ptr<TypedProgram> typed;
-    if (!sink.has_errors()) {
-        resolved = std::make_unique<ResolvedProgram>(resolve(source, *file, sink));
-    }
-    if (resolved && !sink.has_errors()) {
-        typed = std::make_unique<TypedProgram>(
-            check_types(source, *file, *resolved, sink, options));
-        if (mode == Mode::run) {
-            report_missing_entry(*file, *typed, sink);
+Owners owners_of(const Program& program) {
+    Owners owners;
+    for (std::size_t index = 0; index < program.modules.size(); ++index) {
+        for (const ast::Item& item : program.modules[index].file->items) {
+            owners[&item] = index;
         }
     }
-    if (typed && !sink.has_errors()) {
-        check_ownership(source, *file, *resolved, *typed, sink);
+    return owners;
+}
+
+ModuleContext context_of(const Program& program, std::size_t index) {
+    ModuleContext context;
+    context.is_root = index == 0;
+    const ProgramModule& module = program.modules[index];
+    for (std::size_t slot = 0; slot < module.uses.size(); ++slot) {
+        if (module.uses[slot] == no_module) {
+            continue;
+        }
+        const ProgramModule& used = program.modules[module.uses[slot]];
+        context.imports.push_back(
+            ModuleImport{&module.file->uses[slot], used.file.get(), used.source});
+    }
+    return context;
+}
+
+// A user type as module `self` writes it: `Journal` in its own module and
+// `Ledger.Journal` in every other one (M1), so types compare by name as within
+// one file.
+void respell(Type& type, const Program& program, const Owners& owners, std::size_t self) {
+    const bool user = type.tag == TypeTag::structure || type.tag == TypeTag::enumeration ||
+                      type.tag == TypeTag::semantic;
+    if (user && type.item != nullptr) {
+        const auto owner = owners.find(type.item);
+        const ast::Identifier* name = detail::declared_name(*type.item);
+        if (owner != owners.end() && name != nullptr) {
+            type.name = owner->second == self
+                            ? name->name
+                            : program.modules[owner->second].name + "." + name->name;
+        }
+    }
+    for (Type& argument : type.args) {
+        respell(argument, program, owners, self);
+    }
+}
+
+// What module `self` takes from the modules checked before it: the signatures
+// and member types of their items, and where each item of another module is.
+ModuleTypes imports_of(const Program& program, const Owners& owners, std::size_t self) {
+    ModuleTypes imports;
+    imports.is_root = self == 0;
+    for (const auto& [item, owner] : owners) {
+        if (owner == self) {
+            continue;
+        }
+        const ProgramModule& module = program.modules[owner];
+        imports.locations[item] = item_location(*module.source, *item);
+        if (!module.typed) {
+            continue;
+        }
+        if (const auto found = module.typed->functions.find(item);
+            found != module.typed->functions.end()) {
+            FunctionInfo info = found->second;
+            for (ParamSig& param : info.params) {
+                respell(param.type, program, owners, self);
+            }
+            respell(info.result, program, owners, self);
+            imports.functions.emplace(item, std::move(info));
+        }
+        if (const auto found = module.typed->members.find(item);
+            found != module.typed->members.end()) {
+            std::vector<std::optional<Type>> members = found->second;
+            for (std::optional<Type>& member : members) {
+                if (member) {
+                    respell(*member, program, owners, self);
+                }
+            }
+            imports.members.emplace(item, std::move(members));
+        }
+    }
+    return imports;
+}
+
+// `modules` false: one file on its own (check_source), whose `use` lines are
+// never followed; true: a module of a program (check_program).
+void resolve_stage(Program& program, bool modules) {
+    for (const std::size_t index : program.order) {
+        ProgramModule& module = program.modules[index];
+        DiagnosticSink sink;
+        if (modules) {
+            const ModuleContext context = context_of(program, index);
+            module.resolved = std::make_unique<ResolvedProgram>(
+                resolve_module(*module.source, *module.file, context, sink));
+        } else {
+            module.resolved =
+                std::make_unique<ResolvedProgram>(resolve(*module.source, *module.file, sink));
+        }
+        append(module, sink);
+    }
+}
+
+void type_stage(Program& program, CheckMode mode, const CheckOptions& options, bool modules) {
+    const Owners owners = modules ? owners_of(program) : Owners{};
+    for (const std::size_t index : program.order) {
+        ProgramModule& module = program.modules[index];
+        DiagnosticSink sink;
+        if (modules) {
+            const ModuleTypes imports = imports_of(program, owners, index);
+            module.typed = std::make_unique<TypedProgram>(check_module_types(
+                *module.source, *module.file, *module.resolved, imports, sink, options));
+        } else {
+            module.typed = std::make_unique<TypedProgram>(
+                check_types(*module.source, *module.file, *module.resolved, sink, options));
+        }
+        if (mode == CheckMode::run && index == 0) {
+            report_missing_entry(*module.file, *module.typed, sink);
+        }
+        append(module, sink);
+    }
+}
+
+// Stage 1 (lex and parse, and loading) already ran. Every later stage runs over
+// every module, dependencies first, and only when no module had an error.
+void run_stages(Program& program, CheckMode mode, const CheckOptions& options, bool modules) {
+    if (program.has_errors()) {
+        return;
+    }
+    resolve_stage(program, modules);
+    if (program.has_errors()) {
+        return;
+    }
+    type_stage(program, mode, options, modules);
+    if (program.has_errors()) {
+        return;
+    }
+    for (const std::size_t index : program.order) {
+        ProgramModule& module = program.modules[index];
+        DiagnosticSink sink;
+        check_ownership(*module.source, *module.file, *module.resolved, *module.typed, sink);
+        append(module, sink);
     }
     // Layout never causes a false error elsewhere, and running it first would
     // hide real errors, so it runs last.
-    if (typed && !sink.has_errors()) {
-        check_layout(source, *file, sink);
+    if (program.has_errors()) {
+        return;
+    }
+    for (const std::size_t index : program.order) {
+        ProgramModule& module = program.modules[index];
+        DiagnosticSink sink;
+        check_layout(*module.source, *module.file, sink);
+        append(module, sink);
     }
     // Holes are tasks for `check` (AZ-H0001) and errors for `run` and `test`
     // (AZ-E0111); like layout they are reported for an otherwise clean program.
-    if (typed && !sink.has_errors()) {
-        if (mode == Mode::check) {
-            report_holes(*resolved, *typed, sink, &source);
-        } else {
-            refuse_holes(*resolved, *typed, sink);
-        }
+    if (program.has_errors()) {
+        return;
     }
+    for (const std::size_t index : program.order) {
+        ProgramModule& module = program.modules[index];
+        DiagnosticSink sink;
+        if (mode == CheckMode::check) {
+            report_holes(*module.resolved, *module.typed, sink, module.source);
+        } else {
+            refuse_holes(*module.resolved, *module.typed, sink);
+        }
+        append(module, sink);
+    }
+}
 
-    result.diagnostics = sink.all();
-    if (!sink.has_errors()) {
-        result.file = std::move(file);
-        result.resolved = std::move(resolved);
-        result.typed = std::move(typed);
+CheckResult check_one_file(const SourceFile& source, CheckMode mode, const CheckOptions& options) {
+    Program program = single_file_program(source);
+    run_stages(program, mode, options, false);
+    ProgramModule& module = program.modules.front();
+    CheckResult result;
+    result.diagnostics = std::move(module.diagnostics);
+    if (!result.has_errors()) {
+        result.file = std::move(module.file);
+        result.resolved = std::move(module.resolved);
+        result.typed = std::move(module.typed);
     }
     return result;
 }
@@ -95,15 +237,21 @@ bool CheckResult::has_errors() const {
 }
 
 CheckResult check_source(const SourceFile& source, const CheckOptions& options) {
-    return run_stages(source, Mode::check, options);
+    return check_one_file(source, CheckMode::check, options);
 }
 
 CheckResult check_source_for_run(const SourceFile& source, const CheckOptions& options) {
-    return run_stages(source, Mode::run, options);
+    return check_one_file(source, CheckMode::run, options);
 }
 
 CheckResult check_source_for_test(const SourceFile& source, const CheckOptions& options) {
-    return run_stages(source, Mode::test, options);
+    return check_one_file(source, CheckMode::test, options);
+}
+
+Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions& options) {
+    Program program = load_program(root);
+    run_stages(program, mode, options, true);
+    return program;
 }
 
 }  // namespace azri
