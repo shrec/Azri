@@ -558,27 +558,37 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
         }
         return error_;
     }
-    // COL1-3 transition: until COL1-3b renames bench/ai, `push(x: T)` on a list
-    // still means `add(item: T)`: the same operation, only the label differs.
-    // COL1-3b turns `push` into AZ-E0201 with a fix.
     const bool list_receiver =
         receiver.tag == TypeTag::vector ||
         (is_handle(receiver) && receiver.args.front().tag == TypeTag::vector);
-    const bool old_push = n.method.name == "push" && list_receiver;
-    const std::string_view lookup = old_push ? std::string_view("add") : n.method.name;
-    std::optional<Signature> signature = method_on(out_, receiver, lookup);
+    if (n.method.name == "push" && list_receiver) {
+        // COL1 C1: the list method is `add(item:)`, with no alias. The fix is one
+        // edit from the method name to the label, so the bytes between stay.
+        std::optional<Fix> fix;
+        if (source_ != nullptr && n.args.size() == 1 && n.args.front().name &&
+            n.args.front().name->name == "x") {
+            const Span label = n.args.front().name->span;
+            const std::string between = text_of(Span{n.method.span.end, label.start});
+            fix = Fix{"replace `push(x:` with `add(item:`",
+                      {TextEdit{Span{n.method.span.start, label.end}, "add" + between + "item"}}};
+        }
+        report("AZ-E0201",
+               "unresolved method `push` on `" + type_text(receiver) +
+                   "`: the list method is `add(item:)`",
+               n.method.span, std::move(fix));
+        check_arg_values(n.args, {}, false, no_skip);
+        return error_;
+    }
+    std::optional<Signature> signature = method_on(out_, receiver, n.method.name);
     bool derefs = false;
     if (!signature && is_handle(receiver)) {
-        signature = method_on(out_, receiver.args.front(), lookup);
+        signature = method_on(out_, receiver.args.front(), n.method.name);
         derefs = signature.has_value();
     }
     if (!signature) {
         unknown_method(n, receiver);
         check_arg_values(n.args, {}, false, no_skip);
         return error_;
-    }
-    if (old_push) {
-        signature->params.front().name = "x";
     }
     signature->receiver_derefs = derefs;
     if (signature->op == BuiltinOp::ok_or) {

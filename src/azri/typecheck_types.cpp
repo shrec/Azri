@@ -390,13 +390,12 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
         args.push_back(std::move(resolved));
     }
     const TypeBinding* binding = program_.type(type_expr);
-    // COL1-3 transition: until COL1-3b renames bench/ai, the old name `Vector`
-    // still means `List`. COL1-3b turns it into AZ-E0201 with a fix.
-    TypeBinding transition;
     if (binding == nullptr && type_expr.name.name == "Vector") {
-        transition.kind = TypeKind::builtin;
-        transition.name = "List";
-        binding = &transition;
+        // COL1 C1: the list type is `List`, with no alias. The fix renames only
+        // the name, so the type arguments stay as written.
+        report("AZ-E0201", "unresolved type `Vector`: the list type is `List`", type_expr.name.span,
+               Fix{"replace `Vector` with `List`", {TextEdit{type_expr.name.span, "List"}}});
+        return error_;
     }
     if (binding == nullptr) {
         // In a module of a program the resolver gives the fix (M1, §5.1).

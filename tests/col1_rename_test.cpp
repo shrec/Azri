@@ -1,13 +1,16 @@
-// COL1-3 (Docs/specs/2026-12-09-azri-collections-col1.md, decision C1): the
+// COL1-3d (Docs/specs/2026-12-09-azri-collections-col1.md, decision C1): the
 // built-in list type is `List<T>` and its append method is `add(item:)`.
 //
-// Transition, until COL1-3b renames bench/ai: the old spellings `Vector<T>` and
-// `push(x:)` still check and run with exactly the meaning of `List<T>` and
-// `add(item:)`, with no diagnostic. COL1-3b turns them into AZ-E0201 with a fix.
-// This file pins the transition: one program written both ways checks cleanly
-// and prints the same output. It is, with the dated Docs records, the only place
-// that spells the old names.
+// The old spellings `Vector<T>` and `push(x:)` have no alias: each is AZ-E0201
+// with a machine-applicable fix, `Vector` to `List` (type arguments kept) and
+// `push(x:` to `add(item:`. This file pins that: the code, the fix text and its
+// span for each spelling, and that the fixed program checks and prints the same
+// output as the `List` spelling. It is, with the dated Docs records, the only
+// place that spells the old names.
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -109,18 +112,116 @@ TEST_CASE("List<T> with add(item:) checks without a diagnostic and runs") {
     CHECK(ran.out == "6\n3\n");
 }
 
-TEST_CASE("the old spelling Vector<T> with push(x:) checks without a diagnostic and runs") {
-    const std::string text = program_text("Vector", "push(x: ");
-    CHECK(codes_of(text) == "none");
-    const Ran ran = run_program(text);
-    CHECK(ran.code == 0);
-    CHECK(ran.out == "6\n3\n");
+namespace {
+
+std::vector<azri::Diagnostic> diagnostics_of(const std::string& text) {
+    const azri::SourceFile source("transition.azr", text);
+    return azri::check_source(source).diagnostics;
 }
 
-TEST_CASE("both spellings of the program print the same output") {
+std::vector<azri::Diagnostic> unresolved_of(const std::string& text) {
+    std::vector<azri::Diagnostic> found;
+    for (azri::Diagnostic& diagnostic : diagnostics_of(text)) {
+        if (diagnostic.code == "AZ-E0201") {
+            found.push_back(std::move(diagnostic));
+        }
+    }
+    return found;
+}
+
+std::string replaced(std::string text, const std::string& from, const std::string& to) {
+    const std::size_t at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
+std::string slice_of(const std::string& text, azri::Span span) {
+    return text.substr(span.start, span.end - span.start);
+}
+
+// Applies the fix of every diagnostic that has one. The last in the file goes
+// first, so every edit still refers to the bytes it was made for.
+std::string apply_fixes(std::string text, std::vector<azri::Diagnostic> diagnostics) {
+    std::erase_if(diagnostics, [](const azri::Diagnostic& diagnostic) {
+        return !diagnostic.fix || diagnostic.fix->edits.empty();
+    });
+    std::ranges::sort(diagnostics, [](const azri::Diagnostic& a, const azri::Diagnostic& b) {
+        return a.fix->edits.front().span.start > b.fix->edits.front().span.start;
+    });
+    for (const azri::Diagnostic& diagnostic : diagnostics) {
+        text = azri::apply_fix(text, *diagnostic.fix);
+    }
+    return text;
+}
+
+// `text` has one `Vector` and no other diagnostic of that code: the type written
+// there is AZ-E0201, its fix swaps the name for `List`, and the fixed program checks.
+void check_vector_fix(const std::string& text) {
+    const std::size_t at = text.find("Vector");
+    REQUIRE(at != std::string::npos);
+    const auto start = static_cast<std::uint32_t>(at);
+    const auto end = static_cast<std::uint32_t>(at + 6);
+    const std::vector<azri::Diagnostic> found = unresolved_of(text);
+    REQUIRE(found.size() == 1);
+    const azri::Diagnostic& diagnostic = found.front();
+    CHECK(diagnostic.span.start == start);
+    CHECK(diagnostic.span.end == end);
+    CHECK(diagnostic.message.find("`List`") != std::string::npos);
+    REQUIRE(diagnostic.fix.has_value());
+    CHECK(diagnostic.fix->title == "replace `Vector` with `List`");
+    REQUIRE(diagnostic.fix->edits.size() == 1);
+    const azri::TextEdit& edit = diagnostic.fix->edits.front();
+    CHECK(edit.span.start == start);
+    CHECK(edit.span.end == end);
+    CHECK(edit.replacement == "List");
+    CHECK(codes_of(azri::apply_fix(text, *diagnostic.fix)) == "none");
+}
+
+}  // namespace
+
+TEST_CASE("the old spelling gives AZ-E0201 with the fix") {
+    const std::string fresh = program_text("List", "add(item: ");
+
+    // Vector<T> in a let type, in a parameter type and in a static call.
+    check_vector_fix(replaced(fresh, "let mut values: List<Int64>", "let mut values: Vector<Int64>"));
+    check_vector_fix(replaced(fresh, "fn sum(values: Ref<List<Int64>>)", "fn sum(values: Ref<Vector<Int64>>)"));
+    check_vector_fix(replaced(fresh, "= List<Int64>.empty()", "= Vector<Int64>.empty()"));
+
+    // .push(x: v) on a list, through a Mut<List<T>> parameter and on a local.
+    const std::string pushed = program_text("List", "push(x: ");
+    const std::vector<azri::Diagnostic> found = unresolved_of(pushed);
+    REQUIRE(found.size() == 3);
+    for (const azri::Diagnostic& diagnostic : found) {
+        CHECK(slice_of(pushed, diagnostic.span) == "push");
+        CHECK(diagnostic.message.find("`add(item:)`") != std::string::npos);
+        REQUIRE(diagnostic.fix.has_value());
+        CHECK(diagnostic.fix->title == "replace `push(x:` with `add(item:`");
+        REQUIRE(diagnostic.fix->edits.size() == 1);
+        const azri::TextEdit& edit = diagnostic.fix->edits.front();
+        CHECK(slice_of(pushed, edit.span) == "push(x");
+        CHECK(edit.replacement == "add(item");
+    }
+    const std::string fixed = apply_fixes(pushed, found);
+    CHECK(fixed == fresh);
+    CHECK(codes_of(fixed) == "none");
+}
+
+TEST_CASE("the fixed old spelling prints the same output as the List spelling") {
     const Ran fresh = run_program(program_text("List", "add(item: "));
-    const Ran old = run_program(program_text("Vector", "push(x: "));
-    CHECK(fresh.code == old.code);
-    CHECK(fresh.out == old.out);
+    CHECK(fresh.code == 0);
     CHECK_FALSE(fresh.out.empty());
+
+    // Vector<T> hides every push(x:) from the checker until its fix is applied,
+    // so the fixes come in rounds, as `azri check` shows them.
+    std::string text = program_text("Vector", "push(x: ");
+    CHECK(codes_of(text) != "none");
+    for (int round = 0; round < 3 && codes_of(text) != "none"; ++round) {
+        text = apply_fixes(text, diagnostics_of(text));
+    }
+    CHECK(codes_of(text) == "none");
+    CHECK(text == program_text("List", "add(item: "));
+    const Ran fixed = run_program(text);
+    CHECK(fixed.code == fresh.code);
+    CHECK(fixed.out == fresh.out);
 }
