@@ -6,3 +6,6 @@ Research/
 
 # Build outputs: every CMake preset builds under out/<preset>/
 out/
+
+# The module graph cache of `azri check|run|test` (Docs/reference/azri-toolchain.md §8.6)
+.azri/
