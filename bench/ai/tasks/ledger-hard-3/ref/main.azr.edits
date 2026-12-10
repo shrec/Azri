@@ -3,7 +3,7 @@
 fn command_arity(command: Ref<String>) -> Int64
 =======
 
-fn spent_by(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
+fn spent_by(transactions: Ref<List<Transaction>>, account: Ref<String>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -15,7 +15,7 @@ effects: none
     return total
 }
 
-fn run_ranking(transactions: Ref<Vector<Transaction>>, count_text: Ref<String>) -> ExitCode
+fn run_ranking(transactions: Ref<List<Transaction>>, count_text: Ref<String>) -> ExitCode
 effects: io.stdout
 {
     let parsed: Option<Int64> = parse_count(text: count_text)
@@ -27,12 +27,12 @@ effects: io.stdout
             return ExitCode.Failure
         }
     }
-    let names: Vector<String> = collect_accounts(transactions: transactions)
-    let mut totals: Vector<Int64> = Vector<Int64>.empty()
-    let mut taken: Vector<Bool> = Vector<Bool>.empty()
+    let names: List<String> = collect_accounts(transactions: transactions)
+    let mut totals: List<Int64> = List<Int64>.empty()
+    let mut taken: List<Bool> = List<Bool>.empty()
     for name: Ref<String> in names {
-        totals.push(x: spent_by(transactions: transactions, account: name))
-        taken.push(x: false)
+        totals.add(item: spent_by(transactions: transactions, account: name))
+        taken.add(item: false)
     }
     let mut printed: Int64 = 0
     let mut rank: Int64 = 0

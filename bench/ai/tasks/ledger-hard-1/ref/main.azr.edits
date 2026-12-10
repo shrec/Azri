@@ -10,10 +10,10 @@ struct Transaction { date: String, account: String, cents: Int64, category: Stri
 
 <<<<<<< FIND
 
-fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transaction>>) -> Result<Unit, Problem>
+fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<List<Transaction>>) -> Result<Unit, Problem>
 =======
 
-fn parse_transfer(fields: Ref<Vector<String>>, number: Int64) -> Result<Transaction, Problem>
+fn parse_transfer(fields: Ref<List<String>>, number: Int64) -> Result<Transaction, Problem>
 effects: none
 {
     if fields[2] != "->" {
@@ -34,7 +34,7 @@ effects: none
     }
 }
 
-fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transaction>>) -> Result<Unit, Problem>
+fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<List<Transaction>>) -> Result<Unit, Problem>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -54,7 +54,7 @@ fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transac
     }
     if fields.length() == 5 {
         let made: Transaction = try parse_transfer(fields: ref fields, number: number)
-        transactions.push(x: move made)
+        transactions.add(item: move made)
         return Ok(())
     }
     let amount: Option<Int64> = parse_cents(text: ref fields[2])
@@ -62,11 +62,11 @@ fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transac
 
 <<<<<<< FIND
         Some(cents) => {
-            transactions.push(x: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
+            transactions.add(item: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
             return Ok(())
 =======
         Some(cents) => {
-            transactions.push(x: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone(), peer: "" })
+            transactions.add(item: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone(), peer: "" })
             return Ok(())
 >>>>>>> REPLACE
 
@@ -108,10 +108,10 @@ fn parse_line(line: Ref<String>, number: Int64, transactions: Mut<Vector<Transac
 
 <<<<<<< FIND
 
-fn run_check(transactions: Ref<Vector<Transaction>>) -> ExitCode
+fn run_check(transactions: Ref<List<Transaction>>) -> ExitCode
 =======
 
-fn count_transfers(transactions: Ref<Vector<Transaction>>) -> Int64
+fn count_transfers(transactions: Ref<List<Transaction>>) -> Int64
 effects: none
 {
     let mut count: Int64 = 0
@@ -123,7 +123,7 @@ effects: none
     return count
 }
 
-fn run_check(transactions: Ref<Vector<Transaction>>) -> ExitCode
+fn run_check(transactions: Ref<List<Transaction>>) -> ExitCode
 >>>>>>> REPLACE
 
 <<<<<<< FIND

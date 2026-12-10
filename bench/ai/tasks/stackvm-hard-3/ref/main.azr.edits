@@ -3,7 +3,7 @@
 entry main() -> ExitCode
 =======
 
-fn reach_successors(program: Ref<Program>, address: Int64, pending: Mut<Vector<Int64>>) -> Unit
+fn reach_successors(program: Ref<Program>, address: Int64, pending: Mut<List<Int64>>) -> Unit
 effects: none
 {
     let name: String = program.instrs[address].name.clone()
@@ -12,23 +12,23 @@ effects: none
     let jumps: Bool = (name == "jmp") || (name == "jz") || (name == "jnz") || (name == "call")
     let falls: Bool = (name != "jmp") && (!stops)
     if jumps {
-        pending.push(x: target)
+        pending.add(item: target)
     }
     if falls {
-        pending.push(x: address + 1)
+        pending.add(item: address + 1)
     }
 }
 
-fn reach_mark(program: Ref<Program>, start: Int64) -> Vector<Int64>
+fn reach_mark(program: Ref<Program>, start: Int64) -> List<Int64>
 effects: none
 {
     let count: Int64 = program.instrs.length()
-    let mut seen: Vector<Int64> = Vector<Int64>.empty()
+    let mut seen: List<Int64> = List<Int64>.empty()
     while seen.length() < count {
-        seen.push(x: 0)
+        seen.add(item: 0)
     }
-    let mut pending: Vector<Int64> = Vector<Int64>.empty()
-    pending.push(x: start)
+    let mut pending: List<Int64> = List<Int64>.empty()
+    pending.add(item: start)
     while pending.length() > 0 {
         let top: Int64 = pending.length() - 1
         let address: Int64 = pending[top]
@@ -43,7 +43,7 @@ effects: none
     return seen
 }
 
-fn reach_report(seen: Ref<Vector<Int64>>) -> Int64
+fn reach_report(seen: Ref<List<Int64>>) -> Int64
 effects: io.stdout
 {
     let count: Int64 = seen.length()
@@ -87,7 +87,7 @@ effects: io.stdout, io.fs
                     }
                 }
             }
-            let seen: Vector<Int64> = reach_mark(program: ref program, start: start)
+            let seen: List<Int64> = reach_mark(program: ref program, start: start)
             let reached: Int64 = reach_report(seen: ref seen)
             return reached == seen.length()
         }

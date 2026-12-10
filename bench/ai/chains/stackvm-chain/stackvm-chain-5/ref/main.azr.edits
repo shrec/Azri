@@ -4,7 +4,7 @@ fn parse_operand(text: String, line: Int64) -> Result<Int64, String>
 effects: none
 =======
 
-fn parse_operand(text: String, line: Int64, consts: Ref<Vector<Label>>) -> Result<Int64, String>
+fn parse_operand(text: String, line: Int64, consts: Ref<List<Label>>) -> Result<Int64, String>
 effects: none
 >>>>>>> REPLACE
 
@@ -25,11 +25,11 @@ effects: none
 
 <<<<<<< FIND
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64) -> Result<Instr, String>
 effects: none
 =======
 
-fn parse_const(words: Ref<Vector<String>>, line: Int64, consts: Mut<Vector<Label>>) -> Result<Unit, String>
+fn parse_const(words: Ref<List<String>>, line: Int64, consts: Mut<List<Label>>) -> Result<Unit, String>
 effects: none
 {
     if words.length() != 3 {
@@ -43,11 +43,11 @@ effects: none
         return Error("line ".concat(other: line.to_string()).concat(other: ": duplicate constant ").concat(other: name.clone()))
     }
     let value: Int64 = try parse_operand(text: words[2].clone(), line: line, consts: ref consts)
-    consts.push(x: Label { name: move name, address: value })
+    consts.add(item: Label { name: move name, address: value })
     return Ok(())
 }
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64, consts: Ref<Vector<Label>>) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64, consts: Ref<List<Label>>) -> Result<Instr, String>
 effects: none
 >>>>>>> REPLACE
 
@@ -62,11 +62,11 @@ effects: none
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut labels: List<Label> = List<Label>.empty()
     let mut number: Int64 = 0
 =======
-    let mut labels: Vector<Label> = Vector<Label>.empty()
-    let mut consts: Vector<Label> = Vector<Label>.empty()
+    let mut labels: List<Label> = List<Label>.empty()
+    let mut consts: List<Label> = List<Label>.empty()
     let mut number: Int64 = 0
 >>>>>>> REPLACE
 
@@ -83,9 +83,9 @@ effects: none
 <<<<<<< FIND
             } else {
                 let instr: Instr = try parse_instruction(words: ref words, line: number)
-                instrs.push(x: move instr)
+                instrs.add(item: move instr)
 =======
             } else {
                 let instr: Instr = try parse_instruction(words: ref words, line: number, consts: ref consts)
-                instrs.push(x: move instr)
+                instrs.add(item: move instr)
 >>>>>>> REPLACE

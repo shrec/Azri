@@ -1,6 +1,6 @@
 <<<<<<< FIND
 
-fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+fn insert_sorted(names: Mut<List<String>>, name: String) -> Unit
 =======
 
 fn effective_category(transaction: Ref<Transaction>) -> String
@@ -12,7 +12,7 @@ effects: none
     return transaction.category.clone()
 }
 
-fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+fn insert_sorted(names: Mut<List<String>>, name: String) -> Unit
 >>>>>>> REPLACE
 
 <<<<<<< FIND

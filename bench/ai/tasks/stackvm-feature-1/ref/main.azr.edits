@@ -9,16 +9,16 @@ effects: io.stdout, io.fs
     let loaded: Result<Program, String> = load_program(path: move path)
     match move loaded {
         Ok(program) => {
-            let mut names: Vector<String> = Vector<String>.empty()
-            let mut counts: Vector<Int64> = Vector<Int64>.empty()
+            let mut names: List<String> = List<String>.empty()
+            let mut counts: List<Int64> = List<Int64>.empty()
             for instr: Ref<Instr> in program.instrs {
                 let mut slot: Int64 = 0
                 while (slot < names.length()) && (names[slot] != instr.name) {
                     slot = slot + 1
                 }
                 if slot == names.length() {
-                    names.push(x: instr.name.clone())
-                    counts.push(x: 0)
+                    names.add(item: instr.name.clone())
+                    counts.add(item: 0)
                 }
                 counts[slot] = counts[slot] + 1
             }

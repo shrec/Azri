@@ -12,7 +12,7 @@
 
 <<<<<<< FIND
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64) -> Result<Instr, String>
 =======
 
 fn parse_operand(text: String, line: Int64) -> Result<Int64, String>
@@ -25,7 +25,7 @@ effects: none
     }
 }
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64) -> Result<Instr, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND

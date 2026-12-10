@@ -3,7 +3,7 @@
 fn command_arity(command: Ref<String>) -> Int64
 =======
 
-fn count_account(transactions: Ref<Vector<Transaction>>, account: Ref<String>) -> Int64
+fn count_account(transactions: Ref<List<Transaction>>, account: Ref<String>) -> Int64
 effects: none
 {
     let mut count: Int64 = 0
@@ -15,10 +15,10 @@ effects: none
     return count
 }
 
-fn run_accounts(transactions: Ref<Vector<Transaction>>) -> ExitCode
+fn run_accounts(transactions: Ref<List<Transaction>>) -> ExitCode
 effects: io.stdout
 {
-    let names: Vector<String> = collect_accounts(transactions: transactions)
+    let names: List<String> = collect_accounts(transactions: transactions)
     for name: Ref<String> in names {
         let count: Int64 = count_account(transactions: transactions, account: name)
         print(text: name.clone().concat(other: " ").concat(other: count.to_string()))

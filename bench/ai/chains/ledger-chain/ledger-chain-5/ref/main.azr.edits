@@ -1,9 +1,9 @@
 <<<<<<< FIND
 
-fn print_budgets(transactions: Ref<Vector<Transaction>>, budgets: Ref<Vector<Budget>>) -> ExitCode
+fn print_budgets(transactions: Ref<List<Transaction>>, budgets: Ref<List<Budget>>) -> ExitCode
 =======
 
-fn run_refunds(transactions: Ref<Vector<Transaction>>) -> ExitCode
+fn run_refunds(transactions: Ref<List<Transaction>>) -> ExitCode
 effects: io.stdout
 {
     let mut found: Int64 = 0
@@ -19,7 +19,7 @@ effects: io.stdout
     return ExitCode.Success
 }
 
-fn print_budgets(transactions: Ref<Vector<Transaction>>, budgets: Ref<Vector<Budget>>) -> ExitCode
+fn print_budgets(transactions: Ref<List<Transaction>>, budgets: Ref<List<Budget>>) -> ExitCode
 >>>>>>> REPLACE
 
 <<<<<<< FIND

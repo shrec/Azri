@@ -3,7 +3,7 @@
 fn command_arity(command: Ref<String>) -> Int64
 =======
 
-fn sum_month(transactions: Ref<Vector<Transaction>>, month: Ref<String>) -> Int64
+fn sum_month(transactions: Ref<List<Transaction>>, month: Ref<String>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -15,10 +15,10 @@ effects: none
     return total
 }
 
-fn run_months(transactions: Ref<Vector<Transaction>>) -> ExitCode
+fn run_months(transactions: Ref<List<Transaction>>) -> ExitCode
 effects: io.stdout
 {
-    let mut names: Vector<String> = Vector<String>.empty()
+    let mut names: List<String> = List<String>.empty()
     for transaction: Ref<Transaction> in transactions {
         insert_sorted(names: mut names, name: transaction.date.slice(start: 0, end: 7))
     }

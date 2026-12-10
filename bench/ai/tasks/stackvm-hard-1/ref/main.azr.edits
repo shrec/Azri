@@ -1,21 +1,21 @@
 <<<<<<< FIND
 
-struct Program { instrs: Vector<Instr>, labels: Vector<Label> }
+struct Program { instrs: List<Instr>, labels: List<Label> }
 
 =======
 
 struct Constant { name: String, amount: Int64 }
 
-struct Program { instrs: Vector<Instr>, labels: Vector<Label>, consts: Vector<Constant> }
+struct Program { instrs: List<Instr>, labels: List<Label>, consts: List<Constant> }
 
 >>>>>>> REPLACE
 
 <<<<<<< FIND
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64) -> Result<Instr, String>
 =======
 
-fn find_const(consts: Ref<Vector<Constant>>, name: String) -> Option<Int64>
+fn find_const(consts: Ref<List<Constant>>, name: String) -> Option<Int64>
 effects: none
 {
     let mut index: Int64 = 0
@@ -28,7 +28,7 @@ effects: none
     return None
 }
 
-fn parse_const(words: Ref<Vector<String>>, line: Int64, consts: Mut<Vector<Constant>>) -> Result<Unit, String>
+fn parse_const(words: Ref<List<String>>, line: Int64, consts: Mut<List<Constant>>) -> Result<Unit, String>
 effects: none
 {
     if words.length() != 3 {
@@ -44,14 +44,14 @@ effects: none
             if find_const(consts: ref consts, name: name.clone()).is_some() {
                 return Error("line ".concat(other: line.to_string()).concat(other: ": duplicate constant ").concat(other: name.clone()))
             }
-            consts.push(x: Constant { name: move name, amount: value })
+            consts.add(item: Constant { name: move name, amount: value })
             return Ok(())
         }
         None => return Error("line ".concat(other: line.to_string()).concat(other: ": bad number ").concat(other: words[2].clone()))
     }
 }
 
-fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, String>
+fn parse_instruction(words: Ref<List<String>>, line: Int64) -> Result<Instr, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
@@ -67,11 +67,11 @@ fn parse_instruction(words: Ref<Vector<String>>, line: Int64) -> Result<Instr, S
 
 <<<<<<< FIND
 
-fn resolve_targets(instrs: Mut<Vector<Instr>>, labels: Ref<Vector<Label>>) -> Result<Unit, String>
+fn resolve_targets(instrs: Mut<List<Instr>>, labels: Ref<List<Label>>) -> Result<Unit, String>
 effects: none
 =======
 
-fn resolve_targets(instrs: Mut<Vector<Instr>>, labels: Ref<Vector<Label>>, consts: Ref<Vector<Constant>>) -> Result<Unit, String>
+fn resolve_targets(instrs: Mut<List<Instr>>, labels: Ref<List<Label>>, consts: Ref<List<Constant>>) -> Result<Unit, String>
 effects: none
 >>>>>>> REPLACE
 
@@ -93,11 +93,11 @@ effects: none
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let mut labels: Vector<Label> = Vector<Label>.empty()
+    let mut labels: List<Label> = List<Label>.empty()
     let mut number: Int64 = 0
 =======
-    let mut labels: Vector<Label> = Vector<Label>.empty()
-    let mut consts: Vector<Constant> = Vector<Constant>.empty()
+    let mut labels: List<Label> = List<Label>.empty()
+    let mut consts: List<Constant> = List<Constant>.empty()
     let mut number: Int64 = 0
 >>>>>>> REPLACE
 
@@ -149,7 +149,7 @@ effects: none
 fn command_dump(path: String) -> Bool
 =======
 
-fn print_consts(consts: Ref<Vector<Constant>>) -> Unit
+fn print_consts(consts: Ref<List<Constant>>) -> Unit
 effects: io.stdout
 {
     for item: Ref<Constant> in consts {

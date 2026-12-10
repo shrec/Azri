@@ -4,7 +4,7 @@
 =======
     }
     if start < length {
-        lines.push(x: text.slice(start: start, end: length))
+        lines.add(item: text.slice(start: start, end: length))
     }
     return lines
 >>>>>>> REPLACE

@@ -1,20 +1,20 @@
 <<<<<<< FIND
 
-struct Machine { stack: Vector<Int64>, calls: Vector<Int64>, memory: Vector<Int64>, pc: Int64, steps: Int64, halted: Bool }
+struct Machine { stack: List<Int64>, calls: List<Int64>, memory: List<Int64>, pc: Int64, steps: Int64, halted: Bool }
 
 =======
 
-struct Machine { stack: Vector<Int64>, calls: Vector<Int64>, memory: Vector<Int64>, pc: Int64, steps: Int64, halted: Bool, note: String }
+struct Machine { stack: List<Int64>, calls: List<Int64>, memory: List<Int64>, pc: Int64, steps: Int64, halted: Bool, note: String }
 
 >>>>>>> REPLACE
 
 <<<<<<< FIND
     }
-    return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false }
+    return Machine { stack: List<Int64>.empty(), calls: List<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false }
 }
 =======
     }
-    return Machine { stack: Vector<Int64>.empty(), calls: Vector<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false, note: "" }
+    return Machine { stack: List<Int64>.empty(), calls: List<Int64>.empty(), memory: move memory, pc: 0, steps: 0, halted: false, note: "" }
 }
 >>>>>>> REPLACE
 

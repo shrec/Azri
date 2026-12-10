@@ -1,6 +1,6 @@
 <<<<<<< FIND
         Some(cents) => {
-            transactions.push(x: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
+            transactions.add(item: Transaction { date: fields[0].clone(), account: fields[1].clone(), cents: cents, category: fields[3].clone() })
             return Ok(())
 =======
         Some(cents) => {
@@ -11,6 +11,6 @@
             if (cents < 0) && (classify(transaction: ref made) == "refund") {
                 return Error(Problem { line: number, reason: "refund must be positive" })
             }
-            transactions.push(x: move made)
+            transactions.add(item: move made)
             return Ok(())
 >>>>>>> REPLACE
