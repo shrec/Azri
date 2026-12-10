@@ -77,11 +77,13 @@ The existing codes cover everything else: AZ-E0201 (the old names, with the fix)
 | COL1-1 | `Dictionary<K, V>`: typing, ownership, lowering, VM, `for` over keys, P0012 and P0013; `Docs/reference/azri-mvp.md`, `azri-compact.md` and `azri-toolchain.md` | every method of C3 has a passing test and a failing test where it can fail; insertion order is asserted after a replace, a remove and a re-add; an `azri run` example prints in insertion order |
 | COL1-2 | the `List` methods of C2 that are new (`insert`, `remove_at`, `clear`, `contains`, `index_of`) | each has a passing test and its panic or diagnostic test |
 | COL1-3 | the rename of C1 everywhere except `bench/ai` (compiler, docs, tests, fixtures, templates, tracked examples); the old names still check, with their old meaning, so `bench/ai` stays green | no tracked AZRI text or doc outside `bench/ai` says `Vector` or `.push(`; a test shows both spellings check and print the same; the whole suite and `ai-validate` pass |
-| COL1-3b | the rename of `bench/ai`; the old names become AZ-E0201 with the fix | no tracked AZRI text or doc says `Vector` or `.push(`; the old names give AZ-E0201 with the fix; the whole suite and `ai-validate` pass |
+| COL1-3b | the rename in the projects `ledger` and `stackvm` and in everything built on them: their `bench/ai/projects/<p>/` AZRI files, their chains (`ledger-chain`, `stackvm-chain`) and every task under `bench/ai/tasks` whose base is one of them; the old names still check | no tracked AZRI text of that set says `Vector` or `.push(`; the whole suite and `ai-validate` pass |
+| COL1-3c | the same for the project `stock` and everything built on it (`stock-chain` and its tasks), and for the tasks that start from no project; the old names still check | no tracked AZRI text of that set says `Vector` or `.push(`; the whole suite and `ai-validate` pass |
+| COL1-3d | the old names become AZ-E0201 with the fix; the transition of COL1-3 is removed | no tracked AZRI text or doc says `Vector` or `.push(`; the old names give AZ-E0201 with the fix to `List` and `add(item:)`; the whole suite and `ai-validate` pass |
 
 - COL1-1 and COL1-2 run in parallel with M1.
-- COL1-3 runs after M1-2, COL1-1 and COL1-2 are accepted, because it touches every AZRI text. COL1-3b runs after COL1-3 is accepted.
-- Why two cards: the single rename changed 102 files, and its review packet (352,080 bytes) was over the reviewer's limit (262,144 bytes), so no reviewer could read it. Between COL1-3 and COL1-3b the old names still check; that window is the only exception to C1's "no alias".
+- COL1-3 runs after M1-2, COL1-1 and COL1-2 are accepted, because it touches every AZRI text. COL1-3b and COL1-3c run in parallel after COL1-3 is accepted (5732faf, 2026-12-10). COL1-3d runs after both are accepted.
+- Why four cards: the single rename changed 102 files, and its review packet (352,080 bytes) was over the reviewer's limit (262,144 bytes), so no reviewer could read it. COL1-3 alone, with 55 files, measured about 130,000 diff characters; the rest of `bench/ai` is split in two so that each packet stays well under the limit. Until COL1-3d the old names still check; that window is the only exception to C1's "no alias".
 
 ## 5. Measurement
 
