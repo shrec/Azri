@@ -217,7 +217,7 @@ struct Signature {
     Type result;
     EffectSet effects = 0;
     bool named = false;              // takes named arguments (user functions, `create`)
-    bool mutating = false;           // `push`, `pop`: needs a mutable receiver (§5.5)
+    bool mutating = false;           // `add`, `pop`: needs a mutable receiver (§5.5)
     bool consumes_receiver = false;  // `ok_or`, `map_error` (§5.5)
     Type receiver;
     bool receiver_derefs = false;

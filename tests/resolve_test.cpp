@@ -296,7 +296,7 @@ TEST_CASE("AZ-E0203 shadowing") {
                          "x: Option<Int64>"),
              "AZ-E0203");
         only(in_function("", {"let a: Int64 = 1", "for a: Ref<Int64> in xs {", "}"},
-                         "xs: Vector<Int64>"),
+                         "xs: List<Int64>"),
              "AZ-E0203");
     }
     SUBCASE("entry main is not a value") {
@@ -344,7 +344,7 @@ TEST_CASE("`result` is an ordinary name outside clauses (§1.3)") {
                                                  "let s: S = S { result: r }",
                                                  "let v: Int64 = s.result"}))
                   .empty());
-        CHECK(resolver_codes(in_function("", {"for result: Int64 in xs {", "}"}, "xs: Vector<Int64>"))
+        CHECK(resolver_codes(in_function("", {"for result: Int64 in xs {", "}"}, "xs: List<Int64>"))
                   .empty());
     }
     SUBCASE("an undeclared use is the undeclared-name code, not AZ-E0320") {
@@ -414,11 +414,11 @@ TEST_CASE("scope rules: visibility from declaration to the end of the block") {
     SUBCASE("a for variable is visible in the loop body only") {
         CHECK(resolver_codes(in_function("", {"for item: Ref<Int64> in xs {",
                                               "    print(item.to_string())", "}"},
-                                         "xs: Vector<Int64>"))
+                                         "xs: List<Int64>"))
                   .empty());
         CHECK(resolver_codes(in_function("", {"for item: Ref<Int64> in xs {", "}",
                                               "print(item.to_string())"},
-                                         "xs: Vector<Int64>")) == Codes{"AZ-E0201"});
+                                         "xs: List<Int64>")) == Codes{"AZ-E0201"});
     }
     SUBCASE("each test case body is its own scope") {
         const std::string head = "module Test\n\nfn f() -> Unit\neffects: none\n{\n}\n\ntest f {\n";

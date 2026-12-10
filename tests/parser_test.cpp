@@ -138,7 +138,7 @@ std::string every_production() {
         "type UserId = semantic UInt64",
         "",
         "// a comment between items",
-        "fn area(shape: Shape, scale: Int64) -> Result<Vector<Option<Int64>>, IoError>",
+        "fn area(shape: Shape, scale: Int64) -> Result<List<Option<Int64>>, IoError>",
         "requires: scale > 0",
         "requires: scale < 100",
         "ensures: result.is_ok()",
@@ -148,7 +148,7 @@ std::string every_production() {
         "    let _: Int64 = -scale",
         "    let point: Point = Point { x: 1, y: 2 }",
         "    let empty: Empty = Empty {}",
-        "    let values: Vector<Int64> = Vector<Int64>.empty()",
+        "    let values: List<Int64> = List<Int64>.empty()",
         "    let handle: Own<Point> = Own<Point>.create(x: 1, y: 2)",
         "    let wide: Int64 = Int64.from(3)",
         "    let text: String = \"a\\n\" // trailing comment",
@@ -190,7 +190,7 @@ std::string every_production() {
         "        None => return Error(Shape.Dot)",
         "    }",
         "    try check(value: total)",
-        "    return Ok(Vector<Option<Int64>>.empty())",
+        "    return Ok(List<Option<Int64>>.empty())",
         "}",
         "",
         "entry main() -> ExitCode",
@@ -235,9 +235,9 @@ TEST_CASE("every reference §2 production parses without diagnostics") {
     const auto& area = item_as<ast::FnDecl>(parsed, 4);
     CHECK(area.name.name == "area");
     CHECK(area.params.size() == 2);
-    CHECK(slice(text, area.return_type.span) == "Result<Vector<Option<Int64>>, IoError>");
+    CHECK(slice(text, area.return_type.span) == "Result<List<Option<Int64>>, IoError>");
     REQUIRE(area.return_type.args.size() == 2);
-    CHECK(slice(text, area.return_type.args[0].span) == "Vector<Option<Int64>>");
+    CHECK(slice(text, area.return_type.args[0].span) == "List<Option<Int64>>");
     CHECK(area.clauses.requires_clauses.size() == 2);
     CHECK(area.clauses.ensures_clauses.size() == 1);
     REQUIRE(area.clauses.effects.has_value());

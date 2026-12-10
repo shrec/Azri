@@ -3,7 +3,7 @@ module Main
 entry main() -> ExitCode
 effects: io.stdout, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() > 0 {
         print(text: words.length().to_string())
     }

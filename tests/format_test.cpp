@@ -74,7 +74,7 @@ enum Shape { Dot, Circle(Int64), Box(Point) }
 
 type UserId = semantic UInt64
 
-fn area(shape: Shape, scale: Int64) -> Result<Vector<Option<Int64>>, IoError>
+fn area(shape: Shape, scale: Int64) -> Result<List<Option<Int64>>, IoError>
 requires: scale > 0
 requires: scale < 100
 ensures: result.is_ok()
@@ -91,7 +91,7 @@ effects: io.stdout, io.stderr, io.fs, process
     let sum: Int64 = (total + scale) * 2 - total / 4
     let origin: Point = Point { x: 0, y: 0 }
     let blank: Empty = Empty {}
-    let items: Vector<Int64> = Vector<Int64>.empty()
+    let items: List<Int64> = List<Int64>.empty()
     let wide: Int64 = Int64.from(narrow)
     let boxed: Own<Point> = Own<Point>.create(x: 1, y: 2)
     let first: Ref<Int64> = ref items[0]

@@ -121,8 +121,8 @@ const std::vector<Kind>& kinds() {
         {"string method with a string", "let text: String = \"hello\"",
          "let both: String = text.concat(\" world\")",
          "let both: String = text.concat(other: \" world\")", "none"},
-        {"vector method", "let mut v: Vector<Int64> = Vector<Int64>.empty()", "v.push(1)",
-         "v.push(x: 1)", "none"},
+        {"list method", "let mut v: List<Int64> = List<Int64>.empty()", "v.add(1)",
+         "v.add(item: 1)", "none"},
         {"type-qualified operation", "let small: Int32 = 7",
          "let wide: Int64 = Int64.from(small)", "let wide: Int64 = Int64.from(x: small)", "none"},
         {"checked_from", "let big: Int64 = 5", "let small: Option<Int32> = Int32.checked_from(big)",
@@ -286,10 +286,10 @@ std::string run_statements() {
     out += "let wide: Int64 = Int64.from(x: small)\n";
     out += "let narrow: Option<Int32> = Int32.checked_from(x: wide)\n";
     out += "let csv: String = \"a,b,c\"\n";
-    out += "let pieces: Vector<String> = csv.split(separator: \",\")\n";
-    out += "let mut v: Vector<Int64> = Vector<Int64>.empty()\n";
-    out += "v.push(x: 1)\n";
-    out += "v.push(x: 2)\n";
+    out += "let pieces: List<String> = csv.split(separator: \",\")\n";
+    out += "let mut v: List<Int64> = List<Int64>.empty()\n";
+    out += "v.add(item: 1)\n";
+    out += "v.add(item: 2)\n";
     out += "let last: Option<Int64> = v.pop()\n";
     out += "let total: Int64 = add(a: 10, b: 32)\n";
     out += "print(text: joined)\n";

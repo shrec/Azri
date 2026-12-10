@@ -1,13 +1,13 @@
 // expect: AZ-E0602
 module E0602Mut
 
-fn grow(v: Mut<Vector<Int64>>) -> Unit
+fn grow(v: Mut<List<Int64>>) -> Unit
 effects: none
 {
-    v.push(x: 1)
+    v.add(item: 1)
 }
 
-fn forward(v: Mut<Vector<Int64>>) -> Unit
+fn forward(v: Mut<List<Int64>>) -> Unit
 effects: none
 {
     grow(v: v)
@@ -16,7 +16,7 @@ effects: none
 entry main() -> ExitCode
 effects: none
 {
-    let mut items: Vector<Int64> = Vector<Int64>.empty()
+    let mut items: List<Int64> = List<Int64>.empty()
     forward(v: mut items)
     return ExitCode.Success
 }

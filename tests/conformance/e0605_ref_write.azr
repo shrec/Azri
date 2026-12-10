@@ -1,16 +1,16 @@
 // expect: AZ-E0605
 module E0605RefWrite
 
-fn add_one(v: Ref<Vector<Int64>>) -> Unit
+fn add_one(v: Ref<List<Int64>>) -> Unit
 effects: none
 {
-    v.push(x: 1)
+    v.add(item: 1)
 }
 
 entry main() -> ExitCode
 effects: none
 {
-    let items: Vector<Int64> = Vector<Int64>.empty()
+    let items: List<Int64> = List<Int64>.empty()
     add_one(v: ref items)
     return ExitCode.Success
 }

@@ -6,6 +6,6 @@ effects: none
 {
     let text: String = "abc"
     let nothing: String = ""
-    let parts: Vector<String> = text.split(separator: nothing)
+    let parts: List<String> = text.split(separator: nothing)
     return ExitCode.Success
 }

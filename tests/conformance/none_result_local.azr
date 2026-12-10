@@ -56,8 +56,8 @@ effects: none
     let outcome: Outcome = make(value: c)
     let d: Int64 = field_value(outcome: ref outcome)
     let e: Int64 = unwrap_or_zero(outcome: Ok(d))
-    let mut values: Vector<Int64> = Vector<Int64>.empty()
-    values.push(x: e)
+    let mut values: List<Int64> = List<Int64>.empty()
+    values.add(item: e)
     let mut total: Int64 = a
     for result: Ref<Int64> in values {
         total = total + result.value

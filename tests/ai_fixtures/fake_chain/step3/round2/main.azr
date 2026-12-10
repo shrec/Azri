@@ -1,6 +1,6 @@
 module Main
 
-fn sum_words(words: Ref<Vector<String>>, start: Int64) -> Option<Int64>
+fn sum_words(words: Ref<List<String>>, start: Int64) -> Option<Int64>
 effects: none
 {
     let mut total: Int64 = 0
@@ -56,7 +56,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() == 0 {
         print(text: "usage: add <numbers...> | file <path>")
         return ExitCode.Failure

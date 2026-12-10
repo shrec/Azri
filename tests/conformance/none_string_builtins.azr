@@ -1,7 +1,7 @@
 // expect: none
 module NoneStringBuiltins
 
-fn show(parts: Ref<Vector<String>>) -> Unit
+fn show(parts: Ref<List<String>>) -> Unit
 effects: io.stdout
 {
     for piece: Ref<String> in parts {
@@ -15,7 +15,7 @@ effects: io.stdout, io.stderr, io.fs
     let text: String = " a,b,,c \n"
     let comma: String = ","
     let trimmed: String = text.trim()
-    let parts: Vector<String> = trimmed.split(separator: comma)
+    let parts: List<String> = trimmed.split(separator: comma)
     show(parts: ref parts)
     let joined: String = parts.join(separator: comma)
     let has: Bool = joined.contains(part: comma)

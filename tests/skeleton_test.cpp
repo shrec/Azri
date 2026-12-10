@@ -134,7 +134,7 @@ const std::string kParseProgram = program({
     "",
     "struct Entry { number: Int64, text: String }",
     "",
-    "fn load(source: Ref<String>) -> Result<Vector<Entry>, String>",
+    "fn load(source: Ref<String>) -> Result<List<Entry>, String>",
     "effects: none",
     "{",
     "    hole",
@@ -165,7 +165,7 @@ const std::string kCopyParseProgram = program({
     "",
     "struct Entry { number: Int64 }",
     "",
-    "fn load(source: Ref<String>) -> Result<Vector<Entry>, String>",
+    "fn load(source: Ref<String>) -> Result<List<Entry>, String>",
     "effects: none",
     "{",
     "    hole",
@@ -202,7 +202,7 @@ const std::string kReadProgram = program({
     "entry main() -> ExitCode",
     "effects: io.stdout, io.stderr, io.fs, process",
     "{",
-    "    let arguments: Vector<String> = args()",
+    "    let arguments: List<String> = args()",
     "    return load(path: arguments[0].clone())",
     "}",
 });
@@ -212,7 +212,7 @@ const std::string kReportProgram = program({
     "",
     "struct Row { name: String }",
     "",
-    "fn show(rows: Ref<Vector<Row>>) -> ExitCode",
+    "fn show(rows: Ref<List<Row>>) -> ExitCode",
     "effects: io.stdout",
     "{",
     "    hole",
@@ -221,9 +221,9 @@ const std::string kReportProgram = program({
     "entry main() -> ExitCode",
     "effects: io.stdout",
     "{",
-    "    let mut rows: Vector<Row> = Vector<Row>.empty()",
-    "    rows.push(x: Row { name: \"ann\" })",
-    "    rows.push(x: Row { name: \"bob\" })",
+    "    let mut rows: List<Row> = List<Row>.empty()",
+    "    rows.add(item: Row { name: \"ann\" })",
+    "    rows.add(item: Row { name: \"bob\" })",
     "    return show(rows: ref rows)",
     "}",
 });
@@ -282,9 +282,9 @@ TEST_CASE("--list prints each template with its shape; --show prints its source 
     CHECK(list.code == 0);
     CHECK(list.err.empty());
     CHECK(list.out ==
-          "parse_lines: (Ref<String>) -> Result<Vector<Item>, String>; effects: none\n"
+          "parse_lines: (Ref<String>) -> Result<List<Item>, String>; effects: none\n"
           "read_file: (String) -> ExitCode; effects: io.stderr, io.fs\n"
-          "report: (Ref<Vector<Item>>) -> ExitCode; effects: io.stdout\n");
+          "report: (Ref<List<Item>>) -> ExitCode; effects: io.stdout\n");
     for (const char* name : {"parse_lines", "read_file", "report"}) {
         const Outcome shown = cli({"skeleton", "--show", name});
         CHECK(shown.code == 0);
@@ -309,13 +309,13 @@ TEST_CASE("parse_lines: inserted after FN, checked with one task, filled and run
     CHECK(inserted.err.empty());
     CHECK(inserted.out == "inserted template parse_lines: load_record\n");
     const std::string text = read_bytes(file);
-    CHECK(contains(text, "let lines: Vector<String> = source.split(separator: \"\\n\")"));
-    CHECK(contains(text, "let mut records: Vector<Entry> = Vector<Entry>.empty()"));
+    CHECK(contains(text, "let lines: List<String> = source.split(separator: \"\\n\")"));
+    CHECK(contains(text, "let mut records: List<Entry> = List<Entry>.empty()"));
     CHECK(contains(text,
-                   "fn load_record(records: Mut<Vector<Entry>>, line: Ref<String>, number: Int64) "
+                   "fn load_record(records: Mut<List<Entry>>, line: Ref<String>, number: Int64) "
                    "-> Result<Unit, String>"));
     CHECK(contains(text, "try load_record(records: mut records, line: ref trimmed, number: number)"));
-    CHECK_FALSE(contains(text, "push(x: move"));
+    CHECK_FALSE(contains(text, "add(item: move"));
     const std::size_t fn_at = text.find("\nfn load(");
     const std::size_t part_at = text.find("\nfn load_record(");
     const std::size_t entry_at = text.find("\nentry main(");
@@ -329,7 +329,7 @@ TEST_CASE("parse_lines: inserted after FN, checked with one task, filled and run
 
     scratch.write("prog.azr",
                   fill_part(text, "load_record", "none",
-                            "    records.push(x: Entry { number: number, text: line.clone() })\n"
+                            "    records.add(item: Entry { number: number, text: line.clone() })\n"
                             "    return Ok(())\n"));
     const Outcome ran = cli({"run", file});
     CHECK(ran.code == 0);
@@ -350,7 +350,7 @@ TEST_CASE("parse_lines: a copy user struct binds to Item too; filled, checked an
     CHECK_FALSE(contains(checked.err, "error["));
 
     scratch.write("prog.azr", fill_part(text, "load_record", "none",
-                                        "    records.push(x: Entry { number: number })\n"
+                                        "    records.add(item: Entry { number: number })\n"
                                         "    return Ok(())\n"));
     const Outcome filled = cli({"check", file});
     CHECK(filled.code == 0);
@@ -412,7 +412,7 @@ TEST_CASE("refusals exit 1 and leave the file byte-identical") {
     const std::string read_shape = minimal("load(path: String) -> ExitCode", "io.stderr, io.fs");
     const std::string parse_shape =
         "module Prog\n\nstruct Entry { number: Int64 }\n\nfn load(records: Ref<String>) -> "
-        "Result<Vector<Entry>, String>\neffects: none\n{\n    hole\n}\n";
+        "Result<List<Entry>, String>\neffects: none\n{\n    hole\n}\n";
     struct Case {
         std::string content;
         std::vector<std::string> words;

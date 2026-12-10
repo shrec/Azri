@@ -4,10 +4,10 @@ module E0607RefLock
 entry main() -> ExitCode
 effects: none
 {
-    let mut v: Vector<Int64> = Vector<Int64>.empty()
-    v.push(x: 1)
+    let mut v: List<Int64> = List<Int64>.empty()
+    v.add(item: 1)
     let first: Ref<Int64> = ref v[0]
-    v.push(x: 2)
+    v.add(item: 2)
     let n: Int64 = first.value
     return ExitCode.Success
 }

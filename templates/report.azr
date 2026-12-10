@@ -2,7 +2,7 @@ module Report
 
 struct Item { value: Int64 }
 
-fn report(items: Ref<Vector<Item>>) -> ExitCode
+fn report(items: Ref<List<Item>>) -> ExitCode
 effects: io.stdout
 {
     for item: Ref<Item> in items {

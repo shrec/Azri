@@ -98,7 +98,7 @@ TEST_CASE("run_process keeps argument boundaries: azri run sees every argument w
                                            "entry main() -> ExitCode\n"
                                            "effects: io.stdout, process\n"
                                            "{\n"
-                                           "    let given: Vector<String> = args()\n"
+                                           "    let given: List<String> = args()\n"
                                            "    print(text: given.length().to_string())\n"
                                            "    for argument: Ref<String> in given {\n"
                                            "        print(text: argument.clone())\n"

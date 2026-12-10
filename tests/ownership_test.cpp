@@ -119,7 +119,7 @@ std::string read_example(const char* name) {
 
 const std::string take_fn = "fn take(s: String) -> Unit\neffects: none\n{\n}\n\n";
 const std::string grow_fn =
-    "fn grow(v: Mut<Vector<Int64>>) -> Unit\neffects: none\n{\n    v.push(x: 1)\n}\n\n";
+    "fn grow(v: Mut<List<Int64>>) -> Unit\neffects: none\n{\n    v.add(item: 1)\n}\n\n";
 const std::string counter = "struct Counter { count: Int64 }\n\n";
 
 }  // namespace
@@ -158,7 +158,7 @@ TEST_CASE("AZ-E0602 non-copy place used by value: the move, clone and mut fixes"
     const std::string with_clone = fixed_clean(read_later, only(read_later, "AZ-E0602"));
     CHECK(with_clone.find("let t: String = s.clone()\n") != std::string::npos);
     // A bare `Mut` is reborrowed.
-    const std::string bare = in_function(grow_fn, {"grow(v: v)"}, "v: Mut<Vector<Int64>>");
+    const std::string bare = in_function(grow_fn, {"grow(v: v)"}, "v: Mut<List<Int64>>");
     const std::string with_mut = fixed_clean(bare, only(bare, "AZ-E0602"));
     CHECK(with_mut.find("grow(v: mut v)") != std::string::npos);
 }
@@ -190,7 +190,7 @@ TEST_CASE("AZ-E0603 invalid move operand; for a copy type the fix deletes `move 
                     {"let p: Person = Person { name: \"a\" }", "take(s: move p.name)"});
     CHECK_FALSE(only(field, "AZ-E0603").fix.has_value());
     // A `Mut` variable is never moved.
-    const std::string bare = in_function(grow_fn, {"grow(v: move v)"}, "v: Mut<Vector<Int64>>");
+    const std::string bare = in_function(grow_fn, {"grow(v: move v)"}, "v: Mut<List<Int64>>");
     CHECK_FALSE(only(bare, "AZ-E0603").fix.has_value());
 }
 
@@ -218,7 +218,7 @@ TEST_CASE("AZ-E0603 and the loop fixed point: a move in a loop needs a variable 
 
 TEST_CASE("AZ-E0604 write to an immutable place; the fix inserts `mut ` in the root's let") {
     const std::string push =
-        in_function("", {"let v: Vector<Int64> = Vector<Int64>.empty()", "v.push(x: 1)"});
+        in_function("", {"let v: List<Int64> = List<Int64>.empty()", "v.add(item: 1)"});
     CHECK(fixed_clean(push, only(push, "AZ-E0604")).find("let mut v: ") != std::string::npos);
     const std::string assign = in_function("", {"let x: Int64 = 1", "x = 2"});
     fixed_clean(assign, only(assign, "AZ-E0604"));
@@ -231,9 +231,9 @@ TEST_CASE("AZ-E0604 write to an immutable place; the fix inserts `mut ` in the r
 }
 
 TEST_CASE("AZ-E0605 write through Ref or Shared") {
-    const std::string push = in_function("", {"v.push(x: 1)"}, "v: Ref<Vector<Int64>>");
+    const std::string push = in_function("", {"v.add(item: 1)"}, "v: Ref<List<Int64>>");
     CHECK_FALSE(only(push, "AZ-E0605").fix.has_value());
-    only(in_function(grow_fn, {"grow(v: mut v)"}, "v: Ref<Vector<Int64>>"), "AZ-E0605");
+    only(in_function(grow_fn, {"grow(v: mut v)"}, "v: Ref<List<Int64>>"), "AZ-E0605");
     only(in_function(counter,
                      {"let mut s: Shared<Counter> = Shared<Counter>.create(count: 0)",
                       "s.count = 1"}),
@@ -252,50 +252,50 @@ TEST_CASE("AZ-E0606 Ref or Mut in a forbidden position") {
 }
 
 TEST_CASE("AZ-E0607 locked variable changed while a Ref from it is live") {
-    // The §5.6 example as written. Moving the push after `return` would make it
+    // The §5.6 example as written. Moving the add after `return` would make it
     // unreachable (a new error), so no fix is offered.
     const std::string example =
-        "module Test\n\nfn first_then_push(values: Mut<Vector<Int32>>, extra: Int32) -> Int32\n"
+        "module Test\n\nfn first_then_add(values: Mut<List<Int32>>, extra: Int32) -> Int32\n"
         "requires: values.length() > 0\neffects: none\n{\n"
         "    let first: Ref<Int32> = ref values[0]\n"
-        "    values.push(x: extra) // AZ-E0607: `values` is locked while `first` is live\n"
+        "    values.add(item: extra) // AZ-E0607: `values` is locked while `first` is live\n"
         "    return first.value\n}\n";
     CHECK_FALSE(only(example, "AZ-E0607").fix.has_value());
     // A `for` holds a `Ref` to its collection for the whole loop.
-    only(in_function("", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
-                          "for x: Ref<Int64> in v {", "    v.push(x: 1)", "}"}),
+    only(in_function("", {"let mut v: List<Int64> = List<Int64>.empty()",
+                          "for x: Ref<Int64> in v {", "    v.add(item: 1)", "}"}),
          "AZ-E0607");
     // The fix moves the statement after the reference's last use.
     const std::string movable = in_function(
-        "", {"let mut v: Vector<Int64> = Vector<Int64>.empty()", "v.push(x: 1)",
-             "let first: Ref<Int64> = ref v[0]", "v.push(x: 2)", "let n: Int64 = first.value"});
+        "", {"let mut v: List<Int64> = List<Int64>.empty()", "v.add(item: 1)",
+             "let first: Ref<Int64> = ref v[0]", "v.add(item: 2)", "let n: Int64 = first.value"});
     const std::string fixed = fixed_clean(movable, only(movable, "AZ-E0607"));
-    CHECK(fixed.find("let n: Int64 = first.value\n    v.push(x: 2)\n}") != std::string::npos);
+    CHECK(fixed.find("let n: Int64 = first.value\n    v.add(item: 2)\n}") != std::string::npos);
 }
 
 TEST_CASE("AZ-E0608 variable used while a Mut from it is live") {
     const std::string movable = in_function(
-        "", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
-             "let m: Mut<Vector<Int64>> = mut v", "let n: Int64 = v.length()", "m.push(x: 1)"});
+        "", {"let mut v: List<Int64> = List<Int64>.empty()",
+             "let m: Mut<List<Int64>> = mut v", "let n: Int64 = v.length()", "m.add(item: 1)"});
     const std::string fixed = fixed_clean(movable, only(movable, "AZ-E0608"));
-    CHECK(fixed.find("m.push(x: 1)\n    let n: Int64 = v.length()\n}") != std::string::npos);
+    CHECK(fixed.find("m.add(item: 1)\n    let n: Int64 = v.length()\n}") != std::string::npos);
     // An unbound `Mut` argument is live to the end of its statement.
     const std::string count =
-        "fn count(v: Mut<Vector<Int64>>) -> Int64\neffects: none\n{\n    return v.length()\n}\n\n";
-    const std::string text = in_function(count, {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
+        "fn count(v: Mut<List<Int64>>) -> Int64\neffects: none\n{\n    return v.length()\n}\n\n";
+    const std::string text = in_function(count, {"let mut v: List<Int64> = List<Int64>.empty()",
                                                  "let n: Int64 = count(v: mut v) + v.length()"});
     CHECK_FALSE(only(text, "AZ-E0608").fix.has_value());
 }
 
 TEST_CASE("AZ-E0609 mut x together with another use of x in one call") {
     const std::string pair =
-        "fn pair(a: Mut<Vector<Int64>>, b: Ref<Vector<Int64>>) -> Unit\neffects: none\n{\n}\n\n";
+        "fn pair(a: Mut<List<Int64>>, b: Ref<List<Int64>>) -> Unit\neffects: none\n{\n}\n\n";
     const std::string text = in_function(
-        pair, {"let mut v: Vector<Int64> = Vector<Int64>.empty()", "pair(a: mut v, b: ref v)"});
+        pair, {"let mut v: List<Int64> = List<Int64>.empty()", "pair(a: mut v, b: ref v)"});
     CHECK_FALSE(only(text, "AZ-E0609").fix.has_value());
     // A mutating method's receiver is an implicit `Mut`.
-    only(in_function("", {"let mut v: Vector<Int64> = Vector<Int64>.empty()",
-                          "v.push(x: v.length())"}),
+    only(in_function("", {"let mut v: List<Int64> = List<Int64>.empty()",
+                          "v.add(item: v.length())"}),
          "AZ-E0609");
 }
 
@@ -433,20 +433,20 @@ TEST_CASE("AZ-E0607 while a copy of the Ref is live: derived references keep the
 }
 
 TEST_CASE("AZ-E0607 and AZ-E0608 through a reborrow: the lock lasts while a derived Ref is live") {
-    const std::string params = "p: Mut<Vector<Int64>>";
-    only(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
-                          "q.push(x: 1)", "let n: Int64 = first.value"},
+    const std::string params = "p: Mut<List<Int64>>";
+    only(in_function("", {"let q: Mut<List<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                          "q.add(item: 1)", "let n: Int64 = first.value"},
                      params),
          "AZ-E0607");
-    clean(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
-                           "let n: Int64 = first.value", "q.push(x: 1)"},
+    clean(in_function("", {"let q: Mut<List<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+                           "let n: Int64 = first.value", "q.add(item: 1)"},
                       params));
     // `first` reaches `p` through `q`, so the `Mut` on `p` is live until its use.
-    only(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+    only(in_function("", {"let q: Mut<List<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
                           "let m: Int64 = p.length()", "let n: Int64 = first.value"},
                      params),
          "AZ-E0608");
-    clean(in_function("", {"let q: Mut<Vector<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
+    clean(in_function("", {"let q: Mut<List<Int64>> = mut p", "let first: Ref<Int64> = ref q[0]",
                            "let n: Int64 = first.value", "let m: Int64 = p.length()"},
                       params));
 }
@@ -524,12 +524,12 @@ TEST_CASE("a String argument a built-in only reads is no consuming position (§5
                        {"let item: Item = Item { name: \"a\" }", "print(text: item.name)",
                         "print(text: item.name)"}));
     clean(with_effects("", "io.stdout",
-                       {"let mut v: Vector<String> = Vector<String>.empty()", "v.push(x: \"a\")",
+                       {"let mut v: List<String> = List<String>.empty()", "v.add(item: \"a\")",
                         "print(text: v[0])", "print(text: v[0])"}));
     // Every String argument of the text operations, and `join` on a plain `let`.
     clean(in_function(
         "", {"let s: String = \"a,b\"", "let c: String = \",\"",
-             "let parts: Vector<String> = s.split(separator: c)",
+             "let parts: List<String> = s.split(separator: c)",
              "let j: String = parts.join(separator: c)", "let n: Int64 = parts.length()",
              "let has: Bool = s.contains(part: c)", "let starts: Bool = s.starts_with(prefix: c)",
              "let ends: Bool = s.ends_with(suffix: c)",
@@ -546,11 +546,11 @@ TEST_CASE("a String argument a built-in only reads is no consuming position (§5
 
 TEST_CASE("arguments a built-in keeps still need move or clone (§5.5)") {
     const std::string push = in_function(
-        "", {"let mut v: Vector<String> = Vector<String>.empty()", "let s: String = \"a\"",
-             "v.push(x: s)", "let n: Int64 = s.length()"});
+        "", {"let mut v: List<String> = List<String>.empty()", "let s: String = \"a\"",
+             "v.add(item: s)", "let n: Int64 = s.length()"});
     only(push, "AZ-E0602");
-    only(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
-                          "let s: String = \"a\"", "v.push(x: move s)",
+    only(in_function("", {"let mut v: List<String> = List<String>.empty()",
+                          "let s: String = \"a\"", "v.add(item: move s)",
                           "let n: Int64 = s.length()"}),
          "AZ-E0601");
     only(in_function("", {"let s: String = \"a\"", "let o: Option<String> = Some(s)"}),
@@ -566,9 +566,9 @@ TEST_CASE("arguments a built-in keeps still need move or clone (§5.5)") {
                           "let r: Result<Int64, String> = o.ok_or(e: s)"}),
          "AZ-E0602");
     only(in_function(take_fn, {"let s: String = \"a\"", "take(s: s)"}), "AZ-E0602");
-    clean(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
-                           "let s: String = \"a\"", "v.push(x: s.clone())",
-                           "v.push(x: move s)"}));
+    clean(in_function("", {"let mut v: List<String> = List<String>.empty()",
+                           "let s: String = \"a\"", "v.add(item: s.clone())",
+                           "v.add(item: move s)"}));
 }
 
 TEST_CASE("a read-only built-in argument is a read for the lock and one-call rules") {
@@ -581,7 +581,7 @@ TEST_CASE("a read-only built-in argument is a read for the lock and one-call rul
     clean(with_effects("", "io.stdout",
                        {"let s: String = \"a\"", "let r: Ref<String> = ref s", "print(text: s)",
                         "let n: Int64 = r.length()"}));
-    only(in_function("", {"let mut v: Vector<String> = Vector<String>.empty()",
-                          "let c: String = \",\"", "v.push(x: v.join(separator: c))"}),
+    only(in_function("", {"let mut v: List<String> = List<String>.empty()",
+                          "let c: String = \",\"", "v.add(item: v.join(separator: c))"}),
          "AZ-E0609");
 }

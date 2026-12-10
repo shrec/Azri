@@ -4,7 +4,7 @@ module P0003Index
 entry main() -> ExitCode
 effects: none
 {
-    let items: Vector<Int64> = Vector<Int64>.empty()
+    let items: List<Int64> = List<Int64>.empty()
     let first: Int64 = items[0]
     return ExitCode.Success
 }

@@ -329,7 +329,7 @@ TEST_CASE("the scope lists the parameters and locals visible at each hole") {
                                          "",
                                          "enum Pick { Num(Int64), Nothing }",
                                          "",
-                                         "fn scope(items: Ref<Vector<Int64>>, pick: Pick) -> Int64",
+                                         "fn scope(items: Ref<List<Int64>>, pick: Pick) -> Int64",
                                          "effects: none",
                                          "{",
                                          "    let first: Int64 = 0",
@@ -348,7 +348,7 @@ TEST_CASE("the scope lists the parameters and locals visible at each hole") {
                                          "    return first",
                                          "}"}));
     CHECK_FALSE(staged.sink.has_errors());
-    const std::string head = "expected Int64; in scope: items: Ref<Vector<Int64>>, pick: Pick, first: Int64";
+    const std::string head = "expected Int64; in scope: items: Ref<List<Int64>>, pick: Pick, first: Int64";
     const std::vector<std::string> expected = {
         head + "; effects: none",
         head + ", sum: Int64, item: Ref<Int64>; effects: none",

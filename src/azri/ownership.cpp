@@ -59,7 +59,7 @@ void placement(const od::Context& ctx, const ast::TypeExpr& type, bool allowed,
     }
 }
 
-// The type written before `.` in `Vector<T>.empty()` or `Option<T>.None`.
+// The type written before `.` in `List<T>.empty()` or `Option<T>.None`.
 void expr_placement(const od::Context& ctx, const ast::Expr& expr, DiagnosticSink& sink) {
     if (const auto* call = std::get_if<ast::StaticCallExpr>(&expr.node)) {
         placement(ctx, call->type, false, sink);

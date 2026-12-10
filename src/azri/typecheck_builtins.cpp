@@ -20,9 +20,9 @@ constexpr std::size_t no_skip = std::numeric_limits<std::size_t>::max();
 
 constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
 
-constexpr std::array<std::string_view, 35> method_list{
+constexpr std::array<std::string_view, 34> method_list{
     "to_string", "length",   "slice",    "byte_at",  "concat", "clone",  "to_int32",
-    "to_int64",  "to_uint64", "to_float64", "push",   "pop",    "is_some", "is_none",
+    "to_int64",  "to_uint64", "to_float64", "pop",    "is_some", "is_none",
     "is_ok",     "is_error", "ok_or",    "map_error", "name",  "raw",     "split",
     "join",      "contains", "starts_with", "ends_with", "find", "trim",
     "insert",    "remove_at", "clear",   "index_of", "add",    "contains_key", "remove",
@@ -126,7 +126,7 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
     return text_method(receiver, name);
 }
 
-// The `Vector<T>` methods that only read the vector (C2). `contains` and
+// The `List<T>` methods that only read the list (C2). `contains` and
 // `index_of` need `==` on `T`; method_call reports AZ-E0318 without it.
 std::optional<Signature> vector_reader(const Type& receiver, std::string_view name) {
     const Type& item = receiver.args.front();
@@ -155,8 +155,8 @@ std::optional<Signature> vector_method(const Type& receiver, std::string_view na
     const Type& item = receiver.args.front();
     const Type unit = make_type(TypeTag::unit);
     std::optional<Signature> out;
-    if (name == "push") {
-        out = method(BuiltinOp::vector_push, receiver, unit, {param("x", item)});
+    if (name == "add") {
+        out = method(BuiltinOp::vector_push, receiver, unit, {param("item", item)});
     } else if (name == "pop") {
         out = method(BuiltinOp::vector_pop, receiver, option_of(item));
     } else if (name == "insert") {
@@ -558,16 +558,27 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
         }
         return error_;
     }
-    std::optional<Signature> signature = method_on(out_, receiver, n.method.name);
+    // COL1-3 transition: until COL1-3b renames bench/ai, `push(x: T)` on a list
+    // still means `add(item: T)`: the same operation, only the label differs.
+    // COL1-3b turns `push` into AZ-E0201 with a fix.
+    const bool list_receiver =
+        receiver.tag == TypeTag::vector ||
+        (is_handle(receiver) && receiver.args.front().tag == TypeTag::vector);
+    const bool old_push = n.method.name == "push" && list_receiver;
+    const std::string_view lookup = old_push ? std::string_view("add") : n.method.name;
+    std::optional<Signature> signature = method_on(out_, receiver, lookup);
     bool derefs = false;
     if (!signature && is_handle(receiver)) {
-        signature = method_on(out_, receiver.args.front(), n.method.name);
+        signature = method_on(out_, receiver.args.front(), lookup);
         derefs = signature.has_value();
     }
     if (!signature) {
         unknown_method(n, receiver);
         check_arg_values(n.args, {}, false, no_skip);
         return error_;
+    }
+    if (old_push) {
+        signature->params.front().name = "x";
     }
     signature->receiver_derefs = derefs;
     if (signature->op == BuiltinOp::ok_or) {

@@ -4,7 +4,7 @@ module E0604Immutable
 entry main() -> ExitCode
 effects: none
 {
-    let v: Vector<Int64> = Vector<Int64>.empty()
-    v.push(x: 1)
+    let v: List<Int64> = List<Int64>.empty()
+    v.add(item: 1)
     return ExitCode.Success
 }

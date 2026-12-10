@@ -2,11 +2,11 @@ module ParseLines
 
 struct Item { value: Int64 }
 
-fn parse_lines(text: Ref<String>) -> Result<Vector<Item>, String>
+fn parse_lines(text: Ref<String>) -> Result<List<Item>, String>
 effects: none
 {
-    let lines: Vector<String> = text.split(separator: "\n")
-    let mut records: Vector<Item> = Vector<Item>.empty()
+    let lines: List<String> = text.split(separator: "\n")
+    let mut records: List<Item> = List<Item>.empty()
     let mut number: Int64 = 0
     for line: Ref<String> in lines {
         number = number + 1
@@ -18,7 +18,7 @@ effects: none
     return Ok(move records)
 }
 
-fn parse_lines_record(records: Mut<Vector<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>
+fn parse_lines_record(records: Mut<List<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>
 effects: none
 {
     hole

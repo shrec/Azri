@@ -101,7 +101,7 @@ TEST_CASE("explain lists calls, test and entry callers, owned and borrowed local
         "effects: none\n"
         "calls: fn tokenize, fn parse_expression\n"
         "called by: test calculate, entry main\n"
-        "owns: tokens: Vector<Token>, parser: Parser\n"
+        "owns: tokens: List<Token>, parser: Parser\n"
         "borrows: text: Ref<String>\n";
     CHECK(fixture.explain("fn calculate") == expected);
 }
@@ -167,8 +167,8 @@ TEST_CASE("a local bound in two sibling scopes is listed once") {
                                   "entry main() -> ExitCode\n"
                                   "effects: io.stdout\n"
                                   "{\n"
-                                  "    let mut words: Vector<String> = Vector<String>.empty()\n"
-                                  "    words.push(x: \"a\")\n"
+                                  "    let mut words: List<String> = List<String>.empty()\n"
+                                  "    words.add(item: \"a\")\n"
                                   "    for word: Ref<String> in words {\n"
                                   "        print(text: word.concat(other: \"!\"))\n"
                                   "    }\n"
@@ -184,5 +184,5 @@ TEST_CASE("a local bound in two sibling scopes is listed once") {
     const azri::SymbolInfo* info = index.find("entry main");
     REQUIRE(info != nullptr);
     CHECK(info->borrows == std::vector<std::string>{"word: Ref<String>"});
-    CHECK(info->owns == std::vector<std::string>{"words: Vector<String>"});
+    CHECK(info->owns == std::vector<std::string>{"words: List<String>"});
 }

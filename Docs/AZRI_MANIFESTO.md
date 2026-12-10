@@ -130,15 +130,15 @@ effects: none
 }
 ```
 
-**ფუნქციის შიგნით [ჰიპოთეზა]:** მიმართვა ფუნქციის შიგნითაც შეიძლება მოძველდეს — `push`-მა შეიძლება მასივის მეხსიერება გადაიტანოს. საწყისი ვარიანტი (უფრო მკაცრი) ლოკალური წესია: სანამ `x`-დან აღებული მიმართვა გამოიყენება, `x`-ის შეცვლა ან გადატანა კომპილაციის შეცდომაა, მზა შესწორებით. `Shared<T>` მხოლოდ წასაკითხია; ცვლილება ხდება `Shared<Mutex<T>>`-ით.
+**ფუნქციის შიგნით [ჰიპოთეზა]:** მიმართვა ფუნქციის შიგნითაც შეიძლება მოძველდეს — `add`-მა შეიძლება მასივის მეხსიერება გადაიტანოს. საწყისი ვარიანტი (უფრო მკაცრი) ლოკალური წესია: სანამ `x`-დან აღებული მიმართვა გამოიყენება, `x`-ის შეცვლა ან გადატანა კომპილაციის შეცდომაა, მზა შესწორებით. `Shared<T>` მხოლოდ წასაკითხია; ცვლილება ხდება `Shared<Mutex<T>>`-ით.
 
 ```azri
-fn first_then_push(values: Mut<Vector<Int32>>, extra: Int32) -> Int32
+fn first_then_add(values: Mut<List<Int32>>, extra: Int32) -> Int32
 requires: values.length() > 0
 effects: none
 {
     let first: Ref<Int32> = ref values[0]
-    values.push(x: extra) // error: `values` is locked while `first` is in use
+    values.add(item: extra) // error: `values` is locked while `first` is in use
     return first.value
 }
 ```

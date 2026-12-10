@@ -542,7 +542,7 @@ void Builder::call_expr(const std::vector<ast::Arg>& args, const ast::Expr* rece
 }
 
 // A consuming receiver (`ok_or`, `map_error`) is a consuming position; a
-// mutating one (`push`, `pop`) is an implicit `Mut` of its root (§5.5, §5.6).
+// mutating one (`add`, `pop`) is an implicit `Mut` of its root (§5.5, §5.6).
 Position Builder::receiver_position(const ast::Expr& receiver, const ast::Expr& whole,
                                     CallPos at) {
     Position out{unit_.uses.size(), 0, none};

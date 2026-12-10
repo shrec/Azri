@@ -58,10 +58,10 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0315 | `try` error type differs from the function's error type | append `.map_error(c: Enum.Variant)` when unique |
 | AZ-E0316 | `try` operand is not a `Result`/`Option`, or the kind differs from the return type | none |
 | AZ-E0317 | unknown type, wrong type-argument count, or broken type-argument rule | in a module of a program, an unknown type gets the AZ-E0201 fixes: an unqualified `T` that exactly one used module declares `pub`: qualify it (`M.T`); `M.T` that the used module `M` does not declare: the single `pub` type of `M` within edit distance 2; otherwise none |
-| AZ-E0318 | equality or ordering on a type that lacks it, including `contains` and `index_of` on a `Vector<T>` whose `T` has no `==` | none |
+| AZ-E0318 | equality or ordering on a type that lacks it, including `contains` and `index_of` on a `List<T>` whose `T` has no `==` | none |
 | AZ-E0319 | invalid converter or converter reference | none |
 | AZ-E0320 | `result` in `requires`, or in `ensures` of a `Unit` function | none |
-| AZ-E0321 | `for` collection is a place whose type is not `Vector<T>` or `Dictionary<K, V>`, or a `Ref` or `Mut` of one (a non-place there is AZ-E0101) | none |
+| AZ-E0321 | `for` collection is a place whose type is not `List<T>` or `Dictionary<K, V>`, or a `Ref` or `Mut` of one (a non-place there is AZ-E0101) | none |
 | AZ-E0401 | operators of different families mixed without parentheses | parenthesize per §3.3 |
 | AZ-E0402 | `*`, `/` or `%` after `/` or `%` without parentheses | parenthesize the left part |
 | AZ-E0403 | chained comparison or shift operators | shift: parenthesize the left part; comparison: none |
@@ -99,7 +99,7 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 |---|---|
 | AZ-P0001 | integer overflow |
 | AZ-P0002 | integer division or remainder by zero |
-| AZ-P0003 | vector index or string byte index out of bounds |
+| AZ-P0003 | list index or string byte index out of bounds |
 | AZ-P0004 | `requires` violated |
 | AZ-P0005 | `ensures` violated |
 | AZ-P0006 | explicit `panic(message)` |
@@ -169,7 +169,7 @@ error[AZ-E0101]: calc.azr:12:24-12:30: an arm takes a block, `return`, an assign
 
 - On success, `check` and `fmt` print nothing, hole lines aside [proposal].
 - A hole (reference §5.2) is one `check` line, `hole[AZ-H0001]: <file>:<span>: expected <Type>; in scope: <name>: <Type>, ...; effects: <effects>` [proposal], followed by `; templates: <name>, <name>` when the hole is the whole body of a `fn` (its only statement) whose shape matches templates (below). The names are the parameters and locals visible at the hole, in declaration order, the innermost binding of a name only; `effects` are the declared effects of the enclosing function in canonical order. Either list is `none` when empty. A hole line has no `note` or `fix` lines. With `--json` it is the §7.3 object with severity `hole`, an empty `notes` and three more fields: `expected` (the type text), `scope` (`[{"name":"a","type":"Int64"}]`, same order) and `effects` (names, `[]` for `none`), then a fourth, `templates` (an array of template names), only when the text form has `; templates:`. Hole lines never change an exit code: `check` exits 0 when no error remains. `run` and `test` print `error[AZ-E0111]: <file>:<span>: unfilled hole: expected <Type>; ...` for each hole instead and exit 3 without executing anything.
-- The template hint of a hole [proposal, design 2026-12-08 decision 4]: it lists, in catalog order (`azri skeleton --list`), the names of the templates whose shape the enclosing `fn` matches by the rules of §8.5, so the catalog stays out of the reader's context until one fits. It appears only when the hole is the entire body of a `fn` (the body's only statement, as `azri skeleton` requires) and at least one template matches; every other hole, and a whole-body hole that matches nothing, prints and serializes exactly as without this rule. Example, for `fn load(source: Ref<String>) -> Result<Vector<Entry>, String>` with `effects: none` and the body `hole`: `hole[AZ-H0001]: prog.azr:8:5-8:9: expected Result<Vector<Entry>, String>; in scope: source: Ref<String>; effects: none; templates: parse_lines`, and in `--json` `"effects":[],"templates":["parse_lines"]`. `azri mcp` shows the same line in `check` (`Docs/reference/azri-mcp.md`).
+- The template hint of a hole [proposal, design 2026-12-08 decision 4]: it lists, in catalog order (`azri skeleton --list`), the names of the templates whose shape the enclosing `fn` matches by the rules of §8.5, so the catalog stays out of the reader's context until one fits. It appears only when the hole is the entire body of a `fn` (the body's only statement, as `azri skeleton` requires) and at least one template matches; every other hole, and a whole-body hole that matches nothing, prints and serializes exactly as without this rule. Example, for `fn load(source: Ref<String>) -> Result<List<Entry>, String>` with `effects: none` and the body `hole`: `hole[AZ-H0001]: prog.azr:8:5-8:9: expected Result<List<Entry>, String>; in scope: source: Ref<String>; effects: none; templates: parse_lines`, and in `--json` `"effects":[],"templates":["parse_lines"]`. `azri mcp` shows the same line in `check` (`Docs/reference/azri-mcp.md`).
 - The `test` report gives one line per case in execution order, then a summary line [proposal]:
 
 ```text
@@ -188,7 +188,7 @@ test result: 1 passed, 1 failed, 2 executed
 
 ### 8.4 Reference program: `examples/calculator.azr`
 
-A tokenizer plus a recursive-descent evaluator for integer expressions. It uses `struct`; `enum` with payloads; `match`; `Result` with explicit `map_error` conversion; `Vector`; typed `let`s; `effects: io.stdout`; `Ref` and `Mut` parameters with reborrows; a `requires` contract; `move`; and a read-only `for`.
+A tokenizer plus a recursive-descent evaluator for integer expressions. It uses `struct`; `enum` with payloads; `match`; `Result` with explicit `map_error` conversion; `List`; typed `let`s; `effects: io.stdout`; `Ref` and `Mut` parameters with reborrows; a `requires` contract; `move`; and a read-only `for`.
 
 `azri check examples/calculator.azr` prints nothing and exits 0. `azri run examples/calculator.azr` exits 0 with empty stderr and prints exactly this stdout:
 
@@ -263,8 +263,8 @@ Catalog v1, from the measured shapes of `Docs/specs/2026-12-08-azri-e2-design.md
 
 | name | shape | structure | part |
 |---|---|---|---|
-| `parse_lines` | `(Ref<String>) -> Result<Vector<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty (CRLF included); `try` the part on the trimmed line, which pushes the record onto the vector; return `Ok` of the records in order | `<fn>_record(records: Mut<Vector<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>` |
+| `parse_lines` | `(Ref<String>) -> Result<List<Item>, String>`, `effects: none` | split on LF; number the lines from 1; skip a line that trims to empty (CRLF included); `try` the part on the trimmed line, which adds the record to the list; return `Ok` of the records in order | `<fn>_record(records: Mut<List<Item>>, line: Ref<String>, number: Int64) -> Result<Unit, String>` |
 | `read_file` | `(String) -> ExitCode`, `effects: io.stderr, io.fs` | read the file; on an error print `<path>: <error name>` to stderr and return `ExitCode.Failure`; else return the part's result for the text | `<fn>_text(text: Ref<String>) -> ExitCode` |
-| `report` | `(Ref<Vector<Item>>) -> ExitCode`, `effects: io.stdout` | print the part's line for each item in order; return `ExitCode.Success` | `<fn>_line(item: Ref<Item>) -> String` |
+| `report` | `(Ref<List<Item>>) -> ExitCode`, `effects: io.stdout` | print the part's line for each item in order; return `ExitCode.Success` | `<fn>_line(item: Ref<Item>) -> String` |
 
 The catalog grows by measurement: a template is added when its structure recurs in accepted code, and removed when unused or a source of errors.

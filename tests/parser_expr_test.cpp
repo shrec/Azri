@@ -203,7 +203,7 @@ TEST_CASE("accepted chains get the §3.3 reading") {
 }
 
 TEST_CASE("type arguments and struct literals in expressions") {
-    CHECK(tree("Vector<Vector<Int64>>.empty()") == "Vector<Vector<Int64>>.empty()");
+    CHECK(tree("List<List<Int64>>.empty()") == "List<List<Int64>>.empty()");
     const Parsed parsed = parse_text(in_let("Own<Point>.create(x: 1, y: Int64.from(2))"));
     CHECK(codes(parsed).empty());
     const auto* call = std::get_if<ast::StaticCallExpr>(&let_value(parsed).node);

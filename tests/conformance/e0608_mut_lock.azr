@@ -4,9 +4,9 @@ module E0608MutLock
 entry main() -> ExitCode
 effects: none
 {
-    let mut v: Vector<Int64> = Vector<Int64>.empty()
-    let m: Mut<Vector<Int64>> = mut v
+    let mut v: List<Int64> = List<Int64>.empty()
+    let m: Mut<List<Int64>> = mut v
     let n: Int64 = v.length()
-    m.push(x: 1)
+    m.add(item: 1)
     return ExitCode.Success
 }

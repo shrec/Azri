@@ -341,7 +341,7 @@ TEST_CASE("§4.2-§4.3: identity, capabilities and the canonical type spelling")
 
 TEST_CASE("AZ-E0317 unknown type, wrong argument count, broken argument rule") {
     only(in_function("", {"let a: Foo = 1"}), "AZ-E0317");
-    only(in_function("", {"let a: Vector = Vector<Int64>.empty()"}), "AZ-E0317");
+    only(in_function("", {"let a: List = List<Int64>.empty()"}), "AZ-E0317");
     only(in_function("", {"let a: Option<Own<Int64>> = None"}), "AZ-E0317");
     only(in_function("", {"let a: Result<Int64> = Ok(1)"}), "AZ-E0317");
 }
@@ -441,10 +441,10 @@ TEST_CASE("AZ-W0001 function unreachable from entry and tests; the fix deletes i
 }
 
 TEST_CASE("§4.6 text operations have exactly the stated signatures and result types") {
-    const std::string params = "s: String, p: String, v: Vector<String>";
+    const std::string params = "s: String, p: String, v: List<String>";
     CHECK(codes_of(run(in_function(
                            "",
-                           {"let parts: Vector<String> = s.split(separator: p)",
+                           {"let parts: List<String> = s.split(separator: p)",
                             "let joined: String = v.join(separator: p)",
                             "let has: Bool = s.contains(part: p)",
                             "let starts: Bool = s.starts_with(prefix: p)",
@@ -453,24 +453,24 @@ TEST_CASE("§4.6 text operations have exactly the stated signatures and result t
                            params))
                        .diagnostics)
               .empty());
-    // Result types: a Bool is not an Int64, a Vector is not a String.
+    // Result types: a Bool is not an Int64, a List is not a String.
     only(in_function("", {"let n: Int64 = s.contains(part: p)"}, params), "AZ-E0301");
     only(in_function("", {"let n: String = s.split(separator: p)"}, params), "AZ-E0301");
     only(in_function("", {"let n: Option<Int32> = s.find(part: p)"}, params), "AZ-E0301");
     // Arguments are named Strings, one each, none for `trim`.
     only(in_function("",
-                     {"let n: Int64 = 1", "let parts: Vector<String> = s.split(separator: n)"},
+                     {"let n: Int64 = 1", "let parts: List<String> = s.split(separator: n)"},
                      params),
          "AZ-E0301");
     CHECK(codes_of(run(in_function(
-                           "", {"let parts: Vector<String> = s.split(separator: p)"}, params))
+                           "", {"let parts: List<String> = s.split(separator: p)"}, params))
                        .diagnostics)
               .empty());
     only(in_function("", {"let cut: String = s.trim(part: p)"}, params), "AZ-E0308");
     only(in_function("", {"let has: Bool = s.contains()"}, params), "AZ-E0308");
-    // `join` exists on Vector<String> only; the text operations only on String.
+    // `join` exists on List<String> only; the text operations only on String.
     only(in_function("", {"let joined: String = v.join(separator: p)"},
-                     "p: String, v: Vector<Int64>"),
+                     "p: String, v: List<Int64>"),
          "AZ-E0303");
     only(in_function("", {"let cut: Int64 = n.trim()"}, "n: Int64"), "AZ-E0303");
 }

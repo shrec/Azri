@@ -8,7 +8,7 @@ enum EvalError { DivisionByZero, Overflow, UnexpectedToken(Int64), UnexpectedEnd
 
 enum CalcError { Lex(LexError), Eval(EvalError) }
 
-struct Parser { tokens: Vector<Token>, position: Int64 }
+struct Parser { tokens: List<Token>, position: Int64 }
 
 fn symbol_kind(symbol: String) -> Option<Token>
 effects: none
@@ -35,10 +35,10 @@ effects: none
     return (byte >= 48) && (byte <= 57)
 }
 
-fn tokenize(text: Ref<String>) -> Result<Vector<Token>, LexError>
+fn tokenize(text: Ref<String>) -> Result<List<Token>, LexError>
 effects: none
 {
-    let mut tokens: Vector<Token> = Vector<Token>.empty()
+    let mut tokens: List<Token> = List<Token>.empty()
     let length: Int64 = text.length()
     let mut index: Int64 = 0
     while index < length {
@@ -56,11 +56,11 @@ effects: none
             }
             let digits: String = text.slice(start: start, end: index)
             let value: Int64 = try digits.to_int64().ok_or(e: LexError.NumberTooLarge(start))
-            tokens.push(x: Token.Number(value))
+            tokens.add(item: Token.Number(value))
         } else {
             let kind: Option<Token> = symbol_kind(symbol: move symbol)
             let token: Token = try kind.ok_or(e: LexError.UnexpectedCharacter(index))
-            tokens.push(x: token)
+            tokens.add(item: token)
             index = index + 1
         }
     }
@@ -161,7 +161,7 @@ effects: none
 fn calculate(text: Ref<String>) -> Result<Int64, CalcError>
 effects: none
 {
-    let tokens: Vector<Token> = try tokenize(text: text).map_error(c: CalcError.Lex)
+    let tokens: List<Token> = try tokenize(text: text).map_error(c: CalcError.Lex)
     let mut parser: Parser = Parser { tokens: move tokens, position: 0 }
     let value: Int64 = try parse_expression(parser: mut parser).map_error(c: CalcError.Eval)
     if parser.position < parser.tokens.length() {
@@ -212,20 +212,20 @@ effects: none
 entry main() -> ExitCode
 effects: io.stdout
 {
-    let mut inputs: Vector<String> = Vector<String>.empty()
-    inputs.push(x: "2 * (3 + 4)")
-    inputs.push(x: "1 + 2 * 3")
-    inputs.push(x: "(8 - 2) / 3")
-    inputs.push(x: "-5 + 12")
-    inputs.push(x: "17 / 5")
-    inputs.push(x: "7 / (2 - 2)")
-    inputs.push(x: "4 +")
-    inputs.push(x: "3 $ 4")
-    inputs.push(x: "4 × 2")
-    inputs.push(x: "2 * * 3")
-    inputs.push(x: "(1 + 2) 3")
-    inputs.push(x: "9223372036854775807 + 1")
-    inputs.push(x: "99999999999999999999")
+    let mut inputs: List<String> = List<String>.empty()
+    inputs.add(item: "2 * (3 + 4)")
+    inputs.add(item: "1 + 2 * 3")
+    inputs.add(item: "(8 - 2) / 3")
+    inputs.add(item: "-5 + 12")
+    inputs.add(item: "17 / 5")
+    inputs.add(item: "7 / (2 - 2)")
+    inputs.add(item: "4 +")
+    inputs.add(item: "3 $ 4")
+    inputs.add(item: "4 × 2")
+    inputs.add(item: "2 * * 3")
+    inputs.add(item: "(1 + 2) 3")
+    inputs.add(item: "9223372036854775807 + 1")
+    inputs.add(item: "99999999999999999999")
     for input: Ref<String> in inputs {
         let outcome: Result<Int64, CalcError> = calculate(text: input)
         match outcome {

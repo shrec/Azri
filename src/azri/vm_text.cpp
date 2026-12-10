@@ -8,7 +8,7 @@
 #include "azri/vm.hpp"
 
 // The text operations of reference §4.6, byte-wise on UTF-8: split, contains,
-// starts_with, ends_with, find, trim and Vector<String>.join. A receiver may
+// starts_with, ends_with, find, trim and List<String>.join. A receiver may
 // arrive as an address, so every operand is read through `view`.
 namespace azri::vm_detail {
 

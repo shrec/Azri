@@ -209,8 +209,8 @@ void Checker::stmt_node(const ast::WhileStmt& n, const ast::Stmt&) {
     block(n.body);
 }
 
-// §5.6: `for x: Ref<T> in c` with `c` of type `Vector<T>`, `Ref<Vector<T>>` or
-// `Mut<Vector<T>>`, or `for key: Ref<K> in d` over a `Dictionary<K, V>` place,
+// §5.6: `for x: Ref<T> in c` with `c` of type `List<T>`, `Ref<List<T>>` or
+// `Mut<List<T>>`, or `for key: Ref<K> in d` over a `Dictionary<K, V>` place,
 // directly or through `Ref`/`Mut` (C5, AZ-E0321); another loop-variable type is
 // AZ-E0301.
 void Checker::stmt_node(const ast::ForStmt& n, const ast::Stmt&) {
@@ -226,7 +226,7 @@ void Checker::stmt_node(const ast::ForStmt& n, const ast::Stmt&) {
             element = items.args.front();
         } else {
             report("AZ-E0321",
-                   "`for` collection is a place whose type is not `Vector<T>`, "
+                   "`for` collection is a place whose type is not `List<T>`, "
                    "`Dictionary<K, V>`, or a `Ref` or `Mut` of one: found `" +
                        type_text(collection) + "`",
                    n.collection ? n.collection->span : n.type.span);

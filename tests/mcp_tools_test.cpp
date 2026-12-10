@@ -551,7 +551,7 @@ const std::string kParseProgram = joined({
     "",
     "struct Entry { number: Int64, text: String }",
     "",
-    "fn load(source: Ref<String>) -> Result<Vector<Entry>, String>",
+    "fn load(source: Ref<String>) -> Result<List<Entry>, String>",
     "effects: none",
     "{",
     "    hole",
@@ -573,7 +573,7 @@ const std::string kReportProgram = joined({
     "",
     "struct Row { name: String }",
     "",
-    "fn show(rows: Ref<Vector<Row>>) -> ExitCode",
+    "fn show(rows: Ref<List<Row>>) -> ExitCode",
     "effects: io.stdout",
     "{",
     "    hole",
@@ -699,7 +699,7 @@ TEST_CASE("mcp skeleton: refusals change nothing and say what the command says")
     Session session(dir);
     const std::string hole_fn = one_fn("Nomatch", "hole");
     expect_refusal(session, dir, "nomatch.azr", hole_fn, "f", std::nullopt,
-                   "no template matches 'f'\n  parse_lines: (Ref<String>) -> Result<Vector<Item>, String>; "
+                   "no template matches 'f'\n  parse_lines: (Ref<String>) -> Result<List<Item>, String>; "
                    "effects: none\n  read_file: ");
     expect_refusal(session, dir, "filled.azr", one_fn("Filled", "return a"), "f", std::nullopt,
                    "the body of 'f' is not exactly `hole`\n");
@@ -749,7 +749,7 @@ TEST_CASE("check: the AZ-H0001 task of a whole-body hole names the templates tha
     CHECK(checked.code == 0);
     const std::vector<std::string> holes = hole_lines(checked.err);
     REQUIRE(holes.size() == 1);
-    CHECK(holes[0] == "hole[AZ-H0001]: " + path + ":8:5-8:9: expected Result<Vector<Entry>, String>; "
+    CHECK(holes[0] == "hole[AZ-H0001]: " + path + ":8:5-8:9: expected Result<List<Entry>, String>; "
                       "in scope: source: Ref<String>; effects: none; templates: parse_lines");
     const CliResult json = run_cli_words({"check", "--json", path});
     CHECK(contains(json.out + json.err, R"("effects":[],"templates":["parse_lines"]})"));
@@ -779,7 +779,7 @@ TEST_CASE("check: a hole that matches no template, and a hole that is not a whol
     CHECK(operand.code == 0);
     const std::vector<std::string> holes = hole_lines(operand.err);
     REQUIRE(holes.size() == 1);
-    CHECK(holes[0] == "hole[AZ-H0001]: " + inner + ":8:12-8:16: expected Result<Vector<Entry>, String>; "
+    CHECK(holes[0] == "hole[AZ-H0001]: " + inner + ":8:12-8:16: expected Result<List<Entry>, String>; "
                       "in scope: source: Ref<String>; effects: none");
     CHECK_FALSE(contains(holes[0], "templates"));
     const CliResult operand_json = run_cli_words({"check", "--json", inner});

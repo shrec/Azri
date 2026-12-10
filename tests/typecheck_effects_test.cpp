@@ -142,7 +142,7 @@ TEST_CASE("AZ-E0501 undeclared effect, with the reference §7.3 message, note an
     // A test case may not use `process`.
     const std::string test =
         "module Test\n\nfn g() -> Bool\neffects: none\n{\n    return true\n}\n\n"
-        "test g {\n    case \"a\":\n        let v: Vector<String> = args()\n        expect g()\n}\n";
+        "test g {\n    case \"a\":\n        let v: List<String> = args()\n        expect g()\n}\n";
     CHECK_FALSE(only(test, "AZ-E0501").fix.has_value());
     CHECK(clean("module Test\n\nfn g() -> Bool\neffects: none\n{\n    return true\n}\n\n"
                 "test g {\n    case \"a\":\n        print(text: \"x\")\n        expect g()\n}\n"));
@@ -291,8 +291,8 @@ TEST_CASE("AZ-E0316 try operand is not a Result or Option, or the kind differs")
 TEST_CASE("AZ-E0321 for collection whose type is not a vector") {
     only(in_function("", {"let s: String = \"abc\"", "for c: Ref<Int64> in s {", "}"}), "AZ-E0321");
     // A loop variable other than `Ref<T>` is AZ-E0301 (§5.6).
-    only(in_function("", {"let v: Vector<Int64> = Vector<Int64>.empty()", "for c: Int64 in v {", "}"}),
+    only(in_function("", {"let v: List<Int64> = List<Int64>.empty()", "for c: Int64 in v {", "}"}),
          "AZ-E0301");
-    CHECK(clean(in_function("", {"let v: Vector<Int64> = Vector<Int64>.empty()",
+    CHECK(clean(in_function("", {"let v: List<Int64> = List<Int64>.empty()",
                                  "for c: Ref<Int64> in v {", "}"})));
 }

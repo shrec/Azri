@@ -19,7 +19,7 @@
 // - A struct is an aggregate with tag 0 and its fields in declaration order.
 // - An enum, Option, Result, ExitCode or IoError value is an aggregate whose tag
 //   is the variant index and whose items hold its zero or one payload.
-// - Vector<T> holds its elements in order.
+// - List<T> holds its elements in order.
 // - Dictionary<K, V> holds its entries in insertion order with a hash index
 //   (vm_collections.cpp); its keys are addressed by entry position, never by
 //   `addr_index`, which looks a key up.
@@ -180,17 +180,17 @@ enum class Builtin : std::uint8_t {
     string_clone,        // [s] -> [String]
     string_to_int,       // [s] -> [Option<num>], num int32, int64 or uint64
     string_to_float64,   // [s] -> [Option<Float64>]
-    string_split,        // [s, separator] -> [Vector<String>]; AZ-P0011
+    string_split,        // [s, separator] -> [List<String>]; AZ-P0011
     string_contains,     // [s, part] -> [Bool]
     string_starts_with,  // [s, prefix] -> [Bool]
     string_ends_with,    // [s, suffix] -> [Bool]
     string_find,         // [s, part] -> [Option<Int64>]
     string_trim,         // [s] -> [String]
-    vector_empty,        // [] -> [Vector<T>]
+    vector_empty,        // [] -> [List<T>]
     vector_length,       // [v] -> [Int64]
     vector_push,         // [address of v, x] -> [()]
     vector_pop,          // [address of v] -> [Option<T>]
-    vector_join,         // [v, separator] -> [String]; v is Vector<String>
+    vector_join,         // [v, separator] -> [String]; v is List<String>
     is_some,             // [o] -> [Bool]
     is_none,             // [o] -> [Bool]
     is_ok,               // [r] -> [Bool]
@@ -209,7 +209,7 @@ enum class Builtin : std::uint8_t {
     dictionary_set,      // [address of d, key, value] -> [()]; `d[key] = value`
     dictionary_contains_key,  // [d, key] -> [Bool]
     dictionary_remove,   // [address of d, key] -> [Option<V>]
-    dictionary_keys,     // [d] -> [Vector<K>], in iteration order
+    dictionary_keys,     // [d] -> [List<K>], in iteration order
     dictionary_clear,    // [address of d] -> [()]
     dictionary_next,     // [d, Int64 i] -> [Int64], the first entry position >= i, or -1
     dictionary_key_at,   // [address of d, Int64 position] -> [address of that key]
@@ -217,7 +217,7 @@ enum class Builtin : std::uint8_t {
     print_error,         // [String] -> [()], text and LF to stderr
     read_text_file,      // [path] -> [Result<String, IoError>]
     write_text_file,     // [path, text] -> [Result<Unit, IoError>]
-    args,                // [] -> [Vector<String>]
+    args,                // [] -> [List<String>]
     panic,               // [message] -> AZ-P0006 with that message
 };
 

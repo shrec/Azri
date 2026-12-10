@@ -58,7 +58,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `String` | immutable UTF-8 bytes; `==`, bytewise ord, not copy |
 | `Option` `Result` | `Option<T>`, `Result<T, E>`; copy, `==` if arguments are |
 | `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)`: positional payload |
-| `Vector` | `Vector<T>`, index `Int64` from 0; `==` if `T`, not copy |
+| `List` | `List<T>`, index `Int64` from 0; `==` if `T`, not copy |
 | `Dictionary` | `Dictionary<K, V>`, `K` an `I`, `String`, `Bool`, payload-less enum or semantic over one, else E0317; insertion order; `==` if `V` (any order), not copy |
 | `Own` `Shared` | `Own<T>`, `Shared<T>`, `T` a struct; not copy, no `==`; `Shared` read-only |
 | `Ref` `Mut` | `Ref<T>`, `Mut<T>`; `Ref` copy; no `==` |
@@ -72,27 +72,27 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `slice` `byte_at` | `s.slice(start: Int64, end: Int64) -> String` (bytes [start, end)), `s.byte_at(index: Int64) -> Int64`; P0007 unless 0<=start<=end<=length on UTF-8 boundaries, P0003 index out of range |
 | `to_int32` `to_int64` `to_uint64` | `s.to_int32() -> Option<I>`; whole string `-?[0-9]+`, in range |
 | `to_float64` | `s.to_float64() -> Option<Float64>`; whole string `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?` |
-| `split` `join` | `s.split(separator: String) -> Vector<String>`: n hits, n+1 pieces, empties kept, empty separator P0011; `v.join(separator: String) -> String`, `Vector<String>` |
+| `split` `join` | `s.split(separator: String) -> List<String>`: n hits, n+1 pieces, empties kept, empty separator P0011; `v.join(separator: String) -> String`, `List<String>` |
 | `contains` `starts_with` `ends_with` | `s.contains(part: String) -> Bool`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)`; empty argument true |
 | `find` `trim` | `s.find(part: String) -> Option<Int64>` (first byte index), `s.trim() -> String` (ASCII space, tab, CR, LF) |
 | `is_ascii_digit` `is_ascii_letter` `is_ascii_space` | `(byte: Int64) -> Bool`; else false |
-| `empty` `push` `pop` `insert` `remove_at` `clear` | `Vector<T>.empty()`, `v.push(x: T) -> Unit`, `v.pop() -> Option<T>`, `v.insert(index: Int64, item: T) -> Unit` (P0003 unless 0<=index<=length), `v.remove_at(index: Int64) -> T` (P0003), `v.clear() -> Unit`; all but `empty` mutate |
+| `empty` `pop` `insert` `remove_at` `clear` | `List<T>.empty()`, `v.add(item: T) -> Unit`, `v.pop() -> Option<T>`, `v.insert(index: Int64, item: T) -> Unit` (P0003 unless 0<=index<=length), `v.remove_at(index: Int64) -> T` (P0003), `v.clear() -> Unit`; all but `empty` mutate |
 | `index_of` | `v.contains(item: T) -> Bool`, `v.index_of(item: T) -> Option<Int64>` (first); `T` needs `==` E0318 |
-| `add` `contains_key` `remove` `keys` | `Dictionary<K, V>.empty()`, `d.length()`, `d.add(key: K, value: V) -> Unit` (present key P0012), `d.contains_key(key: K) -> Bool`, `d.remove(key: K) -> Option<V>`, `d.keys() -> Vector<K>`, `d.clear()`; `add` `remove` `clear` mutate; place `d[key]` (absent P0013); `d[key] = v` inserts or replaces |
+| `add` `contains_key` `remove` `keys` | `Dictionary<K, V>.empty()`, `d.length()`, `d.add(key: K, value: V) -> Unit` (present key P0012), `d.contains_key(key: K) -> Bool`, `d.remove(key: K) -> Option<V>`, `d.keys() -> List<K>`, `d.clear()`; `add` `remove` `clear` mutate; place `d[key]` (absent P0013); `d[key] = v` inserts or replaces |
 | `is_some` `is_none` `is_ok` `is_error` | `o.is_some() -> Bool`, `r.is_ok() -> Bool` |
 | `ok_or` `map_error` | `o.ok_or(e: E) -> Result<T, E>`, `r.map_error(c: k) -> Result<T, F>`; consume receiver; `k` is `Enum.Variant` with payload `E`, or a function `E -> F` with `effects: none` |
 | `name` `raw` | `e.name() -> String`, `s.raw() -> B` |
 | `create` | `Own<T>.create(f: e, ..)`, `Shared<T>.create(..)`; named fields |
 | `print` `print_error` | `(text: String) -> Unit`; `io.stdout`, `io.stderr`; LF |
 | `read_text_file` `write_text_file` | `(path: String) -> Result<String, IoError>`, `(path: String, text: String) -> Result<Unit, IoError>`; `io.fs` |
-| `args` | `() -> Vector<String>`; `process` |
+| `args` | `() -> List<String>`; `process` |
 | `panic` | `(message: String) -> Unit`; P0006, ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |
 
 - Nominal: `type UserId = semantic UInt64` differs from `UInt64`; only an identical type fits a place or parameter (no widening, automatic `ref` or dereference) E0301. `==` `!=` across types E0304; `==` or ord without the capability E0318. Struct, enum: copy, `==` if every field or payload is, no ord. Semantic `S`: arithmetic or `B`'s methods E0303.
-- 1 type argument for `Option` `Vector` `Own` `Shared` `Ref` `Mut`, 2 for `Result` `Dictionary`; other arity or unknown type E0317.
+- 1 type argument for `Option` `List` `Own` `Shared` `Ref` `Mut`, 2 for `Result` `Dictionary`; other arity or unknown type E0317.
 - On `Ref` `Mut` `Own` `Shared`, fields, methods, indexing reach `T` one level in; `.value` is the referent; operators never dereference (`r.value == x`).
 
 ## 5. Static semantics
@@ -106,7 +106,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 - Every `let` states its type E0104; functions state parameter and return types (`-> Unit`). No implicit conversion E0301. Wrong argument count E0308.
 - `if` `while` `requires` `ensures` `expect` conditions and `&&` `||` `!` operands are `Bool` E0302. Else E0303: arithmetic needs two operands of one integer type or `Float64`, `%` integers, unary `-` signed or `Float64`, bitwise and shift `UInt64` (shift amount too); `String` has no `+`.
-- Expected type of a literal or constructor: the `let` annotation, assigned place, parameter, return type, field, payload, `push` element, `Int64` for index (`K` for a dictionary), `slice`, `byte_at`; a binary operator's other operand, else the whole expression's; the first determinable argument of `checked_*` `wrapping_*`; never a method receiver.
+- Expected type of a literal or constructor: the `let` annotation, assigned place, parameter, return type, field, payload, `add` element, `Int64` for index (`K` for a dictionary), `slice`, `byte_at`; a binary operator's other operand, else the whole expression's; the first determinable argument of `checked_*` `wrapping_*`; never a method receiver.
 - `hole` takes its expected type; as a body's last statement it stands for the rest, elsewhere or in `requires`/`ensures` E0112; `check` lists it (H0001), `run` and `test` refuse it (E0111).
 - A non-`Unit` function returns on every path E0312 (`return`, `panic(..)`, a block containing one, an `if`/`else` or `match` whose branches all return; never a loop); a statement after one E0313. An expression statement is `Unit` E0314.
 - `match` on an enum, `Option` or `Result`; another enum's pattern, a binder on a payload-less variant, none on a payload one, or a `Ref`/`Mut` scrutinee E0311; every variant once, no wildcard (missing E0309, duplicate E0310); a non-copy scrutinee is a temporary, `move x` (binders own) or `ref x` (binders `Ref<P>`), else E0602.
@@ -119,7 +119,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 ### 5.4 Ownership
 
-- Non-copy values move. Consuming positions: `let` initializer, assignment right side, call argument, struct or `create` field, `Some` `Ok` `Error` or variant payload, `return` operand, `push` `insert` `add` argument, receiver of `ok_or` `map_error`. There a non-copy place needs `move place` E0602; `return name` of a whole local, parameter or owned binder, temporaries, and places a built-in only reads (`print`, `concat`, `contains_key`, ..) need none. A `Mut<T>` variable is reborrowed `mut p`, bare E0602.
+- Non-copy values move. Consuming positions: `let` initializer, assignment right side, call argument, struct or `create` field, `Some` `Ok` `Error` or variant payload, `return` operand, `add` `insert` argument, receiver of `ok_or` `map_error`. There a non-copy place needs `move place` E0602; `return name` of a whole local, parameter or owned binder, temporaries, and places a built-in only reads (`print`, `concat`, `contains_key`, ..) need none. A `Mut<T>` variable is reborrowed `mut p`, bare E0602.
 - `move` takes a whole local, by-value parameter or owned binder of non-reference type (in a loop, declared in its body), else E0603; also E0603 for a `for` variable, `match ref` binder or copy type.
 - After `move` on any path, any use but assignment E0601; assigning a `let mut` variable revives it.
 - Assignment, mutating method, `mut place` need a mutable root (`let mut` local, `Mut<T>`, `Own<T>` in `let mut`; parameters are immutable) E0604; writing through `Ref`/`Shared` E0605.
@@ -130,7 +130,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 - `Ref`/`Mut` only as parameter, `let`, `for` variable types; elsewhere (field, payload, return, type argument) E0606. Assigning such a variable or declaring it `let mut` E0610.
 - Live range: from `let` to the last statement of its block using it; unbound, to its statement's end; a `for`'s, the loop; a reference derived from `r` keeps `r` live.
 - While a `Ref` rooted at `x` is live: assigning `x` or a part, moving it, `mut x`, a mutating method E0607. While a `Mut` is live: any use of `x` not through it E0608. `ref s.a` locks all of `s`.
-- `for x: Ref<T> in c`: `c` a place of `Vector<T>` or `Dictionary<T, V>` (keys, insertion order), or a `Ref`/`Mut` of one, E0321; other variable type E0301; mutating `c` in the body E0607.
+- `for x: Ref<T> in c`: `c` a place of `List<T>` or `Dictionary<T, V>` (keys, insertion order), or a `Ref`/`Mut` of one, E0321; other variable type E0301; mutating `c` in the body E0607.
 - A call with `mut x` and another argument or receiver mentioning `x` E0609.
 
 ### 5.6 Entry, tests, limits

@@ -36,7 +36,7 @@ constexpr std::array<TagRow, 17> builtin_types{{
     {TypeTag::io_error, "IoError", 0},
     {TypeTag::option, "Option", 1},
     {TypeTag::result, "Result", 2},
-    {TypeTag::vector, "Vector", 1},
+    {TypeTag::vector, "List", 1},
     {TypeTag::dictionary, "Dictionary", 2},
     {TypeTag::own, "Own", 1},
     {TypeTag::shared, "Shared", 1},
@@ -390,6 +390,14 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
         args.push_back(std::move(resolved));
     }
     const TypeBinding* binding = program_.type(type_expr);
+    // COL1-3 transition: until COL1-3b renames bench/ai, the old name `Vector`
+    // still means `List`. COL1-3b turns it into AZ-E0201 with a fix.
+    TypeBinding transition;
+    if (binding == nullptr && type_expr.name.name == "Vector") {
+        transition.kind = TypeKind::builtin;
+        transition.name = "List";
+        binding = &transition;
+    }
     if (binding == nullptr) {
         // In a module of a program the resolver gives the fix (M1, §5.1).
         std::optional<Fix> fix;

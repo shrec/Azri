@@ -51,7 +51,7 @@ const std::vector<std::string_view>& builtin_names() {
     static const std::vector<std::string_view> names{
         // built-in types
         "Int32", "Int64", "UInt64", "Float64", "Bool", "String", "Unit", "Option", "Result",
-        "Vector", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError", "Dictionary",
+        "List", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError", "Dictionary",
         // reserved type names and constructors
         "Weak", "Raw", "Mutex", "Some", "None", "Ok", "Error",
         // built-in functions
@@ -61,7 +61,7 @@ const std::vector<std::string_view>& builtin_names() {
         "is_ascii_space",
         // methods
         "to_string", "length", "slice", "byte_at", "concat", "clone", "to_int32", "to_int64",
-        "to_uint64", "to_float64", "push", "pop", "is_some", "is_none", "is_ok", "is_error",
+        "to_uint64", "to_float64", "pop", "is_some", "is_none", "is_ok", "is_error",
         "ok_or", "map_error", "name", "raw", "split", "join", "contains", "starts_with",
         "ends_with", "find", "trim", "insert", "remove_at", "clear", "index_of", "add",
         "contains_key", "remove", "keys",
