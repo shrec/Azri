@@ -1,0 +1,9 @@
+[
+  {"name": "add-two", "args": ["script.txt"], "files": {"script.txt": "add 2\nadd 3\naudit\n"}, "stdout": "ok\nok\naudit pass\n", "exit": 0},
+  {"name": "unknown-command", "args": ["script.txt"], "files": {"script.txt": "mul 2\n"}, "stdout": "unknown mul\n", "exit": 0},
+  {"name": "no-arguments", "args": [], "files": {}, "stdout": "usage: main <script>\n", "exit": 2},
+  {"name": "missing-script", "args": ["absent.txt"], "files": {}, "stdout": "cannot read absent.txt\n", "exit": 1},
+  {"name": "twice-doubles", "args": ["script.txt"], "files": {"script.txt": "add 3\ntwice\naudit\n"}, "stdout": "ok\nok\naudit pass\n", "exit": 0},
+  {"name": "twice-twice", "args": ["script.txt"], "files": {"script.txt": "add 1\ntwice\ntwice\naudit\n"}, "stdout": "ok\nok\nok\naudit pass\n", "exit": 0},
+  {"name": "twice-alone", "args": ["script.txt"], "files": {"script.txt": "twice\naudit\n"}, "stdout": "ok\naudit pass\n", "exit": 0}
+]

@@ -1,0 +1,3 @@
+[
+  {"name": "show-format", "args": ["script.txt"], "files": {"script.txt": "add 4\nshow\naudit\n"}, "stdout": "ok\ntotal=4\naudit pass\n", "exit": 0}
+]

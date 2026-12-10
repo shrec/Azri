@@ -30,6 +30,7 @@
 #include "chains.hpp"
 #include "commands.hpp"
 #include "driver.hpp"
+#include "gen_cases.hpp"
 #include "lang.hpp"
 #include "lang_plan.hpp"
 #include "opencode.hpp"
@@ -58,7 +59,8 @@ constexpr std::string_view usage =
     "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
-    "validate, test and run also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
+    "       azri_ai_bench gen-cases --chain <id> --count <n> --commands <m> --seed <s> [--root <dir>]\n"
+    "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
 
 constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
 
@@ -746,6 +748,28 @@ int run(std::span<const std::string_view> args) {
     return run_tasks(*corpus, azri::ai::pending_runs(planned, *recorded), request) ? 0 : 1;
 }
 
+// `gen-cases` (gen_cases.hpp); its scratch directory is the source tree's .scratch.
+int gen_cases(std::span<const std::string_view> args) {
+    constexpr std::array<std::string_view, 5> allowed{"--root", "--chain", "--count", "--commands",
+                                                       "--seed"};
+    Options options;
+    if (const std::optional<std::string> reason = parse_options(args, allowed, options)) {
+        return usage_error(*reason);
+    }
+    const std::optional<std::string> chain = option(options, "--chain");
+    const auto count = parse_count(option(options, "--count").value_or(""));
+    const auto commands = parse_count(option(options, "--commands").value_or(""));
+    const auto seed = parse_seed(option(options, "--seed").value_or(""));
+    if (!chain || !count || !commands || !seed) {
+        return usage_error("gen-cases needs --chain, --count, --commands and --seed");
+    }
+    const std::string root = option(options, "--root").value_or(std::string(source_dir) + "/bench/ai");
+    const azri::ai::GenOptions settings{
+        azri::ai::utf8_path(root), *chain, *count, *commands, *seed, toolchain(options),
+        azri::ai::utf8_path(AZRI_SOURCE_DIR "/.scratch/ai-bench-gen-cases")};
+    return azri::ai::gen_cases_command(settings, std::cout);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -766,6 +790,9 @@ int main(int argc, char** argv) {
     }
     if (command == "run") {
         return run(rest);
+    }
+    if (command == "gen-cases") {
+        return gen_cases(rest);
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

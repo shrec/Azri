@@ -258,15 +258,7 @@ private:
 // Writes the program's files into the fresh directory `dir` and builds them there,
 // so no build product ever lands in the corpus.
 BuildResult Validator::prepare(Lang lang, const ProgramFiles& files, const fs::path& dir) const {
-    std::error_code ignored;
-    fs::remove_all(dir, ignored);
-    fs::create_directories(dir, ignored);
-    if (const std::optional<std::string> failure = write_program_files(files, dir)) {
-        BuildResult failed;
-        failed.output = *failure;
-        return failed;
-    }
-    return build(lang, dir, options_.tools);
+    return build_program_files(lang, files, dir, options_.tools);
 }
 
 // The "<project>/<lang>" bases the brownfield tasks this shard owns run in phase 2.
@@ -514,29 +506,21 @@ fs::path step_cases(const fs::path& home, Lang lang, std::size_t step, std::stri
 void Validator::compute_states(ChainUnit& unit) const {
     const Chain& chain = *unit.chain;
     std::vector<std::string> errors;
-    std::optional<Program> source = read_program(chain.project_dir, unit.lang, errors);
-    if (!source) {
+    const std::optional<std::vector<Program>> states =
+        chain_states(chain, unit.lang, errors, unit.apply_error);
+    if (!states) {
         unit.report.add(errors.empty() ? display_path(chain.project_dir) + ": cannot read" : errors.front());
         return;
     }
-    std::vector<Program> states;
-    for (const ChainStep& step : chain.steps) {
-        ApplyFailure failure;
-        std::optional<Program> next = apply_step(*source, step, unit.lang, &failure);
-        if (!next) {
-            unit.apply_error = std::move(failure);
-            break;
-        }
-        source = std::move(next);
-        states.push_back(*source);
-        unit.texts.push_back(source->files);
+    for (const Program& state : *states) {
+        unit.texts.push_back(state.files);
     }
     unit.steps.resize(unit.texts.size() + (unit.apply_error ? 1 : 0));
     for (std::size_t index = 0; index < unit.texts.size(); ++index) {
         unit.steps[index].dir =
             chain_home(chain) / (lang_dir(unit.lang) + "-" + std::to_string(index + 1));
         unit.steps[index].sizes =
-            state_size_reasons(unit.lang, index, states[index], options_.max_azri_lines);
+            state_size_reasons(unit.lang, index, (*states)[index], options_.max_azri_lines);
     }
 }
 
@@ -683,6 +667,40 @@ std::size_t Validator::check_chains(const std::vector<Chain>& chains, Report& ou
 }
 
 }  // namespace
+
+std::optional<std::vector<Program>> chain_states(const Chain& chain, Lang lang,
+                                                 std::vector<std::string>& errors,
+                                                 std::optional<ApplyFailure>& apply_error) {
+    std::optional<Program> source = read_program(chain.project_dir, lang, errors);
+    if (!source) {
+        return std::nullopt;
+    }
+    std::vector<Program> states;
+    for (const ChainStep& step : chain.steps) {
+        ApplyFailure failure;
+        std::optional<Program> next = apply_step(*source, step, lang, &failure);
+        if (!next) {
+            apply_error = std::move(failure);
+            break;
+        }
+        source = std::move(next);
+        states.push_back(*source);
+    }
+    return states;
+}
+
+BuildResult build_program_files(Lang lang, const ProgramFiles& files, const fs::path& dir,
+                                const Toolchain& tools) {
+    std::error_code ignored;
+    fs::remove_all(dir, ignored);
+    fs::create_directories(dir, ignored);
+    if (const std::optional<std::string> failure = write_program_files(files, dir)) {
+        BuildResult failed;
+        failed.output = *failure;
+        return failed;
+    }
+    return build(lang, dir, tools);
+}
 
 std::optional<ValidatePart> parse_validate_part(std::string_view text) {
     if (text == "tasks") {

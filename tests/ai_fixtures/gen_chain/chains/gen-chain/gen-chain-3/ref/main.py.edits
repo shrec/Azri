@@ -1,0 +1,8 @@
+<<<<<<< FIND
+        elif command == "show":
+=======
+        elif command == "neg":
+            total = -total
+            print("ok")
+        elif command == "show":
+>>>>>>> REPLACE

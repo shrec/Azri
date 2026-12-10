@@ -1,0 +1,1 @@
+{"id": "gen-chain-2", "kind": "brownfield", "project": "gen", "category": "bugfix", "prompt": "The command `show` prints `total <n>`; it must print `total=<n>`."}

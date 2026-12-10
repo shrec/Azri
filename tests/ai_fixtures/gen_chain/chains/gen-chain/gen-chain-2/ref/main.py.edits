@@ -1,0 +1,5 @@
+<<<<<<< FIND
+            print("total " + str(total))
+=======
+            print("total=" + str(total))
+>>>>>>> REPLACE

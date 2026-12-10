@@ -1,0 +1,8 @@
+<<<<<<< FIND
+        } else if (command == "show") {
+=======
+        } else if (command == "neg") {
+            total = -total;
+            std::cout << "ok\n";
+        } else if (command == "show") {
+>>>>>>> REPLACE

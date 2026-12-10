@@ -1,0 +1,3 @@
+[
+  {"name": "twice-doubles", "args": ["script.txt"], "files": {"script.txt": "add 3\ntwice\naudit\n"}, "stdout": "ok\nok\naudit pass\n", "exit": 0}
+]

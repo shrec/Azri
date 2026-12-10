@@ -1,0 +1,14 @@
+{
+  "setup": ["add 1", "show"],
+  "pools": {
+    "amount": {"kind": "range", "min": 1, "max": 9},
+    "word": ["ping", "pong"]
+  },
+  "templates": [
+    {"weight": 4, "text": "add {amount}"},
+    {"weight": 2, "text": "show"},
+    {"weight": 1, "text": "echo {word}"},
+    {"weight": 3, "step": 1, "text": "twice"},
+    {"weight": 2, "step": 3, "text": "neg"}
+  ]
+}

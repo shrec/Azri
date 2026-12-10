@@ -1,0 +1,10 @@
+<<<<<<< FIND
+        elif command == "show":
+            print("total " + str(total))
+=======
+        elif command == "twice":
+            total *= 2
+            print("ok")
+        elif command == "show":
+            print("total " + str(total))
+>>>>>>> REPLACE

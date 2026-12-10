@@ -82,6 +82,13 @@ add_test(NAME azri_ai_validate_shard_needs_tasks
 set_tests_properties(azri_ai_validate_shard_needs_tasks PROPERTIES
   PASS_REGULAR_EXPRESSION "--shard needs --part tasks[^$]*usage: azri_ai_bench validate")
 
+# `gen-cases` needs --chain, --count, --commands and --seed (exit 2 with the usage text);
+# the generator itself is tested in tests/ai_gen_cases_test.cpp.
+add_test(NAME azri_ai_gen_cases_usage
+  COMMAND azri_ai_bench gen-cases --chain exchange-chain)
+set_tests_properties(azri_ai_gen_cases_usage PROPERTIES
+  PASS_REGULAR_EXPRESSION "gen-cases needs --chain, --count, --commands and --seed[^$]*usage: azri_ai_bench validate")
+
 # A stand-in for the claude CLI (fake_claude/fake_claude.cpp): for its k-th stdin
 # message it copies $AZRI_AI_FAKE_DIR/round<k>/* into its cwd and prints one
 # fixed `result` event. It is outside the library's (non-recursive) glob.

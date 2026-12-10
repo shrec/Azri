@@ -13,6 +13,7 @@
 #include <string_view>
 #include <system_error>
 
+#include "chains.hpp"
 #include "lang.hpp"
 #include "program.hpp"
 
@@ -138,6 +139,20 @@ inline std::filesystem::path validate_scratch(const ValidateOptions& options) {
 // check as jobs of their own on the same threads. The lines print in the
 // sequential order.
 int validate_command(const ValidateOptions& options, std::ostream& out);
+
+// The states state_1..state_m of `chain` in `lang`, in order: the project's program with
+// each step's reference applied to the result of the step before (apply_step). The step
+// whose reference does not apply ends the list and is stored in `apply_error`. nullopt
+// when the project's program cannot be read; the reasons are appended to `errors`.
+std::optional<std::vector<Program>> chain_states(const Chain& chain, Lang lang,
+                                                 std::vector<std::string>& errors,
+                                                 std::optional<ApplyFailure>& apply_error);
+
+// Writes `files` into the fresh directory `dir` (removed and created first) and builds
+// them there, so no build product lands in the corpus. `validate` and `gen-cases` both
+// build a state this way.
+BuildResult build_program_files(Lang lang, const ProgramFiles& files,
+                                const std::filesystem::path& dir, const Toolchain& tools);
 
 struct TestOptions {
     Lang lang = Lang::azri;

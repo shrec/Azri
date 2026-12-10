@@ -1,0 +1,3 @@
+[
+  {"name": "neg-flips", "args": ["script.txt"], "files": {"script.txt": "add 5\nneg\nshow\naudit\n"}, "stdout": "ok\nok\ntotal=-5\naudit pass\n", "exit": 0}
+]

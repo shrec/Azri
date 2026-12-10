@@ -1,0 +1,5 @@
+<<<<<<< FIND
+            std::cout << "total " << total << "\n";
+=======
+            std::cout << "total=" << total << "\n";
+>>>>>>> REPLACE
