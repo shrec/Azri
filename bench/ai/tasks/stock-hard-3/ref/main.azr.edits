@@ -10,17 +10,17 @@ struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Boo
 
 <<<<<<< FIND
     store.items[index].reserved = store.items[index].reserved + record.quantity
-    store.orders.push(x: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+    store.orders.add(item: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
     return Ok(())
 =======
     store.items[index].reserved = store.items[index].reserved + record.quantity
-    store.orders.push(x: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true, given: 0, served: false })
+    store.orders.add(item: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true, given: 0, served: false })
     return Ok(())
 >>>>>>> REPLACE
 
 <<<<<<< FIND
 
-fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_item_command(words: Ref<List<String>>) -> Result<Unit, String>
 =======
 
 fn serve_orders(store: Mut<Store>, index: Int64) -> Unit
@@ -91,15 +91,15 @@ effects: io.stdout
     return Ok(())
 }
 
-fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_item_command(words: Ref<List<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND
-    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let records: List<Record> = try load_journal(path: words[1].clone())
     let store: Store = try build_store(records: ref records)
     let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
 =======
-    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let records: List<Record> = try load_journal(path: words[1].clone())
     let mut store: Store = try build_store(records: ref records)
     let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
 >>>>>>> REPLACE

@@ -23,49 +23,49 @@ effects: none
     return true
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut lines: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == 10 {
-            lines.push(x: text.slice(start: start, end: index))
+            lines.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(x: text.slice(start: start, end: length))
+        lines.add(item: text.slice(start: start, end: length))
     }
     return lines
 }
 
-fn split_fields(line: Ref<String>) -> Vector<String>
+fn split_fields(line: Ref<String>) -> List<String>
 effects: none
 {
-    let mut fields: Vector<String> = Vector<String>.empty()
+    let mut fields: List<String> = List<String>.empty()
     let length: Int64 = line.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if line.byte_at(index: index) == 32 {
             if index > start {
-                fields.push(x: line.slice(start: start, end: index))
+                fields.add(item: line.slice(start: start, end: index))
             }
             start = index + 1
         }
         index = index + 1
     }
     if length > start {
-        fields.push(x: line.slice(start: start, end: length))
+        fields.add(item: line.slice(start: start, end: length))
     }
     return fields
 }
 
-fn find_name(names: Ref<Vector<String>>, name: Ref<String>) -> Int64
+fn find_name(names: Ref<List<String>>, name: Ref<String>) -> Int64
 effects: none
 {
     let mut index: Int64 = 0
@@ -78,10 +78,10 @@ effects: none
     return -1
 }
 
-fn parse_line(line: Ref<String>, number: Int64, names: Mut<Vector<String>>, owners: Mut<Vector<Int64>>, dep_names: Mut<Vector<String>>, dep_lines: Mut<Vector<Int64>>) -> String
+fn parse_line(line: Ref<String>, number: Int64, names: Mut<List<String>>, owners: Mut<List<Int64>>, dep_names: Mut<List<String>>, dep_lines: Mut<List<Int64>>) -> String
 effects: none
 {
-    let fields: Vector<String> = split_fields(line: line)
+    let fields: List<String> = split_fields(line: line)
     if fields.length() == 0 {
         return ""
     }
@@ -105,21 +105,21 @@ effects: none
         return prefix.concat(other: ": duplicate ").concat(other: name.clone())
     }
     let owner: Int64 = names.length()
-    names.push(x: name.clone())
+    names.add(item: name.clone())
     let mut position: Int64 = 1
     while position < fields.length() {
-        owners.push(x: owner)
-        dep_names.push(x: fields[position].clone())
-        dep_lines.push(x: number)
+        owners.add(item: owner)
+        dep_names.add(item: fields[position].clone())
+        dep_lines.add(item: number)
         position = position + 1
     }
     return ""
 }
 
-fn parse_file(text: Ref<String>, names: Mut<Vector<String>>, owners: Mut<Vector<Int64>>, dep_names: Mut<Vector<String>>, dep_lines: Mut<Vector<Int64>>) -> String
+fn parse_file(text: Ref<String>, names: Mut<List<String>>, owners: Mut<List<Int64>>, dep_names: Mut<List<String>>, dep_lines: Mut<List<Int64>>) -> String
 effects: none
 {
-    let lines: Vector<String> = split_lines(text: text)
+    let lines: List<String> = split_lines(text: text)
     let mut index: Int64 = 0
     while index < lines.length() {
         let problem: String = parse_line(line: ref lines[index], number: index + 1, names: mut names, owners: mut owners, dep_names: mut dep_names, dep_lines: mut dep_lines)
@@ -131,7 +131,7 @@ effects: none
     return ""
 }
 
-fn resolve(names: Ref<Vector<String>>, dep_names: Ref<Vector<String>>, dep_lines: Ref<Vector<Int64>>, targets: Mut<Vector<Int64>>) -> String
+fn resolve(names: Ref<List<String>>, dep_names: Ref<List<String>>, dep_lines: Ref<List<Int64>>, targets: Mut<List<Int64>>) -> String
 effects: none
 {
     let mut index: Int64 = 0
@@ -140,13 +140,13 @@ effects: none
         if target < 0 {
             return "error: line ".concat(other: dep_lines[index].to_string()).concat(other: ": unknown ").concat(other: dep_names[index].clone())
         }
-        targets.push(x: target)
+        targets.add(item: target)
         index = index + 1
     }
     return ""
 }
 
-fn next_dep(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>, node: Int64, after: Int64) -> Int64
+fn next_dep(names: Ref<List<String>>, owners: Ref<List<Int64>>, targets: Ref<List<Int64>>, node: Int64, after: Int64) -> Int64
 effects: none
 {
     let mut best: Int64 = -1
@@ -168,7 +168,7 @@ effects: none
     return best
 }
 
-fn smallest_unvisited(names: Ref<Vector<String>>, visited: Ref<Vector<Bool>>) -> Int64
+fn smallest_unvisited(names: Ref<List<String>>, visited: Ref<List<Bool>>) -> Int64
 effects: none
 {
     let mut best: Int64 = -1
@@ -184,10 +184,10 @@ effects: none
     return best
 }
 
-fn cycle_from(path: Ref<Vector<Int64>>, start: Int64) -> Vector<Int64>
+fn cycle_from(path: Ref<List<Int64>>, start: Int64) -> List<Int64>
 effects: none
 {
-    let mut members: Vector<Int64> = Vector<Int64>.empty()
+    let mut members: List<Int64> = List<Int64>.empty()
     let mut found: Bool = false
     let mut index: Int64 = 0
     while index < path.length() {
@@ -195,33 +195,33 @@ effects: none
             found = true
         }
         if found {
-            members.push(x: path[index])
+            members.add(item: path[index])
         }
         index = index + 1
     }
     return members
 }
 
-fn find_cycle(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>) -> Vector<Int64>
+fn find_cycle(names: Ref<List<String>>, owners: Ref<List<Int64>>, targets: Ref<List<Int64>>) -> List<Int64>
 effects: none
 {
-    let mut visited: Vector<Bool> = Vector<Bool>.empty()
-    let mut on_path: Vector<Bool> = Vector<Bool>.empty()
+    let mut visited: List<Bool> = List<Bool>.empty()
+    let mut on_path: List<Bool> = List<Bool>.empty()
     let mut index: Int64 = 0
     while index < names.length() {
-        visited.push(x: false)
-        on_path.push(x: false)
+        visited.add(item: false)
+        on_path.add(item: false)
         index = index + 1
     }
-    let mut path: Vector<Int64> = Vector<Int64>.empty()
-    let mut last: Vector<Int64> = Vector<Int64>.empty()
-    let mut cycle: Vector<Int64> = Vector<Int64>.empty()
+    let mut path: List<Int64> = List<Int64>.empty()
+    let mut last: List<Int64> = List<Int64>.empty()
+    let mut cycle: List<Int64> = List<Int64>.empty()
     let mut root: Int64 = smallest_unvisited(names: names, visited: ref visited)
     while (root >= 0) && (cycle.length() == 0) {
         visited[root] = true
         on_path[root] = true
-        path.push(x: root)
-        last.push(x: -1)
+        path.add(item: root)
+        last.add(item: -1)
         while (path.length() > 0) && (cycle.length() == 0) {
             let top: Int64 = path.length() - 1
             let dep: Int64 = next_dep(names: names, owners: owners, targets: targets, node: path[top], after: last[top])
@@ -236,8 +236,8 @@ effects: none
                 if !visited[dep] {
                     visited[dep] = true
                     on_path[dep] = true
-                    path.push(x: dep)
-                    last.push(x: -1)
+                    path.add(item: dep)
+                    last.add(item: -1)
                 }
             }
         }
@@ -246,7 +246,7 @@ effects: none
     return cycle
 }
 
-fn describe_cycle(names: Ref<Vector<String>>, cycle: Ref<Vector<Int64>>) -> String
+fn describe_cycle(names: Ref<List<String>>, cycle: Ref<List<Int64>>) -> String
 effects: none
 {
     let mut start: Int64 = 0
@@ -267,7 +267,7 @@ effects: none
     return line.concat(other: names[cycle[start]].clone())
 }
 
-fn is_ready(owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>, printed: Ref<Vector<Bool>>, node: Int64) -> Bool
+fn is_ready(owners: Ref<List<Int64>>, targets: Ref<List<Int64>>, printed: Ref<List<Bool>>, node: Int64) -> Bool
 effects: none
 {
     let mut index: Int64 = 0
@@ -280,13 +280,13 @@ effects: none
     return true
 }
 
-fn print_order(names: Ref<Vector<String>>, owners: Ref<Vector<Int64>>, targets: Ref<Vector<Int64>>) -> Unit
+fn print_order(names: Ref<List<String>>, owners: Ref<List<Int64>>, targets: Ref<List<Int64>>) -> Unit
 effects: io.stdout
 {
-    let mut printed: Vector<Bool> = Vector<Bool>.empty()
+    let mut printed: List<Bool> = List<Bool>.empty()
     let mut index: Int64 = 0
     while index < names.length() {
-        printed.push(x: false)
+        printed.add(item: false)
         index = index + 1
     }
     let mut done: Int64 = 0
@@ -310,22 +310,22 @@ effects: io.stdout
 fn run_text(text: Ref<String>) -> ExitCode
 effects: io.stdout
 {
-    let mut names: Vector<String> = Vector<String>.empty()
-    let mut owners: Vector<Int64> = Vector<Int64>.empty()
-    let mut dep_names: Vector<String> = Vector<String>.empty()
-    let mut dep_lines: Vector<Int64> = Vector<Int64>.empty()
+    let mut names: List<String> = List<String>.empty()
+    let mut owners: List<Int64> = List<Int64>.empty()
+    let mut dep_names: List<String> = List<String>.empty()
+    let mut dep_lines: List<Int64> = List<Int64>.empty()
     let problem: String = parse_file(text: text, names: mut names, owners: mut owners, dep_names: mut dep_names, dep_lines: mut dep_lines)
     if problem.length() > 0 {
         print(text: problem.clone())
         return ExitCode.Failure
     }
-    let mut targets: Vector<Int64> = Vector<Int64>.empty()
+    let mut targets: List<Int64> = List<Int64>.empty()
     let unknown: String = resolve(names: ref names, dep_names: ref dep_names, dep_lines: ref dep_lines, targets: mut targets)
     if unknown.length() > 0 {
         print(text: unknown.clone())
         return ExitCode.Failure
     }
-    let cycle: Vector<Int64> = find_cycle(names: ref names, owners: ref owners, targets: ref targets)
+    let cycle: List<Int64> = find_cycle(names: ref names, owners: ref owners, targets: ref targets)
     if cycle.length() > 0 {
         print(text: describe_cycle(names: ref names, cycle: ref cycle))
         return ExitCode.Failure
@@ -337,7 +337,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 1 {
         print(text: "usage: deporder <file>")
         return ExitCode.Failure

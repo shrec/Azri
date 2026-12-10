@@ -6,51 +6,51 @@ effects: none
     return (byte >= 48) && (byte <= 57)
 }
 
-fn value_table() -> Vector<Int64>
+fn value_table() -> List<Int64>
 effects: none
 {
-    let mut values: Vector<Int64> = Vector<Int64>.empty()
-    values.push(x: 1000)
-    values.push(x: 900)
-    values.push(x: 500)
-    values.push(x: 400)
-    values.push(x: 100)
-    values.push(x: 90)
-    values.push(x: 50)
-    values.push(x: 40)
-    values.push(x: 10)
-    values.push(x: 9)
-    values.push(x: 5)
-    values.push(x: 4)
-    values.push(x: 1)
+    let mut values: List<Int64> = List<Int64>.empty()
+    values.add(item: 1000)
+    values.add(item: 900)
+    values.add(item: 500)
+    values.add(item: 400)
+    values.add(item: 100)
+    values.add(item: 90)
+    values.add(item: 50)
+    values.add(item: 40)
+    values.add(item: 10)
+    values.add(item: 9)
+    values.add(item: 5)
+    values.add(item: 4)
+    values.add(item: 1)
     return values
 }
 
-fn symbol_table() -> Vector<String>
+fn symbol_table() -> List<String>
 effects: none
 {
-    let mut symbols: Vector<String> = Vector<String>.empty()
-    symbols.push(x: "M")
-    symbols.push(x: "CM")
-    symbols.push(x: "D")
-    symbols.push(x: "CD")
-    symbols.push(x: "C")
-    symbols.push(x: "XC")
-    symbols.push(x: "L")
-    symbols.push(x: "XL")
-    symbols.push(x: "X")
-    symbols.push(x: "IX")
-    symbols.push(x: "V")
-    symbols.push(x: "IV")
-    symbols.push(x: "I")
+    let mut symbols: List<String> = List<String>.empty()
+    symbols.add(item: "M")
+    symbols.add(item: "CM")
+    symbols.add(item: "D")
+    symbols.add(item: "CD")
+    symbols.add(item: "C")
+    symbols.add(item: "XC")
+    symbols.add(item: "L")
+    symbols.add(item: "XL")
+    symbols.add(item: "X")
+    symbols.add(item: "IX")
+    symbols.add(item: "V")
+    symbols.add(item: "IV")
+    symbols.add(item: "I")
     return symbols
 }
 
 fn to_roman(number: Int64) -> String
 effects: none
 {
-    let values: Vector<Int64> = value_table()
-    let symbols: Vector<String> = symbol_table()
+    let values: List<Int64> = value_table()
+    let symbols: List<String> = symbol_table()
     let mut remaining: Int64 = number
     let mut output: String = ""
     let mut index: Int64 = 0
@@ -142,7 +142,7 @@ effects: none
 entry main() -> ExitCode
 effects: io.stdout, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 2 {
         print(text: "usage: roman <to|from> <value>")
         return ExitCode.Failure

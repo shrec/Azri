@@ -214,7 +214,7 @@ effects: io.stdout
     return ExitCode.Success
 }
 
-fn run_shift(words: Ref<Vector<String>>, start: Int64) -> ExitCode
+fn run_shift(words: Ref<List<String>>, start: Int64) -> ExitCode
 effects: io.stdout
 {
     let parsed: Option<Int64> = parse_amount(text: ref words[2])
@@ -232,7 +232,7 @@ effects: io.stdout
     }
 }
 
-fn run_command(words: Ref<Vector<String>>) -> ExitCode
+fn run_command(words: Ref<List<String>>) -> ExitCode
 effects: io.stdout
 {
     let first: Int64 = date_number(text: ref words[1])
@@ -273,7 +273,7 @@ effects: none
 entry main() -> ExitCode
 effects: io.stdout, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() == 0 {
         print(text: "usage: datecalc <command> <arguments>")
         return ExitCode.Failure

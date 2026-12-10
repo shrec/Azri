@@ -91,27 +91,27 @@ effects: none
     return (month >= 1) && (month <= 12) && (day >= 1) && (day <= 31)
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut lines: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == 10 {
-            lines.push(x: text.slice(start: start, end: index))
+            lines.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(x: text.slice(start: start, end: length))
+        lines.add(item: text.slice(start: start, end: length))
     }
     return lines
 }
 
-fn parse_interval(line: Ref<String>, number: Int64, days: Mut<Vector<String>>, froms: Mut<Vector<Int64>>, tos: Mut<Vector<Int64>>) -> String
+fn parse_interval(line: Ref<String>, number: Int64, days: Mut<List<String>>, froms: Mut<List<Int64>>, tos: Mut<List<Int64>>) -> String
 effects: none
 {
     let prefix: String = "error: line ".concat(other: number.to_string())
@@ -129,13 +129,13 @@ effects: none
     if begin >= finish {
         return prefix.concat(other: ": empty interval")
     }
-    days.push(x: line.slice(start: 0, end: 10))
-    froms.push(x: begin)
-    tos.push(x: finish)
+    days.add(item: line.slice(start: 0, end: 10))
+    froms.add(item: begin)
+    tos.add(item: finish)
     return ""
 }
 
-fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+fn insert_sorted(names: Mut<List<String>>, name: String) -> Unit
 effects: none
 {
     let mut index: Int64 = 0
@@ -145,7 +145,7 @@ effects: none
     if (index < names.length()) && (names[index] == name) {
         return
     }
-    names.push(x: name.clone())
+    names.add(item: name.clone())
     let mut position: Int64 = names.length() - 1
     while position > index {
         names[position] = names[position - 1].clone()
@@ -154,11 +154,11 @@ effects: none
     names[index] = name.clone()
 }
 
-fn insert_interval(starts: Mut<Vector<Int64>>, ends: Mut<Vector<Int64>>, begin: Int64, finish: Int64) -> Unit
+fn insert_interval(starts: Mut<List<Int64>>, ends: Mut<List<Int64>>, begin: Int64, finish: Int64) -> Unit
 effects: none
 {
-    starts.push(x: begin)
-    ends.push(x: finish)
+    starts.add(item: begin)
+    ends.add(item: finish)
     let mut position: Int64 = starts.length() - 1
     while (position > 0) && (starts[position - 1] > begin) {
         starts[position] = starts[position - 1]
@@ -169,7 +169,7 @@ effects: none
     ends[position] = finish
 }
 
-fn day_intervals(day: Ref<String>, days: Ref<Vector<String>>, froms: Ref<Vector<Int64>>, tos: Ref<Vector<Int64>>, starts: Mut<Vector<Int64>>, ends: Mut<Vector<Int64>>) -> Unit
+fn day_intervals(day: Ref<String>, days: Ref<List<String>>, froms: Ref<List<Int64>>, tos: Ref<List<Int64>>, starts: Mut<List<Int64>>, ends: Mut<List<Int64>>) -> Unit
 effects: none
 {
     let mut index: Int64 = 0
@@ -199,7 +199,7 @@ effects: none
     return b
 }
 
-fn merge_clip(starts: Ref<Vector<Int64>>, ends: Ref<Vector<Int64>>, opening: Int64, closing: Int64, busy_starts: Mut<Vector<Int64>>, busy_ends: Mut<Vector<Int64>>) -> Unit
+fn merge_clip(starts: Ref<List<Int64>>, ends: Ref<List<Int64>>, opening: Int64, closing: Int64, busy_starts: Mut<List<Int64>>, busy_ends: Mut<List<Int64>>) -> Unit
 effects: none
 {
     let mut index: Int64 = 0
@@ -214,8 +214,8 @@ effects: none
         let low: Int64 = max_of(a: begin, b: opening)
         let high: Int64 = min_of(a: finish, b: closing)
         if low < high {
-            busy_starts.push(x: low)
-            busy_ends.push(x: high)
+            busy_starts.add(item: low)
+            busy_ends.add(item: high)
         }
     }
 }
@@ -241,7 +241,7 @@ effects: none
     return " ".concat(other: clock(value: begin)).concat(other: "-").concat(other: clock(value: finish))
 }
 
-fn busy_text(busy_starts: Ref<Vector<Int64>>, busy_ends: Ref<Vector<Int64>>) -> String
+fn busy_text(busy_starts: Ref<List<Int64>>, busy_ends: Ref<List<Int64>>) -> String
 effects: none
 {
     let mut text: String = ""
@@ -256,7 +256,7 @@ effects: none
     return text
 }
 
-fn free_text(busy_starts: Ref<Vector<Int64>>, busy_ends: Ref<Vector<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> String
+fn free_text(busy_starts: Ref<List<Int64>>, busy_ends: Ref<List<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> String
 effects: none
 {
     let mut text: String = ""
@@ -281,14 +281,14 @@ effects: none
     return text
 }
 
-fn print_day(day: Ref<String>, days: Ref<Vector<String>>, froms: Ref<Vector<Int64>>, tos: Ref<Vector<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> Unit
+fn print_day(day: Ref<String>, days: Ref<List<String>>, froms: Ref<List<Int64>>, tos: Ref<List<Int64>>, opening: Int64, closing: Int64, needed: Int64) -> Unit
 effects: io.stdout
 {
-    let mut starts: Vector<Int64> = Vector<Int64>.empty()
-    let mut ends: Vector<Int64> = Vector<Int64>.empty()
+    let mut starts: List<Int64> = List<Int64>.empty()
+    let mut ends: List<Int64> = List<Int64>.empty()
     day_intervals(day: day, days: days, froms: froms, tos: tos, starts: mut starts, ends: mut ends)
-    let mut busy_starts: Vector<Int64> = Vector<Int64>.empty()
-    let mut busy_ends: Vector<Int64> = Vector<Int64>.empty()
+    let mut busy_starts: List<Int64> = List<Int64>.empty()
+    let mut busy_ends: List<Int64> = List<Int64>.empty()
     merge_clip(starts: ref starts, ends: ref ends, opening: opening, closing: closing, busy_starts: mut busy_starts, busy_ends: mut busy_ends)
     print(text: day.concat(other: " busy").concat(other: busy_text(busy_starts: ref busy_starts, busy_ends: ref busy_ends)))
     print(text: day.concat(other: " free").concat(other: free_text(busy_starts: ref busy_starts, busy_ends: ref busy_ends, opening: opening, closing: closing, needed: needed)))
@@ -297,10 +297,10 @@ effects: io.stdout
 fn run_text(text: Ref<String>, opening: Int64, closing: Int64, needed: Int64) -> ExitCode
 effects: io.stdout
 {
-    let mut days: Vector<String> = Vector<String>.empty()
-    let mut froms: Vector<Int64> = Vector<Int64>.empty()
-    let mut tos: Vector<Int64> = Vector<Int64>.empty()
-    let lines: Vector<String> = split_lines(text: text)
+    let mut days: List<String> = List<String>.empty()
+    let mut froms: List<Int64> = List<Int64>.empty()
+    let mut tos: List<Int64> = List<Int64>.empty()
+    let lines: List<String> = split_lines(text: text)
     let mut index: Int64 = 0
     while index < lines.length() {
         if lines[index].length() > 0 {
@@ -312,7 +312,7 @@ effects: io.stdout
         }
         index = index + 1
     }
-    let mut distinct: Vector<String> = Vector<String>.empty()
+    let mut distinct: List<String> = List<String>.empty()
     for listed: Ref<String> in days {
         insert_sorted(names: mut distinct, name: listed.clone())
     }
@@ -325,7 +325,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 4 {
         print(text: "usage: freeslots <file> <start> <end> <minutes>")
         return ExitCode.Failure

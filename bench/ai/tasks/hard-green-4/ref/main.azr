@@ -90,28 +90,28 @@ effects: none
     return (text.length() >= 1) && (text.length() <= 12) && all_in_range(text: text, low: 97, high: 122)
 }
 
-fn split_at(text: Ref<String>, separator: Int64) -> Vector<String>
+fn split_at(text: Ref<String>, separator: Int64) -> List<String>
 effects: none
 {
-    let mut parts: Vector<String> = Vector<String>.empty()
+    let mut parts: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == separator {
-            parts.push(x: text.slice(start: start, end: index))
+            parts.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    parts.push(x: text.slice(start: start, end: length))
+    parts.add(item: text.slice(start: start, end: length))
     return parts
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = split_at(text: text, separator: 10)
+    let mut lines: List<String> = split_at(text: text, separator: 10)
     let last: Int64 = lines.length() - 1
     if lines[last].length() == 0 {
         let _: Option<String> = lines.pop()
@@ -119,7 +119,7 @@ effects: none
     return lines
 }
 
-fn line_kind(fields: Ref<Vector<String>>) -> Int64
+fn line_kind(fields: Ref<List<String>>) -> Int64
 effects: none
 {
     if fields.length() != 3 {
@@ -134,7 +134,7 @@ effects: none
     return 0
 }
 
-fn has_name(people: Ref<Vector<Person>>, name: Ref<String>) -> Bool
+fn has_name(people: Ref<List<Person>>, name: Ref<String>) -> Bool
 effects: none
 {
     for person: Ref<Person> in people {
@@ -145,7 +145,7 @@ effects: none
     return false
 }
 
-fn sum_weights(people: Ref<Vector<Person>>) -> Int64
+fn sum_weights(people: Ref<List<Person>>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -178,7 +178,7 @@ effects: none
     return text.concat(other: fraction.to_string())
 }
 
-fn largest_remainder(remainders: Ref<Vector<Int64>>, given: Ref<Vector<Bool>>) -> Int64
+fn largest_remainder(remainders: Ref<List<Int64>>, given: Ref<List<Bool>>) -> Int64
 effects: none
 {
     let mut best: Int64 = -1
@@ -194,18 +194,18 @@ effects: none
     return best
 }
 
-fn append_shares(people: Ref<Vector<Person>>, cents: Int64, total_weight: Int64, currency: Ref<String>, output: Mut<Vector<String>>) -> Unit
+fn append_shares(people: Ref<List<Person>>, cents: Int64, total_weight: Int64, currency: Ref<String>, output: Mut<List<String>>) -> Unit
 effects: none
 {
-    let mut shares: Vector<Int64> = Vector<Int64>.empty()
-    let mut remainders: Vector<Int64> = Vector<Int64>.empty()
-    let mut given: Vector<Bool> = Vector<Bool>.empty()
+    let mut shares: List<Int64> = List<Int64>.empty()
+    let mut remainders: List<Int64> = List<Int64>.empty()
+    let mut given: List<Bool> = List<Bool>.empty()
     let mut leftover: Int64 = cents
     for person: Ref<Person> in people {
         let exact: Int64 = cents * person.weight
-        shares.push(x: exact / total_weight)
-        remainders.push(x: exact % total_weight)
-        given.push(x: false)
+        shares.add(item: exact / total_weight)
+        remainders.add(item: exact % total_weight)
+        given.add(item: false)
         leftover = leftover - (exact / total_weight)
     }
     while leftover > 0 {
@@ -216,24 +216,24 @@ effects: none
     }
     let mut index: Int64 = 0
     while index < people.length() {
-        output.push(x: people[index].name.concat(other: " ").concat(other: format_cents(cents: shares[index])).concat(other: " ").concat(other: currency.clone()))
+        output.add(item: people[index].name.concat(other: " ").concat(other: format_cents(cents: shares[index])).concat(other: " ").concat(other: currency.clone()))
         index = index + 1
     }
 }
 
-fn run_split(text: Ref<String>, output: Mut<Vector<String>>) -> String
+fn run_split(text: Ref<String>, output: Mut<List<String>>) -> String
 effects: none
 {
-    let lines: Vector<String> = split_lines(text: text)
+    let lines: List<String> = split_lines(text: text)
     let mut currency: String = ""
     let mut mills: Int64 = 0
-    let mut people: Vector<Person> = Vector<Person>.empty()
+    let mut people: List<Person> = List<Person>.empty()
     let mut index: Int64 = 0
     while index < lines.length() {
         let number: Int64 = index + 1
         let prefix: String = "error: line ".concat(other: number.to_string()).concat(other: ": ")
         if lines[index].length() > 0 {
-            let fields: Vector<String> = split_at(text: ref lines[index], separator: 32)
+            let fields: List<String> = split_at(text: ref lines[index], separator: 32)
             let kind: Int64 = line_kind(fields: ref fields)
             if kind == 0 {
                 return prefix.concat(other: "malformed")
@@ -249,7 +249,7 @@ effects: none
                     return prefix.concat(other: "duplicate name ").concat(other: fields[1].clone())
                 }
                 let weight: Int64 = weight_value(text: ref fields[2])
-                people.push(x: Person { name: fields[1].clone(), weight: weight })
+                people.add(item: Person { name: fields[1].clone(), weight: weight })
             }
         }
         index = index + 1
@@ -266,14 +266,14 @@ effects: none
     }
     let cents: Int64 = round_mills(mills: mills)
     append_shares(people: ref people, cents: cents, total_weight: total_weight, currency: ref currency, output: mut output)
-    output.push(x: "total ".concat(other: format_cents(cents: cents)).concat(other: " ").concat(other: currency.clone()))
+    output.add(item: "total ".concat(other: format_cents(cents: cents)).concat(other: " ").concat(other: currency.clone()))
     return ""
 }
 
 fn report(text: Ref<String>) -> ExitCode
 effects: io.stdout
 {
-    let mut output: Vector<String> = Vector<String>.empty()
+    let mut output: List<String> = List<String>.empty()
     let message: String = run_split(text: text, output: mut output)
     if message != "" {
         print(text: message.clone())
@@ -288,7 +288,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 1 {
         print(text: "usage: split <file>")
         return ExitCode.Failure

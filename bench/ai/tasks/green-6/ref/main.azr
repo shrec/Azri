@@ -31,9 +31,9 @@ fn check_text(text: Ref<String>) -> Bool
 effects: io.stdout
 {
     let length: Int64 = text.length()
-    let mut stack: Vector<Int64> = Vector<Int64>.empty()
-    let mut lines: Vector<Int64> = Vector<Int64>.empty()
-    let mut columns: Vector<Int64> = Vector<Int64>.empty()
+    let mut stack: List<Int64> = List<Int64>.empty()
+    let mut lines: List<Int64> = List<Int64>.empty()
+    let mut columns: List<Int64> = List<Int64>.empty()
     let mut line: Int64 = 1
     let mut column: Int64 = 0
     let mut index: Int64 = 0
@@ -41,9 +41,9 @@ effects: io.stdout
         let byte: Int64 = text.byte_at(index: index)
         column = column + 1
         if is_opener(byte: byte) {
-            stack.push(x: index)
-            lines.push(x: line)
-            columns.push(x: column)
+            stack.add(item: index)
+            lines.add(item: line)
+            columns.add(item: column)
         } else if opener_for(byte: byte) != 0 {
             let top: Int64 = stack.length() - 1
             if (top < 0) || (text.byte_at(index: stack[top]) != opener_for(byte: byte)) {
@@ -72,7 +72,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 1 {
         print(text: "usage: brackets <file>")
         return ExitCode.Failure

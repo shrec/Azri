@@ -6,7 +6,7 @@ struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: In
 
 struct Order { key: String, sku: String, item: Int64, quantity: Int64, open: Bool }
 
-struct Store { items: Vector<Item>, orders: Vector<Order> }
+struct Store { items: List<Item>, orders: List<Order> }
 
 fn fail_at(line: Int64, message: String) -> String
 effects: none
@@ -71,47 +71,47 @@ effects: none
     return text.concat(other: rest.to_string())
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut lines: List<String> = List<String>.empty()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
         if text.byte_at(index: index) == 10 {
-            lines.push(x: text.slice(start: start, end: index))
+            lines.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if index > start {
-        lines.push(x: text.slice(start: start, end: index))
+        lines.add(item: text.slice(start: start, end: index))
     }
     return lines
 }
 
-fn split_words(text: Ref<String>) -> Vector<String>
+fn split_words(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut words: Vector<String> = Vector<String>.empty()
+    let mut words: List<String> = List<String>.empty()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < text.length() {
         if text.byte_at(index: index) == 32 {
             if index > start {
-                words.push(x: text.slice(start: start, end: index))
+                words.add(item: text.slice(start: start, end: index))
             }
             start = index + 1
         }
         index = index + 1
     }
     if index > start {
-        words.push(x: text.slice(start: start, end: index))
+        words.add(item: text.slice(start: start, end: index))
     }
     return words
 }
 
-fn parse_item(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+fn parse_item(words: Ref<List<String>>, line: Int64) -> Result<Record, String>
 effects: none
 {
     if words.length() != 4 {
@@ -134,7 +134,7 @@ effects: none
     return Ok(Record { line: line, kind: "item", sku: words[1].clone(), key: "", quantity: low, extra: high })
 }
 
-fn parse_movement(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+fn parse_movement(words: Ref<List<String>>, line: Int64) -> Result<Record, String>
 effects: none
 {
     if words.length() != 3 {
@@ -157,7 +157,7 @@ effects: none
     return Ok(Record { line: line, kind: words[0].clone(), sku: words[1].clone(), key: "", quantity: quantity, extra: 0 })
 }
 
-fn parse_order(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+fn parse_order(words: Ref<List<String>>, line: Int64) -> Result<Record, String>
 effects: none
 {
     if words.length() != 4 {
@@ -182,7 +182,7 @@ effects: none
     return Ok(Record { line: line, kind: "order", sku: words[2].clone(), key: words[1].clone(), quantity: quantity, extra: 0 })
 }
 
-fn parse_close(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+fn parse_close(words: Ref<List<String>>, line: Int64) -> Result<Record, String>
 effects: none
 {
     if words.length() != 2 {
@@ -197,7 +197,7 @@ effects: none
     return Ok(Record { line: line, kind: words[0].clone(), sku: "", key: words[1].clone(), quantity: 0, extra: 0 })
 }
 
-fn parse_record(words: Ref<Vector<String>>, line: Int64) -> Result<Record, String>
+fn parse_record(words: Ref<List<String>>, line: Int64) -> Result<Record, String>
 effects: none
 {
     let kind: String = words[0].clone()
@@ -216,20 +216,20 @@ effects: none
     return Error(fail_at(line: line, message: "unknown record ".concat(other: move kind)))
 }
 
-fn load_journal(path: String) -> Result<Vector<Record>, String>
+fn load_journal(path: String) -> Result<List<Record>, String>
 effects: io.fs
 {
     let loaded: Result<String, IoError> = read_text_file(path: path.clone())
     match move loaded {
         Ok(text) => {
-            let lines: Vector<String> = split_lines(text: ref text)
-            let mut records: Vector<Record> = Vector<Record>.empty()
+            let lines: List<String> = split_lines(text: ref text)
+            let mut records: List<Record> = List<Record>.empty()
             let mut index: Int64 = 0
             while index < lines.length() {
-                let words: Vector<String> = split_words(text: ref lines[index])
+                let words: List<String> = split_words(text: ref lines[index])
                 if (words.length() > 0) && (words[0].byte_at(index: 0) != 35) {
                     let record: Record = try parse_record(words: ref words, line: index + 1)
-                    records.push(x: move record)
+                    records.add(item: move record)
                 }
                 index = index + 1
             }
@@ -239,7 +239,7 @@ effects: io.fs
     }
 }
 
-fn find_item(items: Ref<Vector<Item>>, sku: Ref<String>) -> Option<Int64>
+fn find_item(items: Ref<List<Item>>, sku: Ref<String>) -> Option<Int64>
 effects: none
 {
     let mut index: Int64 = 0
@@ -252,7 +252,7 @@ effects: none
     return None
 }
 
-fn find_order(orders: Ref<Vector<Order>>, key: Ref<String>) -> Option<Int64>
+fn find_order(orders: Ref<List<Order>>, key: Ref<String>) -> Option<Int64>
 effects: none
 {
     let mut index: Int64 = 0
@@ -271,7 +271,7 @@ effects: none
     if find_item(items: ref store.items, sku: ref record.sku).is_some() {
         return Error(fail_at(line: record.line, message: "duplicate item ".concat(other: record.sku.clone())))
     }
-    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    store.items.add(item: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
     return Ok(())
 }
 
@@ -309,7 +309,7 @@ effects: none
     }
     let index: Int64 = try find_item(items: ref store.items, sku: ref record.sku).ok_or(e: fail_at(line: record.line, message: "unknown item ".concat(other: record.sku.clone())))
     store.items[index].reserved = store.items[index].reserved + record.quantity
-    store.orders.push(x: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
+    store.orders.add(item: Order { key: record.key.clone(), sku: record.sku.clone(), item: index, quantity: record.quantity, open: true })
     return Ok(())
 }
 
@@ -351,10 +351,10 @@ effects: none
 fn new_store() -> Store
 effects: none
 {
-    return Store { items: Vector<Item>.empty(), orders: Vector<Order>.empty() }
+    return Store { items: List<Item>.empty(), orders: List<Order>.empty() }
 }
 
-fn build_store(records: Ref<Vector<Record>>) -> Result<Store, String>
+fn build_store(records: Ref<List<Record>>) -> Result<Store, String>
 effects: none
 {
     let mut store: Store = new_store()
@@ -413,7 +413,7 @@ effects: io.stdout
     }
 }
 
-fn show_summary(store: Ref<Store>, records: Ref<Vector<Record>>) -> Unit
+fn show_summary(store: Ref<Store>, records: Ref<List<Record>>) -> Unit
 effects: io.stdout
 {
     let mut total_on_hand: Int64 = 0
@@ -471,7 +471,7 @@ effects: io.stdout
     print(text: "open_orders ".concat(other: open_orders.to_string()))
 }
 
-fn show_history(records: Ref<Vector<Record>>, sku: Ref<String>) -> Result<Unit, String>
+fn show_history(records: Ref<List<Record>>, sku: Ref<String>) -> Result<Unit, String>
 effects: io.stdout
 {
     let mut store: Store = new_store()
@@ -490,7 +490,7 @@ effects: io.stdout
     return Ok(())
 }
 
-fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_item_command(words: Ref<List<String>>) -> Result<Unit, String>
 effects: io.stdout, io.fs
 {
     if words.length() != 3 {
@@ -502,7 +502,7 @@ effects: io.stdout, io.fs
     if !sku_chars_ok(text: ref words[2]) {
         return Error("bad sku ".concat(other: words[2].clone()))
     }
-    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let records: List<Record> = try load_journal(path: words[1].clone())
     let store: Store = try build_store(records: ref records)
     let index: Int64 = try find_item(items: ref store.items, sku: ref words[2]).ok_or(e: "unknown item ".concat(other: words[2].clone()))
     if words[0] == "status" {
@@ -512,7 +512,7 @@ effects: io.stdout, io.fs
     return show_history(records: ref records, sku: ref words[2])
 }
 
-fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_command(words: Ref<List<String>>) -> Result<Unit, String>
 effects: io.stdout, io.fs
 {
     if words.length() == 0 {
@@ -528,7 +528,7 @@ effects: io.stdout, io.fs
     if words.length() != 2 {
         return Error("usage: ".concat(other: command.clone()).concat(other: " <journal>"))
     }
-    let records: Vector<Record> = try load_journal(path: words[1].clone())
+    let records: List<Record> = try load_journal(path: words[1].clone())
     let store: Store = try build_store(records: ref records)
     if command == "levels" {
         show_levels(store: ref store)
@@ -547,7 +547,7 @@ effects: io.stdout, io.fs
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     let outcome: Result<Unit, String> = run_command(words: ref words)
     match move outcome {
         Ok(_) => return ExitCode.Success

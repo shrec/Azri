@@ -1,44 +1,44 @@
 module Main
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut lines: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == 10 {
-            lines.push(x: text.slice(start: start, end: index))
+            lines.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(x: text.slice(start: start, end: length))
+        lines.add(item: text.slice(start: start, end: length))
     }
     return lines
 }
 
-fn split_fields(line: String) -> Vector<String>
+fn split_fields(line: String) -> List<String>
 effects: none
 {
-    let mut fields: Vector<String> = Vector<String>.empty()
+    let mut fields: List<String> = List<String>.empty()
     let length: Int64 = line.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if line.byte_at(index: index) == 44 {
-            fields.push(x: line.slice(start: start, end: index))
+            fields.add(item: line.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    fields.push(x: line.slice(start: start, end: length))
+    fields.add(item: line.slice(start: start, end: length))
     return fields
 }
 
-fn find_column(fields: Ref<Vector<String>>, name: String) -> Int64
+fn find_column(fields: Ref<List<String>>, name: String) -> Int64
 effects: none
 {
     let mut index: Int64 = 0
@@ -51,14 +51,14 @@ effects: none
     return -1
 }
 
-fn sum_rows(lines: Ref<Vector<String>>, column: Int64) -> Bool
+fn sum_rows(lines: Ref<List<String>>, column: Int64) -> Bool
 effects: io.stdout
 {
     let mut total: Int64 = 0
     let mut row: Int64 = 1
     while row < lines.length() {
         if lines[row].length() > 0 {
-            let fields: Vector<String> = split_fields(line: lines[row].clone())
+            let fields: List<String> = split_fields(line: lines[row].clone())
             let number: Int64 = row + 1
             if column >= fields.length() {
                 print(text: "line ".concat(other: number.to_string()).concat(other: ": missing field"))
@@ -95,8 +95,8 @@ effects: io.stdout
         print(text: "empty file")
         return false
     }
-    let lines: Vector<String> = split_lines(text: text)
-    let header: Vector<String> = split_fields(line: lines[0].clone())
+    let lines: List<String> = split_lines(text: text)
+    let header: List<String> = split_fields(line: lines[0].clone())
     let column: Int64 = find_column(fields: ref header, name: name.clone())
     if column < 0 {
         print(text: "no such column: ".concat(other: name.clone()))
@@ -108,7 +108,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 2 {
         print(text: "usage: csvsum <file> <column>")
         return ExitCode.Failure

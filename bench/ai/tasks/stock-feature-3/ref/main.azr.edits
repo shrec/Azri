@@ -1,9 +1,9 @@
 <<<<<<< FIND
 
-fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_item_command(words: Ref<List<String>>) -> Result<Unit, String>
 =======
 
-fn show_audit(records: Ref<Vector<Record>>) -> Result<Unit, String>
+fn show_audit(records: Ref<List<Record>>) -> Result<Unit, String>
 effects: io.stdout
 {
     let mut store: Store = new_store()
@@ -27,7 +27,7 @@ effects: io.stdout
     return Ok(())
 }
 
-fn run_item_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_item_command(words: Ref<List<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND

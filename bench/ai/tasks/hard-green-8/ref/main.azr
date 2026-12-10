@@ -192,7 +192,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 3 {
         print(text: "usage: loan <principal> <rate> <months>")
         return ExitCode.Failure

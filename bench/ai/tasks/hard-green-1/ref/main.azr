@@ -88,28 +88,28 @@ effects: none
     return true
 }
 
-fn split_at(text: Ref<String>, separator: Int64) -> Vector<String>
+fn split_at(text: Ref<String>, separator: Int64) -> List<String>
 effects: none
 {
-    let mut parts: Vector<String> = Vector<String>.empty()
+    let mut parts: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == separator {
-            parts.push(x: text.slice(start: start, end: index))
+            parts.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
-    parts.push(x: text.slice(start: start, end: length))
+    parts.add(item: text.slice(start: start, end: length))
     return parts
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = split_at(text: text, separator: 10)
+    let mut lines: List<String> = split_at(text: text, separator: 10)
     let last: Int64 = lines.length() - 1
     if lines[last].length() == 0 {
         let _: Option<String> = lines.pop()
@@ -120,7 +120,7 @@ effects: none
 fn parse_trade(line: Ref<String>) -> Trade
 effects: none
 {
-    let fields: Vector<String> = split_at(text: line, separator: 32)
+    let fields: List<String> = split_at(text: line, separator: 32)
     if fields.length() != 5 {
         return Trade { valid: false, sell: false, symbol: "", qty: 0, price: 0, fee: 0 }
     }
@@ -165,7 +165,7 @@ effects: none
     return text.concat(other: fraction.to_string())
 }
 
-fn held_units(lots: Ref<Vector<Lot>>, symbol: Ref<String>) -> Int64
+fn held_units(lots: Ref<List<Lot>>, symbol: Ref<String>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -177,7 +177,7 @@ effects: none
     return total
 }
 
-fn held_cost(lots: Ref<Vector<Lot>>, symbol: Ref<String>) -> Int64
+fn held_cost(lots: Ref<List<Lot>>, symbol: Ref<String>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -189,7 +189,7 @@ effects: none
     return total
 }
 
-fn consume(lots: Mut<Vector<Lot>>, symbol: Ref<String>, qty: Int64) -> Int64
+fn consume(lots: Mut<List<Lot>>, symbol: Ref<String>, qty: Int64) -> Int64
 effects: none
 {
     let mut left: Int64 = qty
@@ -215,7 +215,7 @@ effects: none
     return basis
 }
 
-fn insert_sorted(names: Mut<Vector<String>>, name: String) -> Unit
+fn insert_sorted(names: Mut<List<String>>, name: String) -> Unit
 effects: none
 {
     let mut index: Int64 = 0
@@ -225,7 +225,7 @@ effects: none
     if (index < names.length()) && (names[index] == name) {
         return
     }
-    names.push(x: name.clone())
+    names.add(item: name.clone())
     let mut position: Int64 = names.length() - 1
     while position > index {
         names[position] = names[position - 1].clone()
@@ -234,10 +234,10 @@ effects: none
     names[index] = name.clone()
 }
 
-fn append_holds(lots: Ref<Vector<Lot>>, output: Mut<Vector<String>>) -> Unit
+fn append_holds(lots: Ref<List<Lot>>, output: Mut<List<String>>) -> Unit
 effects: none
 {
-    let mut names: Vector<String> = Vector<String>.empty()
+    let mut names: List<String> = List<String>.empty()
     for lot: Ref<Lot> in lots {
         if lot.qty > 0 {
             insert_sorted(names: mut names, name: lot.symbol.clone())
@@ -246,7 +246,7 @@ effects: none
     for name: Ref<String> in names {
         let units: Int64 = held_units(lots: lots, symbol: name)
         let cost: Int64 = held_cost(lots: lots, symbol: name)
-        output.push(x: "hold ".concat(other: name.clone()).concat(other: " ").concat(other: units.to_string()).concat(other: " cost ").concat(other: format_amount(cents: cost)))
+        output.add(item: "hold ".concat(other: name.clone()).concat(other: " ").concat(other: units.to_string()).concat(other: " cost ").concat(other: format_amount(cents: cost)))
     }
 }
 
@@ -257,11 +257,11 @@ effects: none
     return "sell ".concat(other: trade.symbol.clone()).concat(other: " ").concat(other: trade.qty.to_string()).concat(other: " proceeds ").concat(other: format_amount(cents: proceeds)).concat(other: " basis ").concat(other: format_amount(cents: basis)).concat(other: " gain ").concat(other: format_amount(cents: gain))
 }
 
-fn run_trades(text: Ref<String>, output: Mut<Vector<String>>) -> String
+fn run_trades(text: Ref<String>, output: Mut<List<String>>) -> String
 effects: none
 {
-    let lines: Vector<String> = split_lines(text: text)
-    let mut lots: Vector<Lot> = Vector<Lot>.empty()
+    let lines: List<String> = split_lines(text: text)
+    let mut lots: List<Lot> = List<Lot>.empty()
     let mut total: Int64 = 0
     let mut index: Int64 = 0
     while index < lines.length() {
@@ -280,22 +280,22 @@ effects: none
                 let basis: Int64 = consume(lots: mut lots, symbol: ref trade.symbol, qty: trade.qty)
                 let proceeds: Int64 = (trade.qty * trade.price) - trade.fee
                 total = total + proceeds - basis
-                output.push(x: sell_line(trade: ref trade, proceeds: proceeds, basis: basis))
+                output.add(item: sell_line(trade: ref trade, proceeds: proceeds, basis: basis))
             } else {
-                lots.push(x: Lot { symbol: trade.symbol.clone(), qty: trade.qty, cost: (trade.qty * trade.price) + trade.fee })
+                lots.add(item: Lot { symbol: trade.symbol.clone(), qty: trade.qty, cost: (trade.qty * trade.price) + trade.fee })
             }
         }
         index = index + 1
     }
     append_holds(lots: ref lots, output: mut output)
-    output.push(x: "total gain ".concat(other: format_amount(cents: total)))
+    output.add(item: "total gain ".concat(other: format_amount(cents: total)))
     return ""
 }
 
 fn report(text: Ref<String>) -> ExitCode
 effects: io.stdout
 {
-    let mut output: Vector<String> = Vector<String>.empty()
+    let mut output: List<String> = List<String>.empty()
     let message: String = run_trades(text: text, output: mut output)
     if message != "" {
         print(text: message.clone())
@@ -310,7 +310,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 1 {
         print(text: "usage: fifo <file>")
         return ExitCode.Failure

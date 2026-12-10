@@ -96,7 +96,7 @@ effects: none
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 2 {
         print(text: "usage: rle <encode|decode> <file>")
         return ExitCode.Failure

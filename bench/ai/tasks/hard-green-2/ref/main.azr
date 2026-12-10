@@ -183,7 +183,7 @@ effects: none
 entry main() -> ExitCode
 effects: io.stdout, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 1 {
         print(text: "usage: calc <expression>")
         return ExitCode.Failure

@@ -20,11 +20,11 @@ struct Item { sku: String, low: Int64, high: Int64, on_hand: Int64, on_order: In
 
 <<<<<<< FIND
     }
-    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
+    store.items.add(item: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0 })
     return Ok(())
 =======
     }
-    store.items.push(x: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
+    store.items.add(item: Item { sku: record.sku.clone(), low: record.quantity, high: record.extra, on_hand: 0, on_order: 0, reserved: 0, cost: 0, damaged: 0 })
     return Ok(())
 >>>>>>> REPLACE
 

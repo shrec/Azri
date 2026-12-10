@@ -26,22 +26,22 @@ effects: none
     return value
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 effects: none
 {
-    let mut lines: Vector<String> = Vector<String>.empty()
+    let mut lines: List<String> = List<String>.empty()
     let length: Int64 = text.length()
     let mut start: Int64 = 0
     let mut index: Int64 = 0
     while index < length {
         if text.byte_at(index: index) == 10 {
-            lines.push(x: text.slice(start: start, end: index))
+            lines.add(item: text.slice(start: start, end: index))
             start = index + 1
         }
         index = index + 1
     }
     if start < length {
-        lines.push(x: text.slice(start: start, end: length))
+        lines.add(item: text.slice(start: start, end: length))
     }
     return lines
 }
@@ -52,7 +52,7 @@ effects: none
     return "error: line ".concat(other: number.to_string()).concat(other: ", column ").concat(other: column.to_string()).concat(other: ": ").concat(other: reason.clone())
 }
 
-fn parse_record(line: Ref<String>, number: Int64, fields: Mut<Vector<String>>) -> String
+fn parse_record(line: Ref<String>, number: Int64, fields: Mut<List<String>>) -> String
 effects: none
 {
     let length: Int64 = line.length()
@@ -82,7 +82,7 @@ effects: none
             if (index < length) && (line.byte_at(index: index) != 44) {
                 return quote_error(number: number, column: index + 1, reason: "expected comma")
             }
-            fields.push(x: value.clone())
+            fields.add(item: value.clone())
         } else {
             let start: Int64 = index
             while (index < length) && (line.byte_at(index: index) != 44) {
@@ -91,7 +91,7 @@ effects: none
                 }
                 index = index + 1
             }
-            fields.push(x: line.slice(start: start, end: index))
+            fields.add(item: line.slice(start: start, end: index))
         }
         if index < length {
             index = index + 1
@@ -102,15 +102,15 @@ effects: none
     return ""
 }
 
-fn parse_table(text: Ref<String>, cells: Mut<Vector<String>>, sizes: Mut<Vector<Int64>>) -> String
+fn parse_table(text: Ref<String>, cells: Mut<List<String>>, sizes: Mut<List<Int64>>) -> String
 effects: none
 {
-    let lines: Vector<String> = split_lines(text: text)
+    let lines: List<String> = split_lines(text: text)
     let mut index: Int64 = 0
     while index < lines.length() {
         if lines[index].length() > 0 {
             let number: Int64 = index + 1
-            let mut fields: Vector<String> = Vector<String>.empty()
+            let mut fields: List<String> = List<String>.empty()
             let problem: String = parse_record(line: ref lines[index], number: number, fields: mut fields)
             if problem.length() > 0 {
                 return problem
@@ -118,10 +118,10 @@ effects: none
             if (sizes.length() > 0) && (fields.length() != sizes[0]) {
                 return "error: line ".concat(other: number.to_string()).concat(other: ": expected ").concat(other: sizes[0].to_string()).concat(other: " fields, found ").concat(other: fields.length().to_string())
             }
-            sizes.push(x: fields.length())
+            sizes.add(item: fields.length())
             let mut position: Int64 = 0
             while position < fields.length() {
-                cells.push(x: fields[position].clone())
+                cells.add(item: fields[position].clone())
                 position = position + 1
             }
         }
@@ -183,13 +183,13 @@ effects: none
     return text.concat(other: spaces.clone())
 }
 
-fn column_widths(cells: Ref<Vector<String>>, count: Int64, limit: Int64) -> Vector<Int64>
+fn column_widths(cells: Ref<List<String>>, count: Int64, limit: Int64) -> List<Int64>
 effects: none
 {
-    let mut widths: Vector<Int64> = Vector<Int64>.empty()
+    let mut widths: List<Int64> = List<Int64>.empty()
     let mut column: Int64 = 0
     while column < count {
-        widths.push(x: 0)
+        widths.add(item: 0)
         column = column + 1
     }
     let mut index: Int64 = 0
@@ -204,13 +204,13 @@ effects: none
     return widths
 }
 
-fn numeric_columns(cells: Ref<Vector<String>>, count: Int64) -> Vector<Bool>
+fn numeric_columns(cells: Ref<List<String>>, count: Int64) -> List<Bool>
 effects: none
 {
-    let mut numeric: Vector<Bool> = Vector<Bool>.empty()
+    let mut numeric: List<Bool> = List<Bool>.empty()
     let mut column: Int64 = 0
     while column < count {
-        numeric.push(x: cells.length() > count)
+        numeric.add(item: cells.length() > count)
         column = column + 1
     }
     let mut index: Int64 = count
@@ -223,7 +223,7 @@ effects: none
     return numeric
 }
 
-fn render_row(cells: Ref<Vector<String>>, row: Int64, count: Int64, widths: Ref<Vector<Int64>>, numeric: Ref<Vector<Bool>>, limit: Int64) -> String
+fn render_row(cells: Ref<List<String>>, row: Int64, count: Int64, widths: Ref<List<Int64>>, numeric: Ref<List<Bool>>, limit: Int64) -> String
 effects: none
 {
     let mut line: String = ""
@@ -239,7 +239,7 @@ effects: none
     return line
 }
 
-fn separator(widths: Ref<Vector<Int64>>) -> String
+fn separator(widths: Ref<List<Int64>>) -> String
 effects: none
 {
     let mut line: String = ""
@@ -258,11 +258,11 @@ effects: none
     return line
 }
 
-fn print_table(cells: Ref<Vector<String>>, count: Int64, limit: Int64) -> Unit
+fn print_table(cells: Ref<List<String>>, count: Int64, limit: Int64) -> Unit
 effects: io.stdout
 {
-    let widths: Vector<Int64> = column_widths(cells: cells, count: count, limit: limit)
-    let numeric: Vector<Bool> = numeric_columns(cells: cells, count: count)
+    let widths: List<Int64> = column_widths(cells: cells, count: count, limit: limit)
+    let numeric: List<Bool> = numeric_columns(cells: cells, count: count)
     let rows: Int64 = cells.length() / count
     print(text: render_row(cells: cells, row: 0, count: count, widths: ref widths, numeric: ref numeric, limit: limit))
     print(text: separator(widths: ref widths))
@@ -276,8 +276,8 @@ effects: io.stdout
 fn run_text(text: Ref<String>, limit: Int64) -> ExitCode
 effects: io.stdout
 {
-    let mut cells: Vector<String> = Vector<String>.empty()
-    let mut sizes: Vector<Int64> = Vector<Int64>.empty()
+    let mut cells: List<String> = List<String>.empty()
+    let mut sizes: List<Int64> = List<Int64>.empty()
     let problem: String = parse_table(text: text, cells: mut cells, sizes: mut sizes)
     if problem.length() > 0 {
         print(text: problem.clone())
@@ -294,7 +294,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 2 {
         print(text: "usage: csvtable <file> <width>")
         return ExitCode.Failure

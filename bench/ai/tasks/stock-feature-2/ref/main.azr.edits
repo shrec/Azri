@@ -21,7 +21,7 @@ effects: io.stdout
 
 <<<<<<< FIND
 
-fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_command(words: Ref<List<String>>) -> Result<Unit, String>
 =======
 
 fn parse_pack(text: Ref<String>) -> Result<Int64, String>
@@ -34,7 +34,7 @@ effects: none
     return Ok(pack)
 }
 
-fn run_command(words: Ref<Vector<String>>) -> Result<Unit, String>
+fn run_command(words: Ref<List<String>>) -> Result<Unit, String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND

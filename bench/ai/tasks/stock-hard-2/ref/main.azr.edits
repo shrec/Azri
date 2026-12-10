@@ -1,6 +1,6 @@
 <<<<<<< FIND
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 =======
 
 fn parse_milli(text: Ref<String>, line: Int64) -> Result<Int64, String>
@@ -91,7 +91,7 @@ effects: none
     return whole
 }
 
-fn split_lines(text: Ref<String>) -> Vector<String>
+fn split_lines(text: Ref<String>) -> List<String>
 >>>>>>> REPLACE
 
 <<<<<<< FIND

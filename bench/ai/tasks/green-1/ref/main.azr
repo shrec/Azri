@@ -35,11 +35,11 @@ effects: none
     return -1
 }
 
-fn split_words(text: Ref<String>) -> Vector<String>
+fn split_words(text: Ref<String>) -> List<String>
 effects: none
 {
     let alphabet: String = "abcdefghijklmnopqrstuvwxyz"
-    let mut words: Vector<String> = Vector<String>.empty()
+    let mut words: List<String> = List<String>.empty()
     let mut current: String = ""
     let length: Int64 = text.length()
     let mut index: Int64 = 0
@@ -48,18 +48,18 @@ effects: none
         if letter >= 0 {
             current = current.concat(other: alphabet.slice(start: letter, end: letter + 1))
         } else if current.length() > 0 {
-            words.push(x: current.clone())
+            words.add(item: current.clone())
             current = ""
         }
         index = index + 1
     }
     if current.length() > 0 {
-        words.push(x: current.clone())
+        words.add(item: current.clone())
     }
     return words
 }
 
-fn count_of(words: Ref<Vector<String>>, word: String) -> Int64
+fn count_of(words: Ref<List<String>>, word: String) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -73,7 +73,7 @@ effects: none
     return total
 }
 
-fn is_first(words: Ref<Vector<String>>, index: Int64) -> Bool
+fn is_first(words: Ref<List<String>>, index: Int64) -> Bool
 effects: none
 {
     let mut before: Int64 = 0
@@ -95,7 +95,7 @@ effects: none
     return word < other_word
 }
 
-fn rank_of(words: Ref<Vector<String>>, index: Int64) -> Int64
+fn rank_of(words: Ref<List<String>>, index: Int64) -> Int64
 effects: none
 {
     let own_count: Int64 = count_of(words: words, word: words[index].clone())
@@ -113,7 +113,7 @@ effects: none
     return rank
 }
 
-fn find_ranked(words: Ref<Vector<String>>, wanted: Int64) -> Int64
+fn find_ranked(words: Ref<List<String>>, wanted: Int64) -> Int64
 effects: none
 {
     let mut index: Int64 = 0
@@ -126,7 +126,7 @@ effects: none
     return -1
 }
 
-fn distinct_count(words: Ref<Vector<String>>) -> Int64
+fn distinct_count(words: Ref<List<String>>) -> Int64
 effects: none
 {
     let mut total: Int64 = 0
@@ -140,7 +140,7 @@ effects: none
     return total
 }
 
-fn print_top(words: Ref<Vector<String>>, limit: Int64) -> Unit
+fn print_top(words: Ref<List<String>>, limit: Int64) -> Unit
 effects: io.stdout
 {
     let mut rank: Int64 = 0
@@ -155,7 +155,7 @@ effects: io.stdout
 fn run_wordfreq(text: Ref<String>, n: Int64) -> Unit
 effects: io.stdout
 {
-    let words: Vector<String> = split_words(text: text)
+    let words: List<String> = split_words(text: text)
     let distinct: Int64 = distinct_count(words: ref words)
     let mut limit: Int64 = n
     if distinct < limit {
@@ -167,7 +167,7 @@ effects: io.stdout
 entry main() -> ExitCode
 effects: io.stdout, io.fs, process
 {
-    let words: Vector<String> = args()
+    let words: List<String> = args()
     if words.length() != 2 {
         print(text: "usage: wordfreq <file> <n>")
         return ExitCode.Failure
