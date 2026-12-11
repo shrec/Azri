@@ -55,3 +55,14 @@ TEST_CASE("the repository manifesto is clean") {
         MESSAGE(problem);
     }
 }
+
+TEST_CASE("the English manifesto is clean") {
+    std::ifstream in(AZRI_SOURCE_DIR "/Docs/AZRI_MANIFESTO.en.md", std::ios::binary);
+    REQUIRE(in.is_open());
+    const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::vector<std::string> problems = lint_manifesto(content);
+    CHECK(problems.empty());
+    for (const std::string& problem : problems) {
+        MESSAGE(problem);
+    }
+}
