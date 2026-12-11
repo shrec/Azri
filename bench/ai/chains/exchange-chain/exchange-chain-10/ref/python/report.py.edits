@@ -1,0 +1,41 @@
+<<<<<<< FIND
+from accounts import asset_lines, balance
+=======
+from accounts import asset_lines, balance, order_reservation, reserved
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    lines.extend(asset_lines(acct))
+=======
+    lines.extend(asset_lines(ex, acct))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def order_line(order):
+=======
+def reserved_lines(ex, acct):
+    """The report reserved <name>: what each open order of the account reserves now."""
+    lines = [f"reserved {acct.name} {order.id} {order.asset()} {order_reservation(ex, order)}"
+             for order in open_orders(ex, account=acct.name)]
+    return lines if lines else [f"reserved {acct.name} none"]
+
+
+def order_line(order):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def reservations_hold(ex):
+    for acct in ex.accounts.values():
+        for asset in acct.reserved:
+            if acct.reserved[asset] < 0 or acct.reserved[asset] > balance(acct, asset):
+                return False
+    return True
+=======
+def reservations_hold(ex):
+    for acct in ex.accounts.values():
+        for asset in ["USD"] + sorted(ex.instruments):
+            held = reserved(ex, acct, asset)
+            if held < 0 or held > balance(acct, asset):
+                return False
+    return True
+>>>>>>> REPLACE

@@ -1,0 +1,70 @@
+<<<<<<< FIND
+# book <sym>, trades, portfolio <name>, order <id>, history <id>, audit: REPORTS.
+=======
+# book <sym>, trades, portfolio <name>, order <id>, history <id>, reserved <name>,
+#   audit: REPORTS.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+#   change of an order's status goes through one place, which records it.
+=======
+#   change of an order's status goes through one place, which records it.
+# reserved <name>: "reserved <name> <id> <asset> <amount>" for each open order of the
+#   account in id order (<asset> is USD for a buy, the symbol for a sell), or "reserved
+#   <name> none" when it has none; the owner plays no part. No reservation is stored:
+#   what an order reserves is derived from the order whenever it is read, and what an
+#   account reserves of an asset (portfolio, available, audit) is the sum over its
+#   orders. An order in the book (resting or partially-filled) reserves what activation
+#   reserves for a limit order of its side at its current price with its quantity left
+#   (ORDERS; for a buy this is also the rule after each of its trades); every other
+#   order reserves 0 (stop-waiting, queued new, finished). A market or mtl buy is not in
+#   the book while it matches, so what it may still spend (its reservation in ORDERS)
+#   is the available USD of its account.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+from report import audit_lines, book_lines, order_line, portfolio_lines, trades_lines
+=======
+from report import (audit_lines, book_lines, order_line, portfolio_lines, reserved_lines,
+                    trades_lines)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "history": ("history <id>", 2, 2),
+=======
+    "history": ("history <id>", 2, 2),
+    "reserved": ("reserved <name>", 2, 2),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if available(acct, name) < amount:
+=======
+    if available(ex, acct, name) < amount:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if amount > available(acct, "USD"):
+=======
+    if amount > available(ex, acct, "USD"):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def cmd_history(session, args, out):
+    order = order_of(session.ex, args[0])
+    out.append(f"history {order.id} " + " ".join(order.history))
+=======
+def cmd_history(session, args, out):
+    order = order_of(session.ex, args[0])
+    out.append(f"history {order.id} " + " ".join(order.history))
+
+
+def cmd_reserved(session, args, out):
+    out.extend(reserved_lines(session.ex, account(session.ex, args[0])))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "history": cmd_history,
+=======
+    "history": cmd_history,
+    "reserved": cmd_reserved,
+>>>>>>> REPLACE

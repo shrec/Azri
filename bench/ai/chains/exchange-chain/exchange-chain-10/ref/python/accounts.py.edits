@@ -1,0 +1,122 @@
+<<<<<<< FIND
+def reserved(acct, asset):
+    return acct.reserved.get(asset, 0)
+
+
+def available(acct, asset):
+    return balance(acct, asset) - reserved(acct, asset)
+=======
+def order_reservation(ex, order):
+    """What `order` reserves now, derived from the order (nothing stores it): an order in
+    the book reserves what a limit order of its side, price and quantity left reserves;
+    any other order reserves nothing."""
+    if order.status not in IN_BOOK:
+        return 0
+    return reservation(ex.instruments[order.sym], order.side, order.price, order.remaining())
+
+
+def reserved(ex, acct, asset):
+    """What `acct` reserves of `asset`: the sum over its orders."""
+    total = 0
+    for order in ex.orders.values():
+        if order.account == acct.name and order.asset() == asset:
+            total += order_reservation(ex, order)
+    return total
+
+
+def available(ex, acct, asset):
+    return balance(acct, asset) - reserved(ex, acct, asset)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def add_reserved(acct, asset, amount):
+    acct.reserved[asset] = reserved(acct, asset) + amount
+
+
+def add_position(acct, sym, amount):
+=======
+def add_position(acct, sym, amount):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def reserve(ex, order, amount):
+    acct = ex.accounts[order.account]
+    add_reserved(acct, order.asset(), amount)
+    order.reserved += amount
+
+
+def release(ex, order):
+    """Releases everything `order` still reserves."""
+    acct = ex.accounts[order.account]
+    add_reserved(acct, order.asset(), -order.reserved)
+    order.reserved = 0
+
+
+def close_order(ex, order, status):
+    """Ends `order` with `status`: it leaves its level (when it is in one: a re-priced
+    order that ends during its re-entry is out of its level) and releases its reservation."""
+=======
+def close_order(ex, order, status):
+    """Ends `order` with `status`: it leaves its level (when it is in one: a re-priced
+    order that ends during its re-entry is out of its level); a finished order reserves
+    nothing."""
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    release(ex, order)
+    set_status(order, status)
+=======
+    set_status(order, status)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    add_balance(buyer, "USD", -(notional + buyer_fee))
+    add_reserved(buyer, "USD", -(notional + buyer_fee))
+    buy.reserved -= notional + buyer_fee
+    add_balance(buyer, inst.sym, qty)
+    add_position(buyer, inst.sym, qty)
+    add_balance(seller, inst.sym, -qty)
+    add_reserved(seller, inst.sym, -qty)
+    sell.reserved -= qty
+    add_balance(seller, "USD", notional - seller_fee)
+    add_position(seller, inst.sym, -qty)
+    ex.fees += buyer_fee + seller_fee
+    buy.filled += qty
+    sell.filled += qty
+    if buy.price > 0 and buy.remaining() > 0:
+        keep = reservation(inst, "buy", buy.price, buy.remaining())
+        add_reserved(buyer, "USD", keep - buy.reserved)
+        buy.reserved = keep
+    inst.last = price
+=======
+    add_balance(buyer, "USD", -(notional + buyer_fee))
+    add_balance(buyer, inst.sym, qty)
+    add_position(buyer, inst.sym, qty)
+    add_balance(seller, inst.sym, -qty)
+    add_balance(seller, "USD", notional - seller_fee)
+    add_position(seller, inst.sym, -qty)
+    ex.fees += buyer_fee + seller_fee
+    buy.filled += qty
+    sell.filled += qty
+    inst.last = price
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def asset_lines(acct):
+    """The portfolio lines of the assets with a non-zero balance or reservation."""
+    lines = []
+    for asset in sorted(set(acct.balances) | set(acct.reserved)):
+        amount = balance(acct, asset)
+        held = reserved(acct, asset)
+=======
+def asset_lines(ex, acct):
+    """The portfolio lines of the assets with a non-zero balance or reservation."""
+    assets = set(acct.balances)
+    for order in ex.orders.values():
+        if order.account == acct.name:
+            assets.add(order.asset())
+    lines = []
+    for asset in sorted(assets):
+        amount = balance(acct, asset)
+        held = reserved(ex, acct, asset)
+>>>>>>> REPLACE

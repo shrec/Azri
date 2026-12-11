@@ -1,0 +1,88 @@
+<<<<<<< FIND
+from accounts import (add_reserved, available, buy_cost, close_order, release, reservation,
+                      reserve, settle)
+=======
+from accounts import available, buy_cost, close_order, order_reservation, reservation, settle
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        amount = available(acct, "USD")
+=======
+        amount = available(ex, acct, "USD")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return amount if amount <= available(acct, order.asset()) else None
+=======
+    return amount if amount <= available(ex, acct, order.asset()) else None
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    reserve(ex, order, amount)
+    if inst.phase == "continuous":
+=======
+    if inst.phase == "continuous":
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if need > order.reserved:
+        return False
+    add_reserved(ex.accounts[order.account], order.asset(), need - order.reserved)
+    order.reserved = need
+=======
+    if order.side == "buy" and need > available(ex, ex.accounts[order.account], "USD"):
+        return False
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            qty = affordable(price, qty, inst.taker, order.reserved)
+=======
+            # A market buy is not in the book: it may spend the available USD of its account.
+            budget = available(ex, ex.accounts[order.account], "USD")
+            qty = affordable(price, qty, inst.taker, budget)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.visible = min(order.visible, qty)
+        keep = reservation(inst, order.side, price, qty)
+        release(ex, order)
+        reserve(ex, order, keep)
+=======
+        order.visible = min(order.visible, qty)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if need > available(acct, order.asset()) + order.reserved:
+        return "insufficient funds"
+    level_remove(inst, order)
+    release(ex, order)
+    order.price = price
+    order.qty = order.filled + qty
+    set_status(order, "new")
+    reserve(ex, order, need)
+=======
+    if need > available(ex, acct, order.asset()) + order_reservation(ex, order):
+        return "insufficient funds"
+    level_remove(inst, order)
+    order.price = price
+    order.qty = order.filled + qty
+    set_status(order, "new")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if need > available(acct, order.asset()) + order.reserved:
+        close_order(ex, order, "cancelled")
+=======
+    if need > available(ex, acct, order.asset()) + order_reservation(ex, order):
+        close_order(ex, order, "cancelled")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    level_remove(inst, order)
+    release(ex, order)
+    order.price = price
+    reserve(ex, order, need)
+=======
+    level_remove(inst, order)
+    order.price = price
+>>>>>>> REPLACE

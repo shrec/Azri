@@ -1,0 +1,52 @@
+<<<<<<< FIND
+bool reservations_hold(const Exchange& ex) {
+    for (const auto& [name, acct] : ex.accounts) {
+        for (const auto& [asset, amount] : acct.reserved) {
+            if (amount < 0 || amount > balance(acct, asset)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+=======
+bool reservations_hold(const Exchange& ex) {
+    for (const auto& [name, acct] : ex.accounts) {
+        std::vector<std::string> assets{"USD"};
+        for (const auto& [sym, inst] : ex.instruments) {
+            assets.push_back(sym);
+        }
+        for (const std::string& asset : assets) {
+            const Int amount = reserved(ex, acct, asset);
+            if (amount < 0 || amount > balance(acct, asset)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    for (const std::string& line : asset_lines(acct)) {
+=======
+    for (const std::string& line : asset_lines(ex, acct)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+std::string order_line(const Order& order) {
+=======
+std::vector<std::string> reserved_lines(Exchange& ex, const Account& acct) {
+    std::vector<std::string> lines;
+    for (const Order* order : open_orders(ex, "", acct.name)) {
+        lines.push_back("reserved " + acct.name + " " + std::to_string(order->id) + " " +
+                        order->asset() + " " + std::to_string(order_reservation(ex, *order)));
+    }
+    if (lines.empty()) {
+        lines.push_back("reserved " + acct.name + " none");
+    }
+    return lines;
+}
+
+std::string order_line(const Order& order) {
+>>>>>>> REPLACE

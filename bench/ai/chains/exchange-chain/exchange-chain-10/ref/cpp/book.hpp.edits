@@ -1,0 +1,13 @@
+<<<<<<< FIND
+    Int visible = 0;   // the quantity shown in its level
+    Int reserved = 0;  // what it still reserves (USD for a buy, the base for a sell)
+=======
+    Int visible = 0;   // the quantity shown in its level
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::map<std::string, Int> balances;
+    std::map<std::string, Int> reserved;
+=======
+    std::map<std::string, Int> balances;
+>>>>>>> REPLACE

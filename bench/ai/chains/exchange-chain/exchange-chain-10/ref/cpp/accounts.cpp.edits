@@ -1,0 +1,130 @@
+<<<<<<< FIND
+Int reserved(const Account& acct, const std::string& asset) {
+    return lookup(acct.reserved, asset);
+}
+
+Int available(const Account& acct, const std::string& asset) {
+    return balance(acct, asset) - reserved(acct, asset);
+}
+=======
+Int order_reservation(const Exchange& ex, const Order& order) {
+    if (!is_in_book(order.status)) {
+        return 0;
+    }
+    return reservation(ex.instruments.at(order.sym), order.side, order.price, order.remaining());
+}
+
+Int reserved(const Exchange& ex, const Account& acct, const std::string& asset) {
+    Int total = 0;
+    for (const auto& [id, order] : ex.orders) {
+        if (order.account == acct.name && order.asset() == asset) {
+            total += order_reservation(ex, order);
+        }
+    }
+    return total;
+}
+
+Int available(const Exchange& ex, const Account& acct, const std::string& asset) {
+    return balance(acct, asset) - reserved(ex, acct, asset);
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void add_reserved(Account& acct, const std::string& asset, Int amount) {
+    acct.reserved[asset] = reserved(acct, asset) + amount;
+}
+
+void add_position(Account& acct, const std::string& sym, Int amount) {
+=======
+void add_position(Account& acct, const std::string& sym, Int amount) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void reserve(Exchange& ex, Order& order, Int amount) {
+    Account& acct = ex.accounts.at(order.account);
+    add_reserved(acct, order.asset(), amount);
+    order.reserved += amount;
+}
+
+void release(Exchange& ex, Order& order) {
+    Account& acct = ex.accounts.at(order.account);
+    add_reserved(acct, order.asset(), -order.reserved);
+    order.reserved = 0;
+}
+
+// Ends `order` with `status`: it leaves its level (when it is in one: a re-priced order that
+// ends during its re-entry is out of its level) and releases its reservation.
+=======
+// Ends `order` with `status`: it leaves its level (when it is in one: a re-priced order that
+// ends during its re-entry is out of its level); a finished order reserves nothing.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    release(ex, order);
+    set_status(order, status);
+=======
+    set_status(order, status);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    add_balance(buyer, "USD", -(notional + buyer_fee));
+    add_reserved(buyer, "USD", -(notional + buyer_fee));
+    buy.reserved -= notional + buyer_fee;
+    add_balance(buyer, inst.sym, qty);
+    add_position(buyer, inst.sym, qty);
+    add_balance(seller, inst.sym, -qty);
+    add_reserved(seller, inst.sym, -qty);
+    sell.reserved -= qty;
+    add_balance(seller, "USD", notional - seller_fee);
+    add_position(seller, inst.sym, -qty);
+    ex.fees += buyer_fee + seller_fee;
+    buy.filled += qty;
+    sell.filled += qty;
+    if (buy.price > 0 && buy.remaining() > 0) {
+        const Int keep = reservation(inst, "buy", buy.price, buy.remaining());
+        add_reserved(buyer, "USD", keep - buy.reserved);
+        buy.reserved = keep;
+    }
+    inst.last = price;
+=======
+    add_balance(buyer, "USD", -(notional + buyer_fee));
+    add_balance(buyer, inst.sym, qty);
+    add_position(buyer, inst.sym, qty);
+    add_balance(seller, inst.sym, -qty);
+    add_balance(seller, "USD", notional - seller_fee);
+    add_position(seller, inst.sym, -qty);
+    ex.fees += buyer_fee + seller_fee;
+    buy.filled += qty;
+    sell.filled += qty;
+    inst.last = price;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+std::vector<std::string> asset_lines(const Account& acct) {
+    std::set<std::string> assets;
+    for (const auto& [asset, amount] : acct.balances) {
+        assets.insert(asset);
+    }
+    for (const auto& [asset, amount] : acct.reserved) {
+        assets.insert(asset);
+    }
+    std::vector<std::string> lines;
+    for (const std::string& asset : assets) {
+        const Int amount = balance(acct, asset);
+        const Int held = reserved(acct, asset);
+=======
+std::vector<std::string> asset_lines(const Exchange& ex, const Account& acct) {
+    std::set<std::string> assets;
+    for (const auto& [asset, amount] : acct.balances) {
+        assets.insert(asset);
+    }
+    for (const auto& [id, order] : ex.orders) {
+        if (order.account == acct.name) {
+            assets.insert(order.asset());
+        }
+    }
+    std::vector<std::string> lines;
+    for (const std::string& asset : assets) {
+        const Int amount = balance(acct, asset);
+        const Int held = reserved(ex, acct, asset);
+>>>>>>> REPLACE

@@ -1,0 +1,13 @@
+<<<<<<< FIND
+        self.visible = 0      # the quantity shown in its level
+        self.reserved = 0     # what it still reserves (USD for a buy, the base for a sell)
+=======
+        self.visible = 0      # the quantity shown in its level
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        self.balances = {}
+        self.reserved = {}
+=======
+        self.balances = {}
+>>>>>>> REPLACE

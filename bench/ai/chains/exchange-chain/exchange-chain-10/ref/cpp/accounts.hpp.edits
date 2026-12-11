@@ -1,0 +1,29 @@
+<<<<<<< FIND
+Int reserved(const Account& acct, const std::string& asset);
+Int available(const Account& acct, const std::string& asset);
+void add_balance(Account& acct, const std::string& asset, Int amount);
+void add_reserved(Account& acct, const std::string& asset, Int amount);
+=======
+// What `order` reserves now, derived from the order (nothing stores it): an order in the
+// book what a limit order of its side, price and quantity left reserves, any other none.
+Int order_reservation(const Exchange& ex, const Order& order);
+// What `acct` reserves of `asset`: the sum over its orders.
+Int reserved(const Exchange& ex, const Account& acct, const std::string& asset);
+Int available(const Exchange& ex, const Account& acct, const std::string& asset);
+void add_balance(Account& acct, const std::string& asset, Int amount);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void reserve(Exchange& ex, Order& order, Int amount);
+// Releases everything `order` still reserves.
+void release(Exchange& ex, Order& order);
+// Ends `order` with `status`: it leaves its level and releases its reservation.
+=======
+// Ends `order` with `status`: it leaves its level; a finished order reserves nothing.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+std::vector<std::string> asset_lines(const Account& acct);
+=======
+std::vector<std::string> asset_lines(const Exchange& ex, const Account& acct);
+>>>>>>> REPLACE

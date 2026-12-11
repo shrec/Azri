@@ -1,0 +1,86 @@
+<<<<<<< FIND
+        const Int amount = available(acct, "USD");
+=======
+        const Int amount = available(ex, acct, "USD");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    return amount <= available(acct, order.asset()) ? std::optional<Int>(amount) : std::nullopt;
+=======
+    return amount <= available(ex, acct, order.asset()) ? std::optional<Int>(amount)
+                                                         : std::nullopt;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (need > order.reserved) {
+        return false;
+    }
+    add_reserved(ex.accounts.at(order.account), order.asset(), need - order.reserved);
+    order.reserved = need;
+=======
+    if (order.side == "buy" && need > available(ex, ex.accounts.at(order.account), "USD")) {
+        return false;
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    reserve(ex, order, *amount);
+    if (inst.phase == "continuous") {
+=======
+    if (inst.phase == "continuous") {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+            qty = affordable(*price, qty, inst.taker, order.reserved);
+=======
+            // A market buy is not in the book: it may spend the available USD of its account.
+            const Int budget = available(ex, ex.accounts.at(order.account), "USD");
+            qty = affordable(*price, qty, inst.taker, budget);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        order.visible = std::min(order.visible, qty);
+        const Int keep = reservation(inst, order.side, price, qty);
+        release(ex, order);
+        reserve(ex, order, keep);
+=======
+        order.visible = std::min(order.visible, qty);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (need > available(acct, order.asset()) + order.reserved) {
+        return "insufficient funds";
+    }
+    level_remove(inst, order);
+    release(ex, order);
+    order.price = price;
+    order.qty = order.filled + qty;
+    set_status(order, "new");
+    reserve(ex, order, need);
+=======
+    if (need > available(ex, acct, order.asset()) + order_reservation(ex, order)) {
+        return "insufficient funds";
+    }
+    level_remove(inst, order);
+    order.price = price;
+    order.qty = order.filled + qty;
+    set_status(order, "new");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (need > available(acct, order.asset()) + order.reserved) {
+        close_order(ex, order, "cancelled");
+=======
+    if (need > available(ex, acct, order.asset()) + order_reservation(ex, order)) {
+        close_order(ex, order, "cancelled");
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    level_remove(inst, order);
+    release(ex, order);
+    order.price = price;
+    reserve(ex, order, need);
+=======
+    level_remove(inst, order);
+    order.price = price;
+>>>>>>> REPLACE

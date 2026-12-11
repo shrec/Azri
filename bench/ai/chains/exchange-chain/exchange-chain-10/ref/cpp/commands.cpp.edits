@@ -1,0 +1,32 @@
+<<<<<<< FIND
+    {"history", {"history <id>", 2, 2}},
+=======
+    {"history", {"history <id>", 2, 2}},
+    {"reserved", {"reserved <name>", 2, 2}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (available(acct, name) < amount) {
+=======
+    if (available(ex, acct, name) < amount) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (amount > available(acct, "USD")) {
+=======
+    if (amount > available(ex, acct, "USD")) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// The reports: book, trades, portfolio, order, history, audit.
+=======
+// The reports: book, trades, portfolio, order, history, reserved, audit.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (name == "history") {
+=======
+    } else if (name == "reserved") {
+        append(out, reserved_lines(ex, account(ex, args[0])));
+    } else if (name == "history") {
+>>>>>>> REPLACE

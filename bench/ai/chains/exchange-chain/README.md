@@ -345,6 +345,78 @@ C++ computes `value*(10000 - h)/10000` as `value/10000*keep + value%10000*keep/1
 - lines of state 0 that steps 1-8 leave unchanged: `equity` and `asset_value` in `risk.py`, `risk.cpp` and `risk.hpp`; the withdraw call in `commands`; the equity line of RISK; and the last two lines of the withdraw paragraph in the header;
 - step 5's REPLACE lines (`BAND`/`band_bounds`, the `band` usage, `cmd_band`, its handler, the `band` field of an instrument) and step 8's REPLACE lines, the end of the `band` paragraph.
 
+## Step 10 (S2-3b)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 10 | RC, refactor | `reserved`, `portfolio`, `withdraw`, `repay`, `audit`, and in its example script `instrument`, `account`, `deposit`, `phase`, `buy`, `sell` | `fees`, `order`, `history`, `book`, `band`, `amend`, `haircut`, `borrow`, `owner`, `clock`, `interest`, `snapshot`, `restore`, `cancel`, `limit`, pegged orders, `mtl`, trailing stops, icebergs, `min`, a stop-market trigger, the uncross, the halt and its resume, liquidation |
+
+Step 10 starts from state_9 and makes the representation change of plan row 10. No reservation is stored any more: what an order reserves is derived from the order whenever it is read, and what an account reserves of an asset is the sum over its orders. The new report `reserved <name>` lists what each open order of the account reserves. The step has 2 visible cases and 21 hidden cases of its own; `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`. 18 of the 21 reach a command the prompt does not name (`fees`, `order`, `history`, `book`, `band`, `amend`, `haircut`, `borrow`, `owner`, `clock`, `interest`, `snapshot`, `restore`, `cancel`, `limit`); `reserved-halted-queued`, `reserved-market-buy-budget` and `reserved-stop-market-buy` use only commands the prompt names (`phase` only in its example script).
+
+**Where the rule is stated.** The paragraph of `reserved <name>` under REPORTS of the header of `commands.py` and `commands.hpp`, after `history <id>`, with the same text in both; the REPORTS line of COMMANDS lists the report. The paragraph points to ORDERS for what an activation reserves and to step 2's sentence for the rule after a trade instead of restating them. The references change:
+- `book`: `Order` loses the field `reserved` and `Account` the map `reserved`.
+- `accounts`: `order_reservation` holds the rule (an order in the book reserves `reservation` of its side, current price and quantity left; any other order 0); `reserved` sums it over the account's orders and `available` subtracts that sum. `add_reserved`, `reserve` and `release` are gone; `close_order` only ends the order; `settle` moves balances only, so step 2's rule needs no code any more; `asset_lines` takes the exchange.
+- `matching`: an activation reserves nothing (its funds check stays). A market buy's budget in `match` and the leftover check of `limit_from_market` read the available USD of the account. The amend (both branches) and `reprice_order` no longer release and reserve; their funds checks add `order_reservation` of the order itself.
+- `report`: `reserved_lines`, and the derived reservation in `portfolio` and in the reservations check of `audit`.
+- `commands`: the command; `withdraw` and `repay` pass the exchange to `available`.
+
+Snapshot and restore copy the orders, so they need no change. Liquidation, expiry, cancel and the band cancels end orders through `close_order` and need no change either.
+
+**Why the derived reservation equals the stored one.** In state_9 the stored reservation of an order is set or changed only here:
+- at activation: `reservation` of its price and quantity left, or for a market buy all available USD;
+- at each trade (`settle`): a sell's falls by the quantity, a buy with a price is reset to `reservation` of its quantity left at its price (step 2), a market buy's falls by the cost of the trade;
+- when an `mtl` remainder rests: `reservation` at its first price (steps 3, 6);
+- at an amend: keep-priority `reservation` of the price and the new quantity, loss of priority `reservation` of the new price and quantity (step 8 refuses before any change);
+- at a re-pricing: `reservation` of the new price and the quantity left;
+- when the order ends (filled, cancelled, expired, rejected, liquidation, band): 0.
+
+So an order in the book always holds `reservation` of its side, current price and quantity left, and the fees of its instrument cannot change while it is open (`fees` is refused then). A stop-waiting or queued `new` order has reserved nothing yet. A market order is never in the book between two commands. During its sweep the stored budget is the available USD at its activation less the cost of its trades. The derived available USD is the same, because no other order of the account changes its USD reservation while a buy sweeps asks (self-trade prevention cancels asks only). Every read made during a command (the funds checks of an activation, an amend and a re-pricing, the budget, the `mtl` check) sees the same numbers. No reachable state was found where the two differ, so no earlier step shows a defect here, and no output except that of `reserved` changes.
+
+**Bindings to steps 1-9.**
+
+| step | how the derived reservation binds it |
+|---|---|
+| 1 owners | Reservations are per account; the owner plays no part. In `reserved-owner-self-trade` carol's sell cancels bob's partly filled bid (same owner), and `reserved bob` goes from `reserved bob 1 USD 300` to `reserved bob none`. |
+| 2 reservation | The rule after each trade is now the derivation itself: `reserved alice 2 USD 630` in the visible `reserved-partial-fill-own-price`; as maker with fees 10 and 20, `1 USD 2004` for 20 left at 100 (`reserved-maker-partial-fees`); after the uncross, which charges the maker fee, `1 USD 527` (`reserved-uncross-partial`). |
+| 3 mtl, 6 first price | An `mtl` buy remainder reserves at its first price, `3 USD 400` after trades at 100 and 102 (`reserved-mtl-first-price`); a sell remainder reserves its quantity left (`reserved-mtl-sell-remainder`). |
+| 4 history | The ends of orders go through the one place: `history 1 new resting expired` (`reserved-expiry-history`), `new resting cancelled` after a liquidation by interest (`reserved-interest-liquidation`), `new partially-filled new partially-filled` after a refused and an accepted amend (`reserved-amend-band-refused-accepted`). |
+| 5 band | A market buy the band stops is cancelled and shows nothing (`reserved-band-ends-market-sweep`). An amend outside the band is refused and the reservation stays 612 (`reserved-amend-band-refused-accepted`). |
+| 7 trailing stops | A waiting trailing stop reserves 0; once triggered and resting it reserves its quantity left (`reserved-trailing-stop-triggered`). |
+| 8 amend | A refused amend keeps the reservation; an accepted one reserves for its new price and quantity (612, then 784, in `reserved-amend-band-refused-accepted`). An account in margin call cannot amend its buy, and its sell amend is accepted (`reserved-amend-margin-call-refused`). |
+| 9 haircut | The haircut changes no reservation. A liquidation it starts cancels the orders: `reserved alice none` (`reserved-haircut-liquidation`). |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| peg | yes | A pegged buy reserves at its current price: 980 at 98, then 864 for 9 left at 96 after the re-pricing (`reserved-peg-reprice`). |
+| limit, min | yes | A buy the position limit rejects and one that `min` cancels reserve nothing (`reserved-limit-min-hold-nothing`). |
+| interest | yes | The cancels of a liquidation that an accrual starts end the reservations (`reserved-interest-liquidation`). |
+
+**Details the step settles** (stated in the header and the prompt):
+- The line format, the id order, `<asset>` (USD for a buy, the symbol for a sell), amounts of 0 printed, and `reserved <name> none` without an open order (visible `reserved-errors-and-kinds`).
+- The errors are those of `portfolio`, in its order (visible `reserved-errors-and-kinds`).
+- A stop-waiting order (`reserved-stop-market-buy`) and an order queued `new` in a halted instrument (`reserved-halted-queued`) show 0; the queued order reserves at the resume.
+- An iceberg reserves its whole quantity left: 12, then 7 (`reserved-iceberg-whole-left`).
+- A market buy may spend the available USD after the account's other orders: 460, so it trades 4 and is cancelled (`reserved-market-buy-budget`).
+- `withdraw` and `repay` use the derived available (`reserved-withdraw-after-cancel`, `reserved-repay-amend-keeps-priority`). Snapshot and restore bring the reservation back with the orders (`reserved-snapshot-restore`).
+
+**Exclusions (Rule 1).**
+- What an order reserves in the middle of a command (between the start of its activation and its line) shows nowhere, since no report runs there. The prompt states only what a market or `mtl` buy may spend while it matches.
+- Steps 11 and 12 are not this step: no case relies on the `group` report.
+- `trail=`, `peg=` and `min=` combinations stay excluded as before.
+
+**Carried and retired.** The derived reservation equals the stored one in every reachable state (above). No carried script runs `reserved` as a command: a search of `cases.json` and of every `visible.json` and `hidden.json` of the chain for a script line starting with `reserved` found none. So no carried case changes, and there is no `retire.json`.
+
+**Generated cases.**
+- `gen.json` has the template `reserved {account}` from step 10 on (weight 4).
+- `tests/ai_gen_cases_test.cpp` checks that `reserved` appears from step 10 on and not before. Its loop now runs to step 10.
+- The card added no generated case. The manager regenerates them on the host. No carried generated case runs `reserved`, so all of them should keep their output.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_9 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-10. The FIND blocks are whole lines of state_9 that occur once:
+- lines of state 0 that steps 1-9 leave unchanged: `reserved`, `available`, `add_reserved`, `reserve`, `release` and `asset_lines` in `accounts`; the `reserved` fields in `book`; the activation, budget, amend and re-pricing lines of `matching`; `reservations_hold`, `portfolio_lines` and `order_line` in `report`; the withdraw and repay checks and the report import in `commands`;
+- REPLACE lines of earlier steps: step 2 (`settle`), step 3 (the `matching.py` import), step 4 (`close_order`, `cmd_history`, the `history` entries, the REPORTS line and paragraph, `cmd_report`) and step 6 (`limit_from_market`).
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.
