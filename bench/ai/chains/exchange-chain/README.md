@@ -167,11 +167,9 @@ The output changes only where a remainder rested after trades at two or more pri
 
 The other carried `mtl` cases trade at one price, fill, or are cancelled, so they keep their output. The name `mtl-remainder-rests-at-last-price-s6` keeps the retired name, as the `-s<k>` rule requires.
 
-**Generated cases.** This sandbox cannot run the references, so `retire.json` also lists every carried generated case whose script contains an `mtl` order, and none is added again:
-- `gen-1-3-1`..`gen-1-3-20`, `gen-1-4-1`..`gen-1-4-20` and `gen-1-5-1`..`gen-1-5-20`, 60 names;
-- `gen.json` emits `mtl` from step 3 on, so the generated cases of steps 1 and 2 and their `-s2` copies have none.
+**Generated cases.** The card's sandbox could not run the references, so its `retire.json` listed every carried generated case whose script contains an `mtl` order, 60 names (`gen-1-3-*`, `gen-1-4-*` and `gen-1-5-*`; `gen.json` emits `mtl` from step 3 on, so the generated cases of steps 1 and 2 and their `-s2` copies have none).
 
-The manager's `gen-cases` run on the host after accept recomputes them. It adds back as `-s6` exactly those whose output changed and drops the other names from `retire.json`.
+The manager's `gen-cases` run on the host after accept (seed 1) recomputed them. Only 4 changed their output: `gen-1-4-3`, `gen-1-4-5`, `gen-1-5-12` and `gen-1-5-18`. They stay in `retire.json` and are added again as `-s6`; the other 56 names were dropped. Step 6 also has its own 20 generated cases, `gen-1-6-1`..`gen-1-6-20`.
 
 **Hand-traced.** Every expected stdout was traced by hand from the header and the prompts of steps 1-6. The FIND blocks are whole lines of state_5: step 3's REPLACE text (`limit_from_market`, the `mtl` field, the header sentence) and the line `after_fill(ex, inst, resting, qty)` of `match`, each of which occurs once.
 
