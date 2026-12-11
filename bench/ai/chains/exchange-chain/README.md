@@ -476,6 +476,103 @@ Step 11 starts from state_10 and adds the report of plan row 11. `group <owner>`
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_10 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-11. Most own cases extend a script of step 9 or 10 whose output the quality gate already checked: `group` lines are added, and `owner` lines go where they change no matching of that script. The FIND blocks are whole lines of state_10 that occur once. They are the REPLACE lines of step 10: the REPORTS line of COMMANDS, the end of the `reserved` paragraph, the `report` import, the `reserved` usage, handler and `cmd_reserved`, the `reserved_lines` declaration, and the `reserved` branch of `cmd_report` with its comment. They also include the `order_line` definition of `report.py` and `report.cpp`.
 
+## Step 12 (S2-3b)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 12 | RQ, feature | `band`, `instrument` (the reference price), `buy`, `sell` (`mtl`, stop orders, trailing stops, `peg=`, `min=`, `tif=FOK`), `amend`, `phase` (the uncross, the halt and its resume), `snapshot`, `restore`, `haircut`, `group`, equity and its uses (the portfolio, borrow, withdraw, margin call) | `book`, `order`, `history`, `trades`, `reserved`, `owner` (self-trade prevention) |
+
+Step 12 starts from state_11 and changes the rule of plan row 5, as plan row 12 says: the band is measured from the instrument's reference price instead of the mark. It is the second RQ step, written like step 6. It has 2 visible cases and 22 hidden cases of its own. `hidden.json` also repeats the 2 visible cases and holds the 12 retired carried cases added again as `-s12` (below): 36 cases, 30,178 bytes. Every hidden script ends with `audit`. 21 of the 22 own cases reach a command the prompt does not name (`book`, `order`, `history`, `trades`, `reserved` or `owner`); `ref-band-haircut-margin-call` uses only commands the prompt names.
+
+**The rule** (task prompt; header of `commands.py` and `commands.hpp`, same text):
+- **The reference price.** It is the `<ref>` of `instrument <sym> <ref>`. State 0 sets it only when the instrument is created, and no edit of steps 1-11 writes it. Trades change the last price only. The uncross, every phase change, the halt and its resume, `band` and `haircut` change neither. Snapshot and restore copy the instrument with it, and `instrument <sym> exists` keeps it from being set twice. So no command changes it, and the prompt says so. The one edge is stated as well: an instrument that a restore removes and a later `instrument` creates again has the new reference price.
+- **The band.** With b > 0 it is ref - ref*b/10000 .. ref + ref*b/10000, rounded down as at step 5. At ref 101 and 100 bps it is 100..102 before and after a trade at 102 (`ref-band-rounding-from-ref`). It moves only when `band` sets it again.
+- **What it binds.** Every place of step 5 that measured the band from the mark now measures it from the reference price, each named in the prompt:
+  - entry (in the auction too);
+  - matching, including the re-entry of an amend (step 8) and of a re-priced pegged order;
+  - the amend's own band check (step 8);
+  - the uncross;
+  - stop activation, trailing stops (step 7) included;
+  - re-pricing.
+- **What stays on the mark.** Equity with the haircut (step 9) and every use of it (the portfolio, the borrow and withdraw checks, the status recompute, margin call, liquidation, `group` of step 11); the price of a pegged order; the stop trigger; a trailing stop's first stop and its moves; the uncross tie-break |P - mark|.
+- **The rounding** is that of step 5.
+- **Reports.** `band` still prints `ok` with the same errors. No report prints the band or the reference price.
+
+**Where the rule is stated.**
+- **`matching`.** `in_band` (step 5) is the one function that computes the band. Every band check calls it: `activate`, `match`, `fok_quantity`, `reprice_order`, the top of `uncross` (step 5), `limit_from_market` (step 6) and `reentry_refusal` (step 8). The references change its base from `inst.mark()` to `inst.ref` in `matching.py` and `matching.cpp`; no other code changes.
+- **Header** of `commands.py` and `commands.hpp`, same text. The `band` paragraph under COMMANDS is restated from "open order; snapshot and restore carry it" to the uncross sentence, with the reference price and without "at the mark of that moment". Two later sentences named the mark for the band, and each is restated once: step 6's band condition in the `mtl` paragraph under ORDERS, and step 8's band check under AMEND.
+
+**A consequence the prompt states.** Every trade of a sweep is at a level inside the band, and the band cannot change during a command. So the first trade price of an `mtl` order is always inside, and step 6's band cancel of an `mtl` remainder can no longer happen (`ref-band-mtl-first-price-rests`). `limit_from_market` keeps the check, which now always passes. The other two cancels of step 6 (no trade, a buy's leftover too small) are unchanged.
+
+**Bindings to steps 1-11.** Each case below shows the mark and the reference price apart; under the rule of step 5 the same script prints something else.
+
+| step | how the band of the reference price binds it |
+|---|---|
+| 1 owners | A buy at 105 after a trade at 104 is rejected at entry (band 97..103), so self-trade prevention by owner never meets bob's ask (`ref-band-before-owner-stp`). |
+| 2 reservation | A buy that the band lets rest after trades reserves at its own price: `USD 9896 reserved 96` (visible `band-ref-after-trade`). |
+| 3 mtl, 6 first price | The sweep stops at 104, outside 97..103 after trades at 99 and 102, and the order is cancelled (`ref-band-mtl-sweep-stopped`). A remainder whose first price is 98 rests after the last trade at 102 (`ref-band-mtl-first-price-rests`). |
+| 4 history | `history 4 new cancelled` for a buy the band stopped at an ask left below it (`ref-band-ask-below-stays-outside`), `new stop-waiting triggered rejected` and `... resting` (`ref-band-stop-limit-trigger`), `new resting new cancelled` for an amend whose re-entry meets an ask outside the band (`ref-band-amend-reentry-stops`). |
+| 5 band | Entry after trades (`ref-band-entry-at-mark-rejected`: a sell at the mark 110 is rejected in 95..105). Matching (visible `band-ref-market-sweep`, `ref-band-ask-below-stays-outside`). The uncross: an auction after a trade at 110 cancels the bid at 107 and keeps the ask at 103 (`ref-band-uncross-cancels-at-ref`); after an uncross at 104 a buy at 96 rests and a sell at 108 is rejected (`ref-band-after-uncross-price`). FOK counts the levels 101 and 103 inside 97..103 after a trade at 98 (`ref-band-fok-counts`). Each instrument uses its own reference price (`ref-band-per-instrument-ref`). |
+| 7 trailing stops | The stop follows the mark (103, then 101) and triggers at 101; the limit 95 is inside 95..105 and rests (`ref-band-trailing-stop-limit`). A triggered trailing stop-market sweep ends at 97, outside 98..102 (`ref-band-trailing-sell-sweep`). A stop-market sweep ends the same way (`ref-band-stop-market-sweep`). |
+| 8 amend | After a trade at 104 an amend to 95 is accepted and one to 94 refused (`ref-band-amend-after-trades`). |
+| 9 haircut | The haircut values the base at the mark 95 and starts a margin call (equity 693, debt 1500), while the band stays 95..105: the sell at 94 is rejected `price band`, the one at 104 rests (`ref-band-haircut-margin-call`). |
+| 10 derived reservation | An `mtl` remainder at its first price 98 reserves `reserved alice 3 USD 98` (`ref-band-mtl-first-price-rests`). |
+| 11 group | `group desk` values the base at the mark 110 with the haircut, `equity 1991`, while a sell at 111, one above the mark, is rejected in 90..110 (`ref-band-group-haircut-mark`). |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| peg | yes | The pegged price comes from the mark, the band from the reference price. After a trade at 97, peg 2 gives 95 and rests at the edge of 95..105, and peg 3 gives 94 and is rejected (`ref-band-peg-edge`). Re-pricing after a trade at 95 gives 89, outside 90..110, and cancels the order (`ref-band-peg-reprice-cancel`). |
+| min | yes | `min` counts the crossing levels inside the band exactly as FOK does (the same function); no own case uses `min`. |
+| limit | no | The position limit is checked before the band as at step 5; the base of the band does not touch it. |
+| interest | no | An accrual changes no price. |
+
+**The halt, snapshot and restore.** After a trade at 106 and a halt, the queued buy at 104 rests at the resume and the one at 107 is rejected (`ref-band-halt-resume`). A restore brings back the band of the snapshot with the mark 103 of the snapshot, and the band is still 97..103 (`ref-band-snapshot-restore`).
+
+**Exclusions (Rule 1).**
+- An instrument re-created after a restore removed it: the prompt states the rule (the new reference price), but no hand-written case relies on it.
+- FOK and `min` with a crossing level below the band: as at step 5, such a level comes before every crossing level inside it, so the band ends the matching either way; no case relies on more.
+- `trail=`, `peg=` and `min=` combinations stay excluded as before.
+
+**Carried and retired.** A carried case changes only where a band check runs while the mark differs from the reference price. Every carried hand-written case that sets a band was traced:
+- step 5, its visible cases included;
+- `mtl-band-*` of step 6 and `trail-band-*` of step 7;
+- the `amend-*` cases of step 8 that set a band;
+- `haircut-band-account-check-first` of step 9;
+- `reserved-amend-band-refused-accepted` and `reserved-band-ends-market-sweep` of step 10;
+- `group-band-ends-sweep` and `group-amend-band` of step 11.
+
+`cases.json` and steps 1-4 have no `band`, and no hand-written case sets `band XYZ`. Twelve cases change; they are in `retire.json` and added again as `<name>-s12`:
+- `band-moves-with-trade` (step 5): after the trade at 98, 101 is still inside 98..102, so the buy fills (`trade 2 ABC 2@101`, equity 10003).
+- `band-stop-limit-trigger-reject` (step 5): at the trigger the limit 98 is inside 98..102 and rests (`history 1 new stop-waiting triggered resting`).
+- `band-peg-reprice-cancel` (step 5): the re-priced 98 is inside 98..102, so `order 1 repriced 98`, `order 1 resting`, `history 1 new resting`.
+- `band-replaced-and-moving` (step 5): after the trade at 90 the sell at 85 is outside 90..110 and is rejected.
+- `band-market-sell-sweep-down` (step 5): the sweep trades at 100 and 97 and stops at 95, outside 97..103.
+- `band-uncross-then-trigger` (step 5): after the uncross at 104 the limit 98 is inside 95..105 and rests.
+- `mtl-band-cancels-first-price-buy` (step 6): the sweep stops at 104, outside 98..102, after trades at 100 and 102.
+- `mtl-band-cancels-first-price-sell` (step 6): the first price 100 is inside 98..102, so the remainder rests (`ask 100 2: 3/2`, `ABC 48 reserved 2`, `open 3`).
+- `trail-band-limit-at-trigger-mark` (step 7): at the trigger the limit 99 is inside 98..102 and rests, and the limit 103 is rejected; the order of the two outcomes is swapped.
+- `amend-band-moves-with-mark` (step 8): after the trade at 98, 94 is still outside 95..105, so the second amend is refused too and order 1 keeps the price 96.
+- `amend-mtl-remainder-band` (step 8): 99 is inside 99..101 (ref 100, 100 bps), so the first amend is accepted; the end state is the same.
+- `amend-trailing-stop-band` (step 8): 99 is inside 98..102, so both amends are accepted (`history 1 new stop-waiting triggered resting new resting new resting`).
+
+The other carried band cases make every band check while the mark equals the reference price, or make one where both rules give the same answer, so they keep their output.
+
+**Generated cases.**
+- **Carried.** The card's sandbox could not run the references, so `retire.json` lists all 220 carried generated cases (`gen-1-1-*`..`gen-1-11-*`), as step 8 did, under the names they are carried by (`-s2`, `-s6`, `-s8` and `gen-1-4-5-s6-s8`). Only a script that sets a band can change, and `gen.json` emits `band` from step 5 on, so the 80 cases generated at steps 1-4 are expected to keep their output. The manager's `gen-cases` run on the host after accept keeps the ones whose output is unchanged and drops their names from `retire.json`.
+- **`gen.json`.** It needs no new template. Step 12 adds no command or form, and the `band {symbol} {bps}` template from step 5 already reaches the new rule.
+- **The test.** The loop of `tests/ai_gen_cases_test.cpp` now runs to step 12.
+- **Own cases.** The card added no generated case.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_11 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-12, and each own case was also traced under the rule of step 5, which gives another output. The FIND blocks are whole lines of state_11 that occur once:
+- `in_band`, step 5's REPLACE text, which no later step changes;
+- the `band` paragraph, step 5's REPLACE text that step 8 left;
+- step 6's REPLACE lines, the end of its `mtl` sentence;
+- step 8's REPLACE lines of AMEND.
+
+**S2-3 is complete.** The chain has 12 steps, and the mix of plan rows 1-12 matches S2 §3: 3 CC (1, 5, 9), 2 RC (4, 10), 3 IF (3, 7, 11), 2 BF (2, 8) and 2 RQ (6, 12), with no two neighbouring steps of the same kind.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.

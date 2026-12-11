@@ -1,0 +1,17 @@
+<<<<<<< FIND
+    """Whether `price` is inside the price band of the instrument at its mark now:
+    mark - mark*band/10000 .. mark + mark*band/10000. Without a band (0) every price is."""
+    if inst.band == 0:
+        return True
+    mark = inst.mark()
+    width = mark * inst.band // 10000
+    return mark - width <= price <= mark + width
+=======
+    """Whether `price` is inside the price band of the instrument: ref - ref*band/10000 ..
+    ref + ref*band/10000, ref its reference price, which no command changes (the band
+    does not follow the mark). Without a band (0) every price is."""
+    if inst.band == 0:
+        return True
+    width = inst.ref * inst.band // 10000
+    return inst.ref - width <= price <= inst.ref + width
+>>>>>>> REPLACE

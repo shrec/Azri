@@ -255,13 +255,14 @@ TEST_CASE("gen-cases: the exchange grammar adds the commands of each step at tha
     // The first words the header and the step prompts give a command (and the setup lines);
     // `limit` and `interest` are the commands of the larger state 0 (S2-1b), `band` that of
     // step 5, `haircut` that of step 9, `reserved` that of step 10 and `group` that of step
-    // 11; step 7 adds the option `trail=` to buy and sell, no command.
+    // 11; step 7 adds the option `trail=` to buy and sell, no command, and step 12 changes
+    // a rule of `band`, no form.
     const std::set<std::string> known{
         "instrument", "buy",    "sell",     "cancel",  "amend",   "clock",  "phase",
         "fees",       "owner",  "snapshot", "restore", "book",    "deposit", "withdraw",
         "borrow",     "repay",  "trades",   "portfolio", "order", "history", "audit",
         "account",    "limit",  "interest", "band",    "haircut", "reserved", "group"};
-    for (std::size_t step = 1; step <= 11; ++step) {
+    for (std::size_t step = 1; step <= 12; ++step) {
         const std::string script = azri::ai::generate_script(grammar, 11, step, 0, 400);
         CHECK(script.ends_with("\naudit\n"));
         CHECK((script.find("\nowner ") != std::string::npos) == (step >= 1));

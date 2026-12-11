@@ -1,0 +1,62 @@
+<<<<<<< FIND
+//   open order; snapshot and restore carry it. With bps b > 0 the band at a moment is
+//   lo..hi, lo = mark - mark*b/10000 and hi = mark + mark*b/10000 (rounded down; mark as
+//   in RISK at that moment, so the band moves with every trade); a price p is inside
+//   when lo <= p <= hi. Activation (at entry, in the auction too, at a trigger, at the
+//   resume of a halt), after a pegged order is priced and after the position limit,
+//   before the reservation: an order with a price (a limit, the limit of a triggered
+//   stop-limit, a pegged order's price) outside the band is rejected, "order <id>
+//   rejected: price band"; a market or mtl order has no price to check. Matching (at
+//   activation, at the re-entry of an amend that loses priority or of a re-priced pegged
+//   order): before it visits a level of the other side whose price is outside the band
+//   at the mark of that moment, matching ends there, before any order of the level is
+//   looked at (so no self-trade prevention there), and the order is cancelled with what
+//   it has left, whatever its kind and tif; its line is "order <id> cancelled" (an mtl
+//   remainder does not rest). FOK and min count only the crossing levels inside the band
+//   at the mark of the activation. Re-pricing cancels a pegged order whose new price is
+//   outside the band ("order <id> cancelled") before it checks the funds. Auction ->
+//   continuous: after the line "phase <sym> continuous" and before the uncross, every
+//   order of the instrument in the book whose price is outside the band (at the mark
+//   before the uncross) is cancelled in id order ("order <id> cancelled"); then the
+=======
+//   open order; snapshot and restore carry it. With bps b > 0 the band is lo..hi, lo =
+//   ref - ref*b/10000 and hi = ref + ref*b/10000 (rounded down), ref the reference
+//   price of the instrument (instrument <sym> <ref>). No command changes ref (trades, the
+//   uncross, phases, band, haircut, snapshot and restore leave it), so the band moves
+//   only when band sets it again, never with a trade or the mark; the mark still sets
+//   equity, peg prices, stop triggers, the trailing stops and the uncross tie-break. A
+//   price p is inside when lo <= p <= hi. Activation (at entry, in the auction too, at a
+//   trigger, at the resume of a halt), after a pegged order is priced and after the
+//   position limit, before the reservation: an order with a price (a limit, the limit of
+//   a triggered stop-limit, a pegged order's price) outside the band is rejected, "order
+//   <id> rejected: price band"; a market or mtl order has no price to check. Matching
+//   (at activation, at the re-entry of an amend that loses priority or of a re-priced
+//   pegged order): before it visits a level of the other side whose price is outside the
+//   band, matching ends there, before any order of the level is looked at (so no
+//   self-trade prevention there), and the order is cancelled with what it has left,
+//   whatever its kind and tif; its line is "order <id> cancelled" (an mtl remainder does
+//   not rest). A level inside the band stays inside during a sweep. FOK and min count
+//   only the crossing levels inside the band. Re-pricing cancels a pegged order whose new
+//   price is outside the band ("order <id> cancelled") before it checks the funds.
+//   Auction -> continuous: after the line "phase <sym> continuous" and before the
+//   uncross, every order of the instrument in the book whose price is outside the band
+//   is cancelled in id order ("order <id> cancelled"); then the
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// does not cover its remaining quantity at that price; or when that price is outside
+// the band at that moment (the mark is then the price of its last trade).
+=======
+// does not cover its remaining quantity at that price; or when that price is outside
+// the band, which no longer happens: the band does not move with trades (band) and
+// every trade of the sweep was at a level inside it.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// position limit (the new qty is the order's quantity left), the band (the new price at
+// the mark of that moment, in the auction too), then the funds above. The first that
+=======
+// position limit (the new qty is the order's quantity left), the band (the new price
+// against the band of the reference price, in the auction too), then the funds above.
+// The first that
+>>>>>>> REPLACE
