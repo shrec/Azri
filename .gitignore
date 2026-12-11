@@ -9,8 +9,3 @@ out/
 
 # The module graph cache of `azri check|run|test` (Docs/reference/azri-toolchain.md §8.6)
 .azri/
-
-# A worker card's own build directory (`cmake -B build/worker`); the placeholder keeps
-# it present in every worktree, because a validation path must exist at launch
-build/worker/*
-!build/worker/.gitkeep
