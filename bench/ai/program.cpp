@@ -232,6 +232,10 @@ std::optional<std::vector<FileChange>> read_changes(const fs::path& ref, Lang la
     std::vector<FileChange> changes;
     bool ok = true;
     for (const fs::directory_entry& entry : *entries) {
+        std::error_code size_error;
+        if (regular(entry) && entry.file_size(size_error) == 0 && !size_error) {
+            continue;  // a 0-byte entry is absent, whatever its name
+        }
         const std::string name = name_of(entry.path());
         const bool creates = name.ends_with(new_suffix);
         const bool edits = name.ends_with(edits_suffix);

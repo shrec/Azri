@@ -102,7 +102,10 @@ struct FileChange {
     std::filesystem::path path{};  // the reference file, for reports
 };
 
-// The changes of <ref>/<lang>/, in name order. Each problem is appended to `errors`
+// The changes of <ref>/<lang>/, in name order. A regular entry of 0 bytes is skipped,
+// whatever its name: it is treated as absent, neither a change nor an error (a card
+// sandbox creates every listed path as an empty file). A non-empty `.edits` without a
+// block is still refused later by apply_changes ("no edit block"). Each problem is appended to `errors`
 // as "<path>: <reason>" and gives nullopt:
 //   <ref>/<lang>: missing
 //   <ref>/<lang>/<f>: not a <file>.edits or <file>.new of a <lang> program file

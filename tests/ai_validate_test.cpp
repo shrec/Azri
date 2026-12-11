@@ -798,3 +798,30 @@ TEST_CASE("multifile languages.json: a missing, an unlisted or a malformed langu
     CHECK_FALSE(azri::ai::parse_languages("[\"azri\", \"cpp\"]", langs).has_value());
     CHECK(langs == std::array<bool, 3>{true, false, true});
 }
+
+TEST_CASE("read_changes ignores a 0-byte entry of ref/<lang>/ and applies only the real one") {
+    const Scratch scratch;
+    const fs::path ref = scratch.directory() / "ref";
+    fs::create_directories(ref / "python");
+    REQUIRE(azri::ai::write_file(ref / "python/a.py.edits",
+                                 "<<<<<<< FIND\nold\n=======\nnew\n>>>>>>> REPLACE\n"));
+    REQUIRE(azri::ai::write_file(ref / "python/b.py.edits", ""));
+    REQUIRE(azri::ai::write_file(ref / "python/notes.txt", ""));
+    std::vector<std::string> errors;
+    const auto changes = azri::ai::read_changes(ref, Lang::python, errors);
+    REQUIRE(changes.has_value());
+    CHECK(errors.empty());
+    REQUIRE(changes->size() == 1);
+    CHECK(changes->front().file == "a.py");
+    azri::ai::ProgramFiles files{{"a.py", "old\n"}, {"b.py", "keep\n"}};
+    CHECK_FALSE(azri::ai::apply_changes(files, *changes).has_value());
+    CHECK(files.at("a.py") == "new\n");
+    CHECK(files.at("b.py") == "keep\n");
+    REQUIRE(azri::ai::write_file(ref / "python/b.py.edits", "\n"));
+    const auto blockless = azri::ai::read_changes(ref, Lang::python, errors);
+    REQUIRE(blockless.has_value());
+    azri::ai::ProgramFiles fresh{{"a.py", "old\n"}, {"b.py", "keep\n"}};
+    const auto failure = azri::ai::apply_changes(fresh, *blockless);
+    REQUIRE(failure.has_value());
+    CHECK(failure->reason == "no edit block");
+}
