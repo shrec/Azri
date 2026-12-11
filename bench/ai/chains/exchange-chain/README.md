@@ -472,7 +472,7 @@ Step 11 starts from state_10 and adds the report of plan row 11. `group <owner>`
 **Generated cases.**
 - `gen.json` has the template `group {owner}` from step 11 on (weight 4). It reuses the pool `owner` of the step 1 template, so it reaches a group of several accounts, an account's own name and a name with no member.
 - `tests/ai_gen_cases_test.cpp` checks that `group` appears from step 11 on and not before. Its loop now runs to step 11.
-- The card added no generated case. The manager regenerates them on the host.
+- The card added no generated case. The manager's `gen-cases` run on the host after accept (seed 1) gave step 11 its 20 own generated cases, `gen-1-11-1`..`gen-1-11-20`. 19 of them run `group`, 80 times in all: 50 reports of a group with members and 30 of `group <owner> none`. The two references agreed on every script (0 skipped), and no carried generated case changed its output (200 kept, 0 retired).
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_10 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-11. Most own cases extend a script of step 9 or 10 whose output the quality gate already checked: `group` lines are added, and `owner` lines go where they change no matching of that script. The FIND blocks are whole lines of state_10 that occur once. They are the REPLACE lines of step 10: the REPORTS line of COMMANDS, the end of the `reserved` paragraph, the `report` import, the `reserved` usage, handler and `cmd_reserved`, the `reserved_lines` declaration, and the `reserved` branch of `cmd_report` with its comment. They also include the `order_line` definition of `report.py` and `report.cpp`.
 
