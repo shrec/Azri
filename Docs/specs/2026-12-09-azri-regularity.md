@@ -111,7 +111,7 @@ Every property of the owner's list of 30 is recorded with what AZRI does about i
 | negation as a type (20) | `Option<T>` for absence | exists |
 | state to transformation, change over time (16, 24) | assignment | not run: no bug class |
 | phonemic transparency, no tones (26, 27) | one canonical text (`azri fmt`, AZ-E0007); meaning does not depend on layout | exists |
-| no grammatical gender (28) | mandatory `let` types and `effects:` are what the checker could compute | queued (C2): optional and checked when written, against mandatory |
+| no grammatical gender (28) | mandatory `let` types and `effects:` are what the checker could compute | measured (C2, inferred-1): optional forms not adopted; mandatory stays |
 | no plural after a numeral (29) | none | not applicable |
 
 ## 7. As measured
@@ -122,3 +122,9 @@ Every property of the owner's list of 30 is recorded with what AZRI does about i
 - Tie-break: error diagnostics per run over both models are 0.69 for `named-all` and 0.84 for `optional-names` (control 3.88). **`named-all` is adopted**; the hypothesis holds.
 - Card R1-3 makes `named-all` the only call rule, converts the corpus, chains and examples with the AZ-E0107 fixes, and removes `AZRI_CALL_RULE` and the two variant arms.
 - AZ-E0201 (a free function written as a method) remains in every arm, 13 times in 3 runs under `named-all`; it is R2's target.
+
+**inferred-1, 2026-12-11** (188 runs, release build of 532007e; the numbers are in `Docs/measurements/2026-12-07-p3.md`, "Results: inferred-1"):
+
+- C2 (optional `let` types and non-`pub` `effects:`, checked when written) is **not adopted** under its §5 rule. Green stays 47/47 in both arms, but the median output tokens per run rose by 8.5% for Haiku and 3.3% for Sonnet against the required fall of 5%.
+- The models used the short form only in part: 2.8% (Haiku) and 16.5% (Sonnet) of the `let`s of the green final programs had no type, and about 10% fewer `effects:` clauses were written. AZ-E0101 appeared 68 times in 4 runs of the variant arm and never in the control.
+- Row 28 keeps the mandatory forms. Card C2-3 removes `AZRI_INFER`, the variant reference and the arm.
