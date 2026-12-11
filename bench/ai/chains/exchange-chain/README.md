@@ -287,6 +287,64 @@ The manager's `gen-cases` run on the host after accept (seed 1) recomputed them.
 - lines of state 0 that steps 1-7 leave unchanged: the `def amend` line and the `reservation` line of `amend` (`const Int need = ...` in C++), and the last two lines of AMEND in the header;
 - step 5's REPLACE lines, the end of the `band` paragraph.
 
+## Step 9 (S2-3b)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 9 | CC, feature | `haircut`, `portfolio`, `borrow`, `withdraw`, `clock` (interest), `snapshot`, `restore`, the phases, the rejected buy of an account in margin call | `order`, `history`, `amend`, `owner` (self-trade prevention), `band`, `limit`, `repay`, `trades`, `fees`, `book`, `cancel`, `mtl`, stop orders, expiry, the uncross, the halt and its resume |
+
+Step 9 starts from state_8 and adds the collateral haircut of plan row 9. It has 2 visible cases and 21 hidden cases of its own; `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`. 13 of the 21 reach a command the prompt does not name (`order`, `history`, `amend`, `owner`, `band`, `limit`, `repay`, `trades`, `fees`, `book`, `cancel`, or the `mtl` price); the other 8 are `haircut-errors`, the four withdraw and borrow cases, `haircut-interest-starts-margin-call`, `haircut-uncross-mark` and `haircut-snapshot-restore`. A script that never sets a haircut keeps haircut 0, where an asset counts n*m and the withdraw check loses value(n) - value(n - a) = a*m as before, so no carried case changes and there is no `retire.json`.
+
+**Where the rule is stated.** The paragraph of `haircut <sym> <bps>` under COMMANDS in the header of `commands.py` and `commands.hpp`, after the `band` paragraph, with the same text in both. The equity sentence of RISK and the withdraw sentence point to it instead of restating it. The references change:
+- `book`: the field `haircut` of an instrument, 0 when there is none;
+- `risk`: `held_value` holds the rule (the value of a base balance less the haircut, rounded down); `equity` sums it per instrument; `asset_value` takes the account and returns what the withdrawal takes off: `held_value` of the balance less `held_value` of what is left;
+- `commands`: the command, and the withdraw check passes the account.
+
+C++ computes `value*(10000 - h)/10000` as `value/10000*keep + value%10000*keep/10000`, which is exact and no product exceeds `value` = balance*mark, the product state 0 already forms; Python uses integers of any size.
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| interest | yes | The status recompute after a `clock` runs after the accrual and the expiries and uses the equity with the haircut. In `haircut-interest-starts-margin-call` the accrual of 150 starts a margin call (equity 750, debt 1650; without the haircut 850, active). In `haircut-clock-expiry-then-margin-call` the order expires first, then the margin call, then a buy is rejected. In `haircut-interest-liquidation-history` the accrual of 400 makes the account liquidating (equity 100; without the haircut 600, margin call). |
+| limit | yes | The account checks come before the position limit, so a buy of an account the haircut put in margin call is rejected `account in margin call`, and its sell past the limit `position limit` (`haircut-margin-call-before-position-limit`). |
+| peg, min | no | Equity reads balances and marks, not the prices of orders, so re-pricing and the `min` count do not change. A liquidation cancels a pegged order like any open order. No case relies on more. |
+
+**Bindings to steps 1-8.**
+
+| step | how the haircut binds it |
+|---|---|
+| 1 owners | Each account has its own equity, and the owner plays no part in it. In `haircut-owner-equity-per-account` alice is in margin call and bob, of the same owner, is not. Alice's sell is allowed, cancels bob's bid by self-trade prevention, and trades with carol. Her equity after the trade at 99 is 1998 + 633 - 1800 = 831. |
+| 2 reservation | The reserved part of the base counts: `ABC 10 reserved 5` still counts 800 (`haircut-reserved-base-counts`). The haircut changes no reservation (`haircut-changes-no-order`). |
+| 3 mtl, 6 first price | An `mtl` buy that trades moves the mark, and the value follows it. In `haircut-mtl-trade-starts-margin-call` the trade at 95 gives 950*9000/10000 = 855 and a margin call; without the haircut the equity is 950, active. |
+| 4 history | The cancels and expiries the haircut leads to go through the one place: `new resting cancelled`, `new stop-waiting cancelled` (`haircut-interest-liquidation-history`), `new resting expired` (`haircut-clock-expiry-then-margin-call`), `new cancelled` for a queued order (`haircut-halted-liquidation-cancels-queued`). |
+| 5 band | The haircut moves no mark, so the band does not move. The account checks come before the band: the buy is rejected `account in margin call`, the sell at 110 outside 95..105 `price band`, and the sell at 104 rests (`haircut-band-account-check-first`). |
+| 7 trailing stops | The haircut moves no mark, so no stop moves. A waiting stop order is cancelled by a liquidation like any open order. No case uses `trail=`. |
+| 8 amend | An account the haircut put in margin call cannot raise its buy: `error: account in margin call`. An amend that keeps priority passes, and after the haircut is lowered (`account alice active`) the same amend is accepted (`haircut-amend-margin-call`). |
+
+**Details the step settles** (stated in the header and the prompt):
+- The formula is v = n*m*(10000 - h)/10000, rounded down per instrument before the sum. n = 3, m = 101, h = 500 gives 287, not 288 (haircut rounded down) and not 287.85 summed. The visible `haircut-portfolio-per-asset` shows equity 414, not 415 (sum rounding). `haircut-two-instruments-borrow` makes the difference decide a borrow: 2*364 < 730.
+- The withdraw check uses the equity after the withdrawal, so the new balance is rounded again. In `haircut-withdraw-rounds-balance-after`, v of 2 is 191 and the withdrawal of 1 is refused at debt 383; v of 3 less v of 1 would give 192 and allow it. In `haircut-withdraw-base-refused`, 2 units are refused and 1 is allowed (without the haircut both are allowed).
+- The command is accepted in every phase and while orders are open (`fees` is refused then). By itself it changes no order (`haircut-changes-no-order`). Its effect shows at the status recompute right after it: `ok`, then `account <name> <status>` (the visible `haircut-starts-margin-call`), and when the account becomes liquidating, the cancel of each of its open orders (`haircut-liquidation-cancels-orders`). Lowering it ends a margin call. After a liquidation, lowering it makes the account active, but the cancelled orders stay cancelled (`haircut-lowered-after-liquidation`).
+- A liquidation cancels the open orders in id order, including a queued `new` order of a halted instrument (`haircut-halted-liquidation-cancels-queued`, `haircut-liquidation-cancels-orders`).
+- The mark is the one of the moment. In the auction it is still the reference price, and after the uncross it is the uncross price (`haircut-uncross-mark`: 900, then 810 and a margin call).
+- Snapshot and restore carry the haircut, and the restored status is the snapshot's (`haircut-snapshot-restore`).
+- `repay` changes the debt and the USD at face value (`haircut-repay-ends-margin-call`).
+
+**Exclusions (Rule 1).**
+- Steps 10 and 11 are not this step: reservations stay stored, and there is no `group` report, so no case relies on how they will use the haircut.
+- A balance whose value balance*mark does not fit in 64 bits: state 0 already forms that product, and no case comes near it.
+- `trail=`, `peg=` and `min=` with a haircut: the haircut changes no price, so no case combines them (see the tables above).
+
+**Generated cases.**
+- `gen.json` has the template `haircut {symbol} {cut}` from step 9 on (weight 4; pool `cut`: 0, 500, 1000, 2500, 5000).
+- `tests/ai_gen_cases_test.cpp` checks that `haircut` appears from step 9 on and not before. Its loop now runs to step 9.
+- No generated case was added. The carried generated cases never set a haircut, so their output should not change. The manager regenerates them on the host.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_8 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-9. Each case that shows a status only the haircut causes was also traced at haircut 0, which gives the other status (see above). The FIND blocks are whole lines of state_8 that occur once:
+- lines of state 0 that steps 1-8 leave unchanged: `equity` and `asset_value` in `risk.py`, `risk.cpp` and `risk.hpp`; the withdraw call in `commands`; the equity line of RISK; and the last two lines of the withdraw paragraph in the header;
+- step 5's REPLACE lines (`BAND`/`band_bounds`, the `band` usage, `cmd_band`, its handler, the `band` field of an instrument) and step 8's REPLACE lines, the end of the `band` paragraph.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.

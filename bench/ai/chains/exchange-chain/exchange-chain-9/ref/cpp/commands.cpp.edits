@@ -1,0 +1,46 @@
+<<<<<<< FIND
+constexpr Bounds band_bounds{0, 10000};
+=======
+constexpr Bounds band_bounds{0, 10000};
+constexpr Bounds haircut_bounds{0, 10000};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    {"band", {"band <sym> <bps>", 3, 3}},
+=======
+    {"band", {"band <sym> <bps>", 3, 3}},
+    {"haircut", {"haircut <sym> <bps>", 3, 3}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if (acct.debt > 0 && !stays_active(ex, acct, -asset_value(ex, name, amount), 0)) {
+=======
+    if (acct.debt > 0 && !stays_active(ex, acct, -asset_value(ex, acct, name, amount), 0)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void cmd_band(Session& session, const Args& args, Lines& out) {
+    Instrument& inst = symbol(session.ex, args[0]);
+    inst.band = number(args[1], band_bounds);
+    out.push_back("ok");
+}
+=======
+void cmd_band(Session& session, const Args& args, Lines& out) {
+    Instrument& inst = symbol(session.ex, args[0]);
+    inst.band = number(args[1], band_bounds);
+    out.push_back("ok");
+}
+
+void cmd_haircut(Session& session, const Args& args, Lines& out) {
+    Instrument& inst = symbol(session.ex, args[0]);
+    inst.haircut = number(args[1], haircut_bounds);
+    out.push_back("ok");
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        {"band", cmd_band},
+=======
+        {"band", cmd_band},
+        {"haircut", cmd_haircut},
+>>>>>>> REPLACE

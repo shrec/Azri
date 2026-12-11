@@ -1,0 +1,47 @@
+<<<<<<< FIND
+Int equity(const Exchange& ex, const Account& acct) {
+    Int total = balance(acct, "USD") - acct.debt;
+    for (const auto& [sym, inst] : ex.instruments) {
+        total += balance(acct, sym) * inst.mark();
+    }
+    return total;
+}
+=======
+namespace {
+
+// The equity value of `amount` of the base asset of `inst`: amount*mark*(10000 -
+// haircut)/10000 rounded down, split at 10000 so that no product exceeds amount*mark.
+Int held_value(const Instrument& inst, Int amount) {
+    const Int value = amount * inst.mark();
+    const Int keep = 10000 - inst.haircut;
+    return value / 10000 * keep + value % 10000 * keep / 10000;
+}
+
+}  // namespace
+
+Int equity(const Exchange& ex, const Account& acct) {
+    Int total = balance(acct, "USD") - acct.debt;
+    for (const auto& [sym, inst] : ex.instruments) {
+        total += held_value(inst, balance(acct, sym));
+    }
+    return total;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+Int asset_value(const Exchange& ex, const std::string& asset, Int amount) {
+    if (asset == "USD") {
+        return amount;
+    }
+    return amount * ex.instruments.at(asset).mark();
+}
+=======
+Int asset_value(const Exchange& ex, const Account& acct, const std::string& asset, Int amount) {
+    if (asset == "USD") {
+        return amount;
+    }
+    const Instrument& inst = ex.instruments.at(asset);
+    const Int held = balance(acct, asset);
+    return held_value(inst, held) - held_value(inst, held - amount);
+}
+>>>>>>> REPLACE

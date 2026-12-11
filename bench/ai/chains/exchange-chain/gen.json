@@ -57,7 +57,8 @@
     "limit": ["0", "6", "12", "25", "50", "100"],
     "rate": ["0", "100", "250", "500", "1000", "2000"],
     "bps": ["0", "200", "300", "500", "1000"],
-    "trail": {"kind": "range", "min": 1, "max": 6}
+    "trail": {"kind": "range", "min": 1, "max": 6},
+    "cut": ["0", "500", "1000", "2500", "5000"]
   },
   "templates": [
     {"weight": 26, "issues_id": true, "text": "{side} {account} {symbol} {qty} {price}"},
@@ -100,6 +101,7 @@
     {"weight": 6, "step": 4, "text": "history {order}"},
     {"weight": 4, "step": 5, "text": "band {symbol} {bps}"},
     {"weight": 5, "step": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} {price} trail={trail}"},
-    {"weight": 3, "step": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} market trail={trail}"}
+    {"weight": 3, "step": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} market trail={trail}"},
+    {"weight": 4, "step": 9, "text": "haircut {symbol} {cut}"}
   ]
 }

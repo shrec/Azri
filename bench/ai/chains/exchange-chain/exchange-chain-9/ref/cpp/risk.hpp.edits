@@ -1,0 +1,9 @@
+<<<<<<< FIND
+// The equity value of `amount` of `asset`: USD itself, a base asset at its mark.
+Int asset_value(const Exchange& ex, const std::string& asset, Int amount);
+=======
+// The equity `acct` loses when `amount` of `asset` leaves its balance: USD itself, a base
+// asset the value of its balance less the value of what is left (each less the haircut
+// and rounded down).
+Int asset_value(const Exchange& ex, const Account& acct, const std::string& asset, Int amount);
+>>>>>>> REPLACE

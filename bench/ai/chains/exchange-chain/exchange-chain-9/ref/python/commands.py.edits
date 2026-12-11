@@ -1,0 +1,82 @@
+<<<<<<< FIND
+#   matching of its re-entry obeys the band as above. Each rejection and cancel by the
+#   band is a status change like any other.
+=======
+#   matching of its re-entry obeys the band as above. Each rejection and cancel by the
+#   band is a status change like any other.
+# haircut <sym> <bps>: "ok". Sets the collateral haircut of the instrument, bps
+#   0..10000 basis points, replacing an earlier one; 0, the start, means none. It is
+#   accepted in every phase and while orders are open; it changes no order, balance,
+#   reservation, position or trade, and snapshot and restore carry it. In equity (RISK)
+#   the base balance n of an instrument with mark m and haircut h counts as v =
+#   n*m*(10000 - h)/10000, rounded down for each instrument on its own, before the sum
+#   (n = 3, m = 101, h = 500: v = 287, not 303 - 15 = 288). The whole base balance
+#   counts, its reserved part included; USD and the debt count at face value; the mark
+#   is the one of the moment, in every phase. This equity is the one of every use:
+#   portfolio, the borrow check, the withdraw check and the status recompute after every
+#   command (after the haircut command itself, after the accrual and the expiries of a
+#   clock, after a trade or an uncross), which can start or end a margin call or a
+#   liquidation with its cancels. withdraw of a base asset checks the equity after it: v
+#   of the balance less the amount, rounded down again (not v less the value of the
+#   amount). An account's owner plays no part: each account has its own equity.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+#   <asset>"); with debt > 0 the account must stay active ("margin refused"), the
+#   asset valued as in RISK.
+=======
+#   <asset>"); with debt > 0 the account must stay active ("margin refused"), with the
+#   equity it would have after the withdrawal (RISK; haircut).
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+# balance + the sum over instruments of base balance * mark - debt. Status: active when
+=======
+# balance + the sum over instruments of the value of the base balance (base balance *
+# mark, less the haircut of the instrument: haircut) - debt. Status: active when
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+BAND = (0, 10000)
+=======
+BAND = (0, 10000)
+HAIRCUT = (0, 10000)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "band": ("band <sym> <bps>", 3, 3),
+=======
+    "band": ("band <sym> <bps>", 3, 3),
+    "haircut": ("haircut <sym> <bps>", 3, 3),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    if acct.debt > 0 and not stays_active(ex, acct, -asset_value(ex, name, amount), 0):
+=======
+    if acct.debt > 0 and not stays_active(ex, acct, -asset_value(ex, acct, name, amount), 0):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def cmd_band(session, args, out):
+    inst = symbol(session.ex, args[0])
+    inst.band = number(args[1], BAND)
+    out.append("ok")
+=======
+def cmd_band(session, args, out):
+    inst = symbol(session.ex, args[0])
+    inst.band = number(args[1], BAND)
+    out.append("ok")
+
+
+def cmd_haircut(session, args, out):
+    inst = symbol(session.ex, args[0])
+    inst.haircut = number(args[1], HAIRCUT)
+    out.append("ok")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "band": cmd_band,
+=======
+    "band": cmd_band,
+    "haircut": cmd_haircut,
+>>>>>>> REPLACE

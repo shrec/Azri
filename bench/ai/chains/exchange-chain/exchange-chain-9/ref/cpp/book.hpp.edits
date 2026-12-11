@@ -1,0 +1,6 @@
+<<<<<<< FIND
+    Int band = 0;  // the price band in basis points; 0 when there is none
+=======
+    Int band = 0;  // the price band in basis points; 0 when there is none
+    Int haircut = 0;  // the collateral haircut in basis points; 0 when there is none
+>>>>>>> REPLACE

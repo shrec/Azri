@@ -1,0 +1,37 @@
+<<<<<<< FIND
+def equity(ex, acct):
+    total = balance(acct, "USD") - acct.debt
+    for sym in sorted(ex.instruments):
+        total += balance(acct, sym) * ex.instruments[sym].mark()
+    return total
+=======
+def held_value(inst, amount):
+    """The equity value of `amount` of the base asset of `inst`: amount*mark less the
+    haircut, amount*mark*(10000 - haircut)/10000 rounded down."""
+    return amount * inst.mark() * (10000 - inst.haircut) // 10000
+
+
+def equity(ex, acct):
+    total = balance(acct, "USD") - acct.debt
+    for sym in sorted(ex.instruments):
+        total += held_value(ex.instruments[sym], balance(acct, sym))
+    return total
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def asset_value(ex, asset, amount):
+    """The equity value of `amount` of `asset`: USD itself, a base asset at its mark."""
+    if asset == "USD":
+        return amount
+    return amount * ex.instruments[asset].mark()
+=======
+def asset_value(ex, acct, asset, amount):
+    """The equity `acct` loses when `amount` of `asset` leaves its balance: USD itself, a
+    base asset the value of its balance less the value of what is left (each less the
+    haircut and rounded down)."""
+    if asset == "USD":
+        return amount
+    inst = ex.instruments[asset]
+    held = balance(acct, asset)
+    return held_value(inst, held) - held_value(inst, held - amount)
+>>>>>>> REPLACE
