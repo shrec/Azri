@@ -215,12 +215,13 @@ TEST_CASE("gen-cases generates a script from its arguments alone") {
 TEST_CASE("gen-cases: the exchange grammar adds the commands of each step at that step") {
     const GenGrammar grammar =
         grammar_at(azri::ai::utf8_path(AZRI_SOURCE_DIR "/bench/ai/chains/exchange-chain/gen.json"));
-    // The first words the header and the step prompts give a command (and the setup lines).
+    // The first words the header and the step prompts give a command (and the setup lines);
+    // `limit` and `interest` are the commands of the larger state 0 (S2-1b).
     const std::set<std::string> known{
         "instrument", "buy",    "sell",     "cancel",  "amend",   "clock",  "phase",
         "fees",       "owner",  "snapshot", "restore", "book",    "deposit", "withdraw",
         "borrow",     "repay",  "trades",   "portfolio", "order", "history", "audit",
-        "account"};
+        "account",    "limit",  "interest"};
     for (std::size_t step = 1; step <= 4; ++step) {
         const std::string script = azri::ai::generate_script(grammar, 11, step, 0, 400);
         CHECK(script.ends_with("\naudit\n"));
