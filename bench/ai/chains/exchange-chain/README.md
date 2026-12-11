@@ -339,7 +339,7 @@ C++ computes `value*(10000 - h)/10000` as `value/10000*keep + value%10000*keep/1
 **Generated cases.**
 - `gen.json` has the template `haircut {symbol} {cut}` from step 9 on (weight 4; pool `cut`: 0, 500, 1000, 2500, 5000).
 - `tests/ai_gen_cases_test.cpp` checks that `haircut` appears from step 9 on and not before. Its loop now runs to step 9.
-- No generated case was added. The carried generated cases never set a haircut, so their output should not change. The manager regenerates them on the host.
+- The card added no generated case. The manager's `gen-cases` run on the host after accept (seed 1) gave step 9 its 20 own generated cases, `gen-1-9-1`..`gen-1-9-20`; the two references agreed on every script (0 skipped), and no carried generated case changed its output (0 retired), as expected since none sets a haircut.
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_8 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-9. Each case that shows a status only the haircut causes was also traced at haircut 0, which gives the other status (see above). The FIND blocks are whole lines of state_8 that occur once:
 - lines of state 0 that steps 1-8 leave unchanged: `equity` and `asset_value` in `risk.py`, `risk.cpp` and `risk.hpp`; the withdraw call in `commands`; the equity line of RISK; and the last two lines of the withdraw paragraph in the header;
