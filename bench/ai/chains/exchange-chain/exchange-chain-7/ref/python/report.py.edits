@@ -1,0 +1,10 @@
+<<<<<<< FIND
+    return (f"order {order.id} {order.account} {order.side} {order.sym} {order.kind()} "
+            f"qty {order.qty} filled {order.filled} price {price} {order.status}")
+=======
+    line = (f"order {order.id} {order.account} {order.side} {order.sym} {order.kind()} "
+            f"qty {order.qty} filled {order.filled} price {price} {order.status}")
+    if order.trail > 0:
+        line += f" trail {order.trail} stop {order.stop}"
+    return line
+>>>>>>> REPLACE

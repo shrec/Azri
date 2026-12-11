@@ -1,0 +1,59 @@
+<<<<<<< FIND
+    Int min_qty = 0;
+};
+=======
+    Int min_qty = 0;
+    Int trail = 0;
+};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                          : key == "stop"                  ? price_bounds
+=======
+                          : key == "stop" || key == "trail" ? price_bounds
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (key == "min") {
+        options.min_qty = result;
+=======
+    } else if (key == "min") {
+        options.min_qty = result;
+    } else if (key == "trail") {
+        options.trail = result;
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+                           key == "peg" || key == "min";
+=======
+                           key == "peg" || key == "min" || key == "trail";
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (mtl && key == "stop") {
+=======
+        if (mtl && (key == "stop" || key == "trail")) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if ((seen.contains("peg") && seen.contains("stop")) ||
+            (seen.contains("min") && options.tif == "FOK")) {
+=======
+        if ((seen.contains("peg") && seen.contains("stop")) ||
+            (seen.contains("min") && options.tif == "FOK") ||
+            (seen.contains("trail") &&
+             (seen.contains("stop") || seen.contains("peg") || seen.contains("min")))) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    order.min_qty = options.min_qty;
+=======
+    order.min_qty = options.min_qty;
+    order.trail = options.trail;
+    if (order.trail > 0) {
+        // A trailing stop: its first stop comes from the mark when it is created.
+        const Int mark = inst.mark();
+        const Int low = mark - order.trail;
+        order.stop = side == "buy" ? mark + order.trail : (low > 1 ? low : 1);
+    }
+>>>>>>> REPLACE

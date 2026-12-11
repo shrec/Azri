@@ -1,0 +1,27 @@
+<<<<<<< FIND
+def check_stops(ex, inst, out):
+=======
+def follow_mark(ex, inst):
+    """Moves the stop of every stop-waiting trailing stop of the instrument, in id order,
+    toward the mark: a buy's to min(stop, mark + trail), a sell's to max(stop, mark - trail)."""
+    mark = inst.mark()
+    for order in open_orders(ex, sym=inst.sym):
+        if order.status != "stop-waiting" or order.trail == 0:
+            continue
+        if order.side == "buy":
+            order.stop = min(order.stop, mark + order.trail)
+        else:
+            order.stop = max(order.stop, mark - order.trail)
+
+
+def check_stops(ex, inst, out):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        reprice(ex, inst, out)
+        found = None
+=======
+        reprice(ex, inst, out)
+        follow_mark(ex, inst)
+        found = None
+>>>>>>> REPLACE

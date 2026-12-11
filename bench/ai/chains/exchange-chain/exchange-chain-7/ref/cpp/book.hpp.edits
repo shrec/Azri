@@ -1,0 +1,6 @@
+<<<<<<< FIND
+    Int min_qty = 0;   // the minimum quantity at activation; 0 when there is none
+=======
+    Int min_qty = 0;   // the minimum quantity at activation; 0 when there is none
+    Int trail = 0;     // the trailing distance; 0 when it is not a trailing stop
+>>>>>>> REPLACE

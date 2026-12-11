@@ -173,6 +173,62 @@ The manager's `gen-cases` run on the host after accept (seed 1) recomputed them.
 
 **Hand-traced.** Every expected stdout was traced by hand from the header and the prompts of steps 1-6. The FIND blocks are whole lines of state_5: step 3's REPLACE text (`limit_from_market`, the `mtl` field, the header sentence) and the line `after_fill(ex, inst, resting, qty)` of `match`, each of which occurs once.
 
+## Step 7 (S2-3a)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 7 | IF, feature | `buy`, `sell` (the option `trail=`), `order`, `book`, `history`, `cancel`, `amend`, `snapshot`, `restore` | `portfolio`, `trades`, `owner` (self-trade prevention after the trigger), `band` (the activation and the sweep of a triggered trailing stop), `limit`, `fees`, `clock` (expire), `withdraw`, `borrow` (liquidation), `phase` (the uncross, the halt and its resume), pegged orders, IOC and iceberg triggers, `mtl` (refused) |
+
+Step 7 starts from state_6 and adds the trailing stops of plan row 7. It has 2 visible cases and 21 hidden cases of its own; `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`. 15 of the 21 reach a command the prompt does not name (`portfolio`, `trades`, `owner`, `band`, `limit`, `fees`, `clock`, `withdraw`, `borrow`), and 3 more (`trail-halt-resume`, `trail-auction-uncross-trigger`, `trail-rejected-shows-stop`) reach only `phase`, which the prompt names as phases, not as a command. `trail=` is opt-in: a script without it prints what it printed before, so no carried case changes and there is no `retire.json`.
+
+**Where the rule is stated.** The paragraph "Trailing stops" under ORDERS of the header of `commands.py` and `commands.hpp`, after the paragraph on pegged orders, with the same text in both. The references change:
+- `book`: the field `trail` of an order, 0 when it is no trailing stop;
+- `commands`: the option, its refusals and the first stop in `cmd_order`;
+- `phases`: `follow_mark`, called in `check_stops` after `reprice` and before a trigger is looked for;
+- `report`: `order_line` appends ` trail <distance> stop <stop>` for a trailing stop.
+
+`matching` does not change: a triggered trailing stop is activated by the existing code, with every check of steps 1-6.
+
+**Bindings to steps 1-6.**
+
+| step | how the trailing stop binds it |
+|---|---|
+| 1 owners | After its trigger the order matches with self-trade prevention by owner. In `trail-owner-stp-after-trigger`, alice's triggered sell cancels the bid of bob (both owned by `firm`) and trades with carol. |
+| 2 reservation | A triggered trailing stop-limit buy is activated as a limit buy, so step 2's rule applies to it after each trade. No case reports its reservation (`trail-ioc-remainder-cancelled` cancels its remainder at once). The rule shows on the plain maker bid that a triggered trailing sell trades with in `trail-fees-open-orders` (`reserved 999`). |
+| 3 mtl, 6 first price | An `mtl` order takes no `trail=` (`trail-errors`), so the first price of step 6 never meets a trailing stop. |
+| 4 history | Every status change goes through the one place: `new stop-waiting triggered rejected` (band, position limit, funds), `new stop-waiting cancelled` (cancel, liquidation), `new stop-waiting expired`, `new stop-waiting triggered resting filled` (`trail-amend-after-trigger`), `new rejected` (`trail-rejected-shows-stop`). A move of the stop records nothing. |
+| 5 band | A triggered trailing stop-limit is checked at the mark of its trigger. In `trail-band-limit-at-trigger-mark` the band is 100..104 at mark 102: the limit 99 is rejected, and 103, in the same cascade, rests. The sweep of a triggered trailing stop-market ends at a level outside the band (`trail-band-stops-triggered-sweep`). |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| peg | yes | Each round of the stop check re-prices first, then moves the stops. In `trail-peg-reprice-before-trail` the uncross trades at 104, then carol's pegged buy is re-priced to 100 and trades at 100. Alice's sell stop follows mark 100 and stays 99; with the mark 104 of the uncross it would have become 100 and triggered. |
+| limit | yes | A waiting trailing stop is an open order of its side. The position limit is checked at its trigger, with the other open orders of the account (`trail-position-limit-at-trigger`). |
+| min | no | `trail=` cannot go with `min=`. |
+| interest | no | An accrual changes no mark. |
+
+**Details the step settles** (stated in the header and the prompt):
+- The first stop is set when the order is created, before the checks that can reject it, from the mark of that moment. A sell's first stop is never below 1, and a rejected order shows its stop (`trail-rejected-shows-stop`: mark 3, distance 5, stop 1).
+- The stop moves in each round of the stop check, after the re-pricing and before a trigger is looked for, in id order. The prices of a sweep before the round do not count (`trail-sell-sweep-mark-at-check`, `trail-buy-sweep-mark-at-check`: after a sweep over 104 and 102 the sell stop with distance 5 is 97, not 99).
+- In a cascade each round moves the stops with the mark of that round (`trail-cascade-two-trailing`).
+- In the auction and halted phases the stop stays. An order entered there takes its first stop from the mark, and the stop moves at the stop check after the uncross or at the resume (`trail-auction-uncross-trigger`, `trail-halt-resume`). The stop check runs only in the instrument of the command (`trail-other-instrument-unmoved`).
+- After the trigger the stop no longer moves (`trail-amend-after-trigger`, `trail-display-rests-after-trigger`). Restore runs no stop check; the restored stop is the snapshot's (`trail-snapshot-restore`).
+- A waiting trailing stop reserves nothing, so its base can be withdrawn; the trigger then rejects it, `insufficient funds` (`trail-withdraw-then-rejected`). It keeps `fees` refused while it waits (`trail-fees-open-orders`).
+
+**Exclusions (Rule 1).**
+- **An amend that loses priority.** Step 8 changes the amend, so no hand-written case amends a triggered trailing stop so that it loses priority. `trail-amend-after-trigger` lowers the quantity at the same price.
+- **Combinations.** `trail=` with `stop=`, `peg=` or `min=`, and `mtl` with `trail=`, are refused, so no case and no template combines them.
+
+**Generated cases.**
+- `gen.json` has two templates from step 7 on, `{side} {account} {symbol} {qty} {price} trail={trail}` (weight 5) and `{side} {account} {symbol} {qty} market trail={trail}` (weight 3). The pool `trail` is 1..6, so with prices 94..106 a sell's first stop is never clamped.
+- `tests/ai_gen_cases_test.cpp` checks that ` trail=` appears from step 7 on and not before.
+- No generated case was added. The manager regenerates them on the host.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_6 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-7. The FIND blocks are whole lines of state_6 that occur once:
+- lines of state 0 that steps 1-6 leave unchanged: the `min_qty` lines, the end of the paragraph on pegged orders, `order_line`, `reprice` in `check_stops`, and the option bounds and names;
+- step 3's REPLACE lines `if mtl and key == "stop":` and `if (mtl && key == "stop") {`.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.

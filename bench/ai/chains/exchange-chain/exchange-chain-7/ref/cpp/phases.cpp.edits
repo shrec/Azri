@@ -1,0 +1,30 @@
+<<<<<<< FIND
+bool allowed(const std::string& from, const std::string& to) {
+=======
+// Moves the stop of every stop-waiting trailing stop of the instrument, in id order, toward
+// the mark: a buy's to min(stop, mark + trail), a sell's to max(stop, mark - trail).
+void follow_mark(Exchange& ex, const Instrument& inst) {
+    const Int mark = inst.mark();
+    for (Order* order : open_orders(ex, inst.sym, "")) {
+        if (order->status != "stop-waiting" || order->trail == 0) {
+            continue;
+        }
+        if (order->side == "buy" && mark + order->trail < order->stop) {
+            order->stop = mark + order->trail;
+        } else if (order->side == "sell" && mark - order->trail > order->stop) {
+            order->stop = mark - order->trail;
+        }
+    }
+}
+
+bool allowed(const std::string& from, const std::string& to) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        reprice(ex, inst, out);
+        Order* found = nullptr;
+=======
+        reprice(ex, inst, out);
+        follow_mark(ex, inst);
+        Order* found = nullptr;
+>>>>>>> REPLACE

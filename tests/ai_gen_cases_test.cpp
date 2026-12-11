@@ -254,19 +254,20 @@ TEST_CASE("gen-cases: the exchange grammar adds the commands of each step at tha
         grammar_at(azri::ai::utf8_path(AZRI_SOURCE_DIR "/bench/ai/chains/exchange-chain/gen.json"));
     // The first words the header and the step prompts give a command (and the setup lines);
     // `limit` and `interest` are the commands of the larger state 0 (S2-1b), `band` that of
-    // step 5.
+    // step 5; step 7 adds the option `trail=` to buy and sell, no command.
     const std::set<std::string> known{
         "instrument", "buy",    "sell",     "cancel",  "amend",   "clock",  "phase",
         "fees",       "owner",  "snapshot", "restore", "book",    "deposit", "withdraw",
         "borrow",     "repay",  "trades",   "portfolio", "order", "history", "audit",
         "account",    "limit",  "interest", "band"};
-    for (std::size_t step = 1; step <= 5; ++step) {
+    for (std::size_t step = 1; step <= 7; ++step) {
         const std::string script = azri::ai::generate_script(grammar, 11, step, 0, 400);
         CHECK(script.ends_with("\naudit\n"));
         CHECK((script.find("\nowner ") != std::string::npos) == (step >= 1));
         CHECK((script.find(" mtl") != std::string::npos) == (step >= 3));
         CHECK((script.find("\nhistory ") != std::string::npos) == (step >= 4));
         CHECK((script.find("\nband ") != std::string::npos) == (step >= 5));
+        CHECK((script.find(" trail=") != std::string::npos) == (step >= 7));
         std::istringstream stream(script);
         for (std::string line; std::getline(stream, line);) {
             const std::string word = line.substr(0, line.find(' '));

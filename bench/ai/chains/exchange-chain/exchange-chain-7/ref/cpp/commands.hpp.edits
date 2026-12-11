@@ -1,0 +1,32 @@
+<<<<<<< FIND
+// checks nor the position limit. order <id> and book show the current price and do not
+// mark a pegged order.
+=======
+// checks nor the position limit. order <id> and book show the current price and do not
+// mark a pegged order.
+// Trailing stops: the option trail=<distance>, 1..1000000 like a price, makes a stop
+// order whose stop follows the mark. It cannot go with stop=, peg= or min= (of two
+// options that cannot go together the later token is the "bad option <token>"), an mtl
+// order takes no trail= ("bad option <token>"), and it goes with tif, display and expire
+// as a stop order does; a buy or sell still has 5 to 11 tokens. Its kind stays
+// stop-limit (a price) or stop-market (market). When the order is created, before the
+// checks that reject it, its stop is set from the mark of that moment: mark + distance
+// for a buy, mark - distance for a sell but never below 1. From then on it is a stop
+// order in every respect (rejection, "order <id> stop-waiting" in the auction and halted
+// phases too, the trigger and the activation with all its checks; it reserves nothing
+// while it waits and counts as an open order). While it is stop-waiting its stop moves
+// only toward the mark: in every round of the stop check, after the re-pricing of the
+// pegged orders and before a trigger is looked for, every stop-waiting trailing stop of
+// the instrument, in id order, takes for a buy min(stop, mark + distance) and for a sell
+// max(stop, mark - distance), with the mark of that moment; nothing is printed. Only the
+// mark of a round counts: a price a matching passed through before it (an earlier level
+// of a sweep) moves no stop, and in the auction and halted phases and between two stop
+// checks the stop stays. Once triggered or finished, the stop never moves again.
+// order <id> of a trailing stop ends with " trail <distance> stop <stop>", the stop as
+// it is now; the line of any other order is unchanged. book shows no stop-waiting order;
+// history shows the statuses of a stop order (a move of the stop is no status change).
+// cancel, expiry and liquidation end a waiting trailing stop like any open order; amend
+// refuses it while it is stop-waiting ("order <id> is stop-waiting") and treats it like
+// any order once it rests (its stop stays). snapshot and restore carry its distance and
+// stop; restore runs no stop check, so a restored stop moves at the next stop check.
+>>>>>>> REPLACE

@@ -1,0 +1,14 @@
+<<<<<<< FIND
+    return "order " + std::to_string(order.id) + " " + order.account + " " + order.side + " " +
+           order.sym + " " + order.kind() + " qty " + std::to_string(order.qty) + " filled " +
+           std::to_string(order.filled) + " price " + price + " " + order.status;
+=======
+    std::string line = "order " + std::to_string(order.id) + " " + order.account + " " +
+                       order.side + " " + order.sym + " " + order.kind() + " qty " +
+                       std::to_string(order.qty) + " filled " + std::to_string(order.filled) +
+                       " price " + price + " " + order.status;
+    if (order.trail > 0) {
+        line += " trail " + std::to_string(order.trail) + " stop " + std::to_string(order.stop);
+    }
+    return line;
+>>>>>>> REPLACE
