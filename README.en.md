@@ -33,6 +33,8 @@ The toolchain by platform:
 - On Windows: llvm-mingw (clang and libc++, used through its `g++` driver). Its `bin` folder must be in `PATH`.
 - On Linux: GCC 14 or newer.
 
+Local CI: there is no hosted CI. On Windows, run the command above on the host. For Linux, run `tools/ci/linux.sh` (needs Docker; Ubuntu 24.04, GCC 14), which runs the same workflow in a throw-away container.
+
 ## Commands
 
 ```text
