@@ -100,15 +100,15 @@ D1 and D7 already remove the search path.
 
 **D12. `check`, `test` and `run` reuse a hash-keyed module graph.** The first run of a program writes, under `.azri/cache/` in the root's directory:
 
-- a graph file: for each module its path, the hash of its text, the hash of its `pub` interface and its `use` list;
-- one artifact per module: its checked and lowered code.
+- a graph file: for each module its path, the hash of its text, the hash of its `pub` interface and its `use` list, and its check verdict;
+- one lowered image of the whole program. Lowering is whole-program (`lower_program`), so when any module is checked again the image is lowered again from all modules. This amends the earlier "one artifact per module" (2026-12-11, M1-6 review). The partial row of the start-up benchmark (§7) measures that cost; if it is large, per-module lowered artifacts come back with a linker.
 
 The cache is keyed by the identity of the `azri` build that wrote it: one id per build, not per release. No other build reads it.
 
 A later run hashes each file of the graph (FNV-1a 64, `src/azri/hash.hpp`) and compares:
 
-- Nothing changed: no module is parsed, checked or lowered. The run loads the artifacts and starts `entry main`.
-- A module's text changed: that module is checked again. Its dependents keep their artifacts while its `pub` interface hash is unchanged, and are checked again when it changed (as in §5).
+- Nothing changed: no module is parsed, checked or lowered. The run loads the image and starts `entry main`.
+- A module's text changed: that module is checked again. Its dependents keep their verdicts while its `pub` interface hash is unchanged, and are checked again when it changed (as in §5). The image is lowered again.
 - A missing, unreadable or inconsistent cache, or one from another `azri` build, is ignored and the full check runs. The cache changes how fast a run starts, never what it does.
 - The cache is written to a temporary file and renamed into place, so a concurrent run never reads half of one. A directory that cannot be written runs without a cache.
 
