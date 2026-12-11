@@ -18,8 +18,8 @@
 // "bad number <token>": price, stop and reference 1..1000000; quantity and display
 // 1..1000000; amount 1..1000000000; order id 1..1000000000; fee 0..1000 basis points;
 // clock time 0..1000000000; expire 1..1000000000; peg offset and position limit
-// 0..1000000. All arithmetic is on integers; every division divides a non-negative value
-// and rounds down.
+// 0..1000000; interest rate 0..10000 basis points. All arithmetic is on integers; every
+// division divides a non-negative value and rounds down.
 // A symbol is 1-8 letters A-Z other than USD; an account or snapshot name is 1-16
 // letters a-z; anything else in their place is "bad name <token>". The assets are USD
 // and the instrument symbols. Arguments are checked left to right and the first failure
@@ -51,14 +51,18 @@
 // buy <name> <sym> <qty> <price>|market [options], and sell likewise: ORDERS.
 // cancel <id>: "order <id> cancelled"; only an open order ("order <id> is <status>").
 // amend <id> <qty> <price>: AMEND.
-// clock <time>: "clock <time>", then "order <id> expired" for every open order whose
-//   expire is <= time, in id order. time < clock is "clock goes back". The clock
-//   starts at 0.
+// clock <time>: "clock <time>", then the interest lines (RISK), then "order <id> expired"
+//   for every open order whose expire is <= time, in id order. time < clock is "clock
+//   goes back". The clock starts at 0.
+// interest <bps>: "ok". Sets the borrow interest rate, bps 0..10000 basis points per
+//   1,000 time units, replacing the earlier one; it starts at 0 and counts from the next
+//   clock on (RISK).
 // snapshot <name>: "snapshot <name>". It saves a deep copy of the whole state (not the
-//   snapshots), the position limits and the pegs and minimums of orders included; a name
-//   saved again is replaced.
+//   snapshots), the position limits, the pegs and minimums of orders, the interest rate
+//   and the remainders of the accounts included; a name saved again is replaced.
 // restore <name>: "restore <name>". The state becomes a deep copy of the snapshot (so the
-//   limits are those of the snapshot); "unknown snapshot <name>".
+//   limits, the rate, the remainders and the clock are those of the snapshot);
+//   "unknown snapshot <name>".
 // book <sym>, trades, portfolio <name>, order <id>, audit: REPORTS.
 //
 // ORDERS
@@ -170,6 +174,22 @@
 // liquidating. Accounts are recomputed in name order; a change prints "account <name>
 // <status>", and an account that becomes liquidating has each of its open orders
 // cancelled in id order ("order <id> cancelled").
+// Interest: one rate for the whole exchange, set by interest <bps> (0 at the start). An
+// accepted clock <time> accrues it after its line "clock <time>" and before any order
+// expires: dt = time - the clock before the command; for each account in name order,
+// whatever its status, total = debt*rate*dt + carried; accrued = total / 10000000
+// (rounded down: the rate is per 1,000 time units, 10000*1000); carried = total -
+// accrued*10000000; debt grows by accrued; when accrued > 0 the line "interest <name>
+// <accrued>". The debt and the rate are those when the clock command runs: the rate
+// counts for the whole dt, and a new rate counts from the next clock on. carried (0 for a
+// new account) stays with its account, also while its debt is 0, and is never dropped.
+// A refused clock accrues nothing; a clock to the same time has dt = 0. The USD balance
+// does not change, so the conservation check of audit is unchanged (debt is not a
+// balance). portfolio shows the debt with its interest and not carried. The recompute of
+// statuses after the command runs after the accrual and the expiries, so interest can
+// start a margin call or a liquidation, which cancels open orders as above; nothing else
+// in RISK changes. No script lets a debt exceed 10^15 (1000000000000000), the bound up to
+// which Python and C++ give the same numbers.
 //
 // REPORTS
 // book <sym>: "book <sym> <phase> last <price>|none", then every ask level from the

@@ -44,7 +44,7 @@ Each rule a step adds is stated once in the header comment of `commands.py` and 
 
 ## The larger state 0 (S2-1b-1)
 
-S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest is S2-1b-2.
+S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.
 
 **Bindings.** The prompts of steps 1-4 are unchanged; the references bind the new features like this:
 
@@ -66,6 +66,31 @@ S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in t
 - Owners with position limits: whether the rule of step 1 makes the limit count the open orders of the other accounts of the same owner is not said. No hand-written case gives a limit to an account that shares its owner. In `gen.json` only `dave`, `erin` and `fred` get limits, and `owner` re-owns only `alice`, `bob` and `carol` and never names those three as an owner, so an account with a limit is always alone under its owner.
 
 **Details the header settles.** The price of a pegged order is computed when its activation starts (so a rejected pegged order shows it) and again by re-pricing, which opens every round of the stop check (after the matching of an order ends and after an uncross, before a trigger is looked for); a pass visits the pegged orders in the book in id order, each with the mark of its turn, and passes repeat until one changes no price. The price change prints `order <id> repriced <price>`; an order that cannot afford its new price is cancelled (`order <id> cancelled`). In the auction and halted phases the price stays. A pegged order cannot be amended (`order <id> is pegged`). The position limit counts the other open orders of the account on the same side (`new`, `stop-waiting`, `resting`, `partially-filled`), is checked after the two account checks and before the reservation, and is carried by `snapshot` and `restore` like the rest of the state. `min` is checked at activation only; in the auction the order rests and the uncross ignores it. A buy or sell now has 5 to 11 tokens.
+
+## Borrow interest (S2-1b-2)
+
+The fourth opt-in feature of S2 §4, `interest <bps>`, is stated once in the header of `commands.py` and `commands.hpp` (same text: VALUES, COMMANDS and the end of RISK). A script that never sets a rate above 0 prints what it printed before, so every case of `cases.json` and of steps 1-4, hand-written and `gen-*` alike, keeps its output and no `retire.json` is added.
+
+**The rule in one place.** One exchange-wide rate, 0..10000 basis points per 1,000 time units, 0 at the start, counted from the next `clock` on. An accepted `clock <time>` prints its line, then accrues every account in name order, then expires orders: `total = debt*rate*dt + carried`, `accrued = total / 10000000`, `carried = total - accrued*10000000`, the debt grows by `accrued`, and `interest <name> <accrued>` is printed when `accrued > 0`. The remainder stays with its account, also at debt 0. The USD balance does not change, so the conservation check of `audit` is unchanged. The status recompute after the command runs after the accrual, so interest can start a margin call or a liquidation. Snapshot and restore carry the rate, the remainders and the clock. Python uses integers of any size; C++ avoids a wide type by splitting `debt*rate*dt` at 10^7 (`phases.cpp`), which is exact while no debt exceeds 10^15.
+
+**Bindings.** The prompts of steps 1-4 are unchanged. One line of reason per step:
+
+| step | binds interest | reason |
+|---|---|---|
+| 1 owners | no | interest is per account and compares the accounts of no two orders; the owner enters neither the accrual nor the status recompute |
+| 2 reservation | no | an accrual changes the debt only, never a balance or what an order reserves |
+| 3 mtl | no | the prompt says nothing about debt; an `mtl` remainder is an ordinary order for the recompute and the liquidation |
+| 4 history | yes | every status change goes through one place, so the cancels of a liquidation started by an accrual, the expiry at the same clock and the rejection while in margin call are recorded; `restore` brings the history back with the rest of the state |
+
+Steps 9 (the haircut in equity) and 11 (group) bind interest later (S2-3); this card writes neither.
+
+**Hand-traced cases.** `cases.json` has 10 more cases, carried by every step: `interest-remainder-carried`, `interest-rate-change-between-clocks` (two accounts, created out of name order), `interest-zero-rate-keeps-remainder`, `interest-bad-bps`, `interest-starts-margin-call`, `interest-starts-liquidation` (an order expires at the same clock, before the liquidation cancels the other), `interest-snapshot-restore-rate-and-remainder`, `interest-remainder-survives-zero-debt` and two that combine interest with the larger state 0: `combo-interest-liquidation-cancels-peg` (a pegged order) and `combo-interest-margin-call-position-limit` (a position limit while in margin call). Step 4 has 3 more hidden cases on its binding, carried by no later step of this chain yet: `history-interest-liquidation` (a resting, an expiring and a stop-waiting order), `history-interest-margin-call-then-liquidation` and `history-interest-restore-before-liquidation`. No new case shows what step 2 changes (no buy that traded below its limit is reported), so none is retired.
+
+**Generated cases.** `gen.json` has the template `interest {rate}` (weight 4; pool 0, 100, 250, 500, 1000, 2000). The clock times of the grammar (1..15) keep each accrual small. No generated case was added or changed by this card; the manager regenerates on the host.
+
+**Exclusions (Rule 1).** A combination the header and the prompts leave open is in no case and in no template:
+- A debt above 10^15: Python and C++ agree only up to this bound (the header says so), so no case and no generated script reaches it (the largest debt of the cases is below 5,000 and the grammar borrows at most 20,000 per command).
+- The haircut and the group report of steps 9 and 11 do not exist in steps 1-4, so no case relies on how interest enters them.
 
 ## Notes
 

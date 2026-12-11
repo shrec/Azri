@@ -64,6 +64,7 @@ class Account:
         self.reserved = {}
         self.positions = {}
         self.debt = 0
+        self.carried = 0      # the interest remainder, in units of 1/10000000 USD
         self.status = "active"
         self.limits = {}      # sym -> position limit; a sym without one has no limit
 
@@ -79,6 +80,7 @@ class Exchange:
         self.clock = 0
         self.fees = 0         # USD collected
         self.supply = {}      # asset -> deposits + borrows - withdrawals - repays
+        self.interest = 0     # the borrow interest rate: basis points per 1,000 time units
 
 
 def opposite(side):

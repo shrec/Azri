@@ -60,6 +60,7 @@ struct Account {
     std::map<std::string, Int> positions;
     std::map<std::string, Int> limits;  // sym -> position limit; a sym without one has none
     Int debt = 0;
+    Int carried = 0;  // the interest remainder, in units of 1/10000000 USD
     std::string status = "active";
 };
 
@@ -73,6 +74,7 @@ struct Exchange {
     Int clock = 0;
     Int fees = 0;                        // USD collected
     std::map<std::string, Int> supply;  // asset -> deposits + borrows - withdrawals - repays
+    Int interest = 0;                    // the borrow interest rate: basis points per 1,000 time units
 };
 
 bool is_open(const std::string& status);     // new, stop-waiting, resting, partially-filled

@@ -86,9 +86,36 @@ std::optional<std::string> set_phase(Exchange& ex, Instrument& inst, const std::
     return std::nullopt;
 }
 
+namespace {
+
+constexpr Int interest_unit = 10000000;  // 10000 basis points * 1,000 time units
+
+// Accrues the borrow interest of every account over `elapsed` time, in name order. The
+// exact total debt*rate*elapsed + carried is computed without a wide integer: with
+// a = rate*elapsed = ah*unit + al and debt = dh*unit + dl, it is
+// unit * (debt*ah + dh*al) + dl*al + carried, and every term fits in 64 bits while no
+// debt exceeds 10^15.
+void accrue_interest(Exchange& ex, Int elapsed, Lines& out) {
+    const Int ah = ex.interest * elapsed / interest_unit;
+    const Int al = ex.interest * elapsed % interest_unit;
+    for (auto& [name, acct] : ex.accounts) {
+        const Int low = (acct.debt % interest_unit) * al + acct.carried;
+        const Int accrued = acct.debt * ah + (acct.debt / interest_unit) * al + low / interest_unit;
+        acct.carried = low % interest_unit;
+        acct.debt += accrued;
+        if (accrued > 0) {
+            out.push_back("interest " + name + " " + std::to_string(accrued));
+        }
+    }
+}
+
+}  // namespace
+
 void advance_clock(Exchange& ex, Int time, Lines& out) {
+    const Int elapsed = time - ex.clock;
     ex.clock = time;
     out.push_back("clock " + std::to_string(time));
+    accrue_interest(ex, elapsed, out);
     for (auto& [id, order] : ex.orders) {
         if (is_open(order.status) && order.expire > 0 && order.expire <= time) {
             close_order(ex, order, "expired");

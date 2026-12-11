@@ -27,6 +27,7 @@ constexpr Bounds time_bounds{0, 1000000000};
 constexpr Bounds expire_bounds{1, 1000000000};
 constexpr Bounds peg_bounds{0, 1000000};
 constexpr Bounds limit_bounds{0, 1000000};
+constexpr Bounds rate_bounds{0, 10000};
 
 // A refused command; its reason is the text of the error line.
 struct Refused {
@@ -54,6 +55,7 @@ const std::map<std::string, Usage> usages{
     {"cancel", {"cancel <id>", 2, 2}},
     {"amend", {"amend <id> <qty> <price>", 4, 4}},
     {"clock", {"clock <time>", 2, 2}},
+    {"interest", {"interest <bps>", 2, 2}},
     {"snapshot", {"snapshot <name>", 2, 2}},
     {"restore", {"restore <name>", 2, 2}},
     {"book", {"book <sym>", 2, 2}},
@@ -420,6 +422,11 @@ void cmd_clock(Session& session, const Args& args, Lines& out) {
     advance_clock(session.ex, time, out);
 }
 
+void cmd_interest(Session& session, const Args& args, Lines& out) {
+    session.ex.interest = number(args[0], rate_bounds);
+    out.push_back("ok");
+}
+
 void cmd_snapshot(Session& session, const Args& args, Lines& out) {
     const std::string name = snapshot_name(args[0]);
     session.snapshots[name] = session.ex;
@@ -465,6 +472,7 @@ void dispatch(Session& session, const std::string& name, const Args& args, Lines
         {"amend", cmd_amend},           {"clock", cmd_clock},     {"snapshot", cmd_snapshot},
         {"restore", cmd_restore},
         {"limit", cmd_limit},
+        {"interest", cmd_interest},
     };
     if (name == "buy" || name == "sell") {
         cmd_order(session, name, args, out);

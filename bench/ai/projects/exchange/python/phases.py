@@ -65,10 +65,28 @@ def set_phase(ex, inst, phase, out):
     return None
 
 
+INTEREST_UNIT = 10000000  # 10000 basis points * 1,000 time units
+
+
+def accrue_interest(ex, elapsed, out):
+    """Accrues the borrow interest of every account over `elapsed` time, in name order."""
+    for name in sorted(ex.accounts):
+        acct = ex.accounts[name]
+        total = acct.debt * ex.interest * elapsed + acct.carried
+        accrued = total // INTEREST_UNIT
+        acct.carried = total - accrued * INTEREST_UNIT
+        acct.debt += accrued
+        if accrued > 0:
+            out.append(f"interest {name} {accrued}")
+
+
 def advance_clock(ex, time, out):
-    """Sets the clock; every open order whose expiry has come expires, in id order."""
+    """Sets the clock; the interest accrues, then every open order whose expiry has come
+    expires, in id order."""
+    elapsed = time - ex.clock
     ex.clock = time
     out.append(f"clock {time}")
+    accrue_interest(ex, elapsed, out)
     for oid in sorted(ex.orders):
         order = ex.orders[oid]
         if order.status in OPEN and 0 < order.expire <= time:
