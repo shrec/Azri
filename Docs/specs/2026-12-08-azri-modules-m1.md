@@ -176,3 +176,18 @@ M1-2 depends on M1-1; M1-3 and M1-4 depend on M1-2; M1-5 can run beside M1-3; M1
 - D8 and D9 are predictions about what an agent reads. `scale-1` reports, per AZRI step, how often the interface view and `explain` are called and the bytes of source read. A tool no arm calls is a candidate for removal, not for a place in the reference.
 - D12 is a prediction about start-up. The benchmark program has 10 modules and about 5,000 lines, with the same program in Python beside it; its `entry main` returns at once. Measured: the time from the command to the return of `main`, for `azri run` cold (no cache), `azri run` warm, and `python main.py` warm (with its `__pycache__`). If warm `azri run` is slower than warm Python, D12 is revisited (what the artifact holds, what a warm run reads) before M1 is closed.
 - None of these thresholds changes H-LH1–6 or their verdict.
+
+**Result of the start-up benchmark** (2026-12-11, `Docs/measurements/2026-12-11-m1-6-startup.md`; release build, median of 15 runs):
+
+| run | time |
+|---|---|
+| `azri run` cold | 0.124 s |
+| `azri run` warm | 0.047 s |
+| `azri run` partial, one private body edited | 0.106 s |
+| `python main.py` warm | 0.108 s |
+
+D12 holds: warm `azri run` is 2.3 times faster than warm Python.
+
+The partial row is level with warm Python, so the single lowered image stays. Per-module artifacts would come back only if a larger program puts the partial row above warm Python.
+
+All six M1 cards are done. The D2, D3, D8 and D9 rows wait for the S2 runs.
