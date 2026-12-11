@@ -189,6 +189,43 @@ std::string case_name(std::uint64_t seed, std::size_t step, std::size_t index) {
            std::to_string(index);
 }
 
+std::vector<std::string> names_of(const std::vector<Case>& cases) {
+    std::vector<std::string> names;
+    for (const Case& item : cases) {
+        names.push_back(item.name);
+    }
+    return names;
+}
+
+std::vector<std::string> sorted(std::vector<std::string> names) {
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+// `base` followed by `more`.
+std::vector<std::string> then(std::vector<std::string> base, const std::vector<std::string>& more) {
+    base.insert(base.end(), more.begin(), more.end());
+    return base;
+}
+
+// The name of the case on a line of a case file.
+std::string name_of(const std::string& line) {
+    std::string error;
+    const std::optional<std::vector<Case>> parsed = azri::ai::parse_cases("[" + line + "]", &error);
+    REQUIRE_MESSAGE(parsed.has_value(), error);
+    return parsed->front().name;
+}
+
+// The chains of the corpus under `root`, loaded without a single error.
+std::vector<azri::ai::Chain> loaded_chains(const fs::path& root) {
+    std::vector<std::string> errors;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    REQUIRE(corpus.has_value());
+    std::vector<azri::ai::Chain> chains = azri::ai::load_chains(root, *corpus, &errors);
+    CHECK(errors.empty());
+    return chains;
+}
+
 }  // namespace
 
 TEST_CASE("gen-cases generates a script from its arguments alone") {
@@ -301,10 +338,22 @@ TEST_CASE("gen-cases writes the same bytes for the same arguments, also on a rer
 TEST_CASE("gen-cases keeps hand-written cases byte for byte and ends every script in audit") {
     const Standard& run = standard();
     REQUIRE(run.outcome.code == 0);
+    // The fixture files repeat the carried cases; the command writes a step's own hand-written
+    // cases only: the lines of the fixture file without the carried ones (the project's
+    // cases.json for step 1, then every hand-written case of the step before).
+    std::vector<std::string> carried = names_of(cases_of(fixture() / "projects" / "gen" / "cases.json"));
     for (std::size_t step = 1; step <= step_count; ++step) {
         const fs::path before = step_dir(fixture(), step) / "hidden.json";
         const fs::path after = step_dir(run.root, step) / "hidden.json";
-        CHECK(hand_lines(text_of(after)) == hand_lines(text_of(before)));
+        std::vector<std::string> own;
+        for (const std::string& line : hand_lines(text_of(before))) {
+            if (std::find(carried.begin(), carried.end(), name_of(line)) == carried.end()) {
+                own.push_back(line);
+            }
+        }
+        CHECK(own.size() < hand_lines(text_of(before)).size());
+        CHECK(hand_lines(text_of(after)) == own);
+        carried = then(carried, names_of(cases_of(before)));
         std::size_t made = 0;
         for (const Case& item : cases_of(after)) {
             if (!item.name.starts_with("gen-")) {
@@ -345,9 +394,13 @@ TEST_CASE("gen-cases skips a script on which the two references disagree and rep
 TEST_CASE("gen-cases retires a carried case whose output a step changes and adds it again") {
     const Standard& run = standard();
     REQUIRE(run.outcome.code == 0);
+    // The files obey the chain format; step 3 is read as the loader gives it: carried
+    // cases are not in the file, so the full hidden set is the loaded one.
+    const std::vector<azri::ai::Chain> chains = loaded_chains(run.root);
+    REQUIRE(chains.size() == 1);
     const std::vector<Case> hidden1 = cases_of(step_dir(run.root, 1) / "hidden.json");
     const std::vector<Case> hidden2 = cases_of(step_dir(run.root, 2) / "hidden.json");
-    const std::vector<Case> hidden3 = cases_of(step_dir(run.root, 3) / "hidden.json");
+    const std::vector<Case>& hidden3 = chains.front().steps[2].task.hidden;
     const std::vector<std::string> made = generated_names(hidden1);
     REQUIRE_FALSE(made.empty());
     // Step 1 carries only hand-written cases; step 2 changes `show`, which every script
@@ -373,11 +426,269 @@ TEST_CASE("gen-cases retires a carried case whose output a step changes and adds
             CHECK(find_case(hidden3, name) != nullptr);
         }
     }
-    // The files obey the chain format: every carried case is kept or retired (gate 8).
+}
+
+TEST_CASE("gen-cases writes only the step's own cases and the loaded sets are the explicit ones") {
+    const Standard& run = standard();
+    REQUIRE(run.outcome.code == 0);
+    const std::vector<azri::ai::Chain> chains = loaded_chains(run.root);
+    REQUIRE(chains.size() == 1);
+    REQUIRE(chains.front().steps.size() == step_count);
+    std::vector<std::string> explicit_gen;  // the generated cases of the step before
+    for (std::size_t step = 1; step <= step_count; ++step) {
+        CAPTURE(step);
+        // New scripts the two references agree on (the others have `echo`), and the
+        // carried generated cases that step 2 re-adds as `-s2` because it changes `show`.
+        std::vector<std::string> own_gen;
+        std::vector<std::string> carried_gen;
+        for (const std::string& name : explicit_gen) {
+            (step == 2 ? own_gen : carried_gen).push_back(step == 2 ? name + "-s2" : name);
+        }
+        for (std::size_t index = 1; index <= case_count; ++index) {
+            const std::string script =
+                azri::ai::generate_script(run.grammar, run.seed, step, index - 1, command_count);
+            if (!has_echo(script)) {
+                own_gen.push_back(case_name(run.seed, step, index));
+            }
+        }
+        // The explicit form: every hand-written case of the fixture's file (it repeats the
+        // carried ones) and every generated case of the step, own or carried.
+        std::vector<std::string> expected = then(own_gen, carried_gen);
+        for (const Case& item : cases_of(step_dir(fixture(), step) / "hidden.json")) {
+            expected.push_back(item.name);
+        }
+        const azri::ai::ChainStep& loaded = chains.front().steps[step - 1];
+        CHECK(sorted(names_of(loaded.task.hidden)) == sorted(expected));
+        // The file holds the own cases only: no carried name, the own generated cases all.
+        const std::vector<Case> file = cases_of(step_dir(run.root, step) / "hidden.json");
+        for (const Case& item : file) {
+            CAPTURE(item.name);
+            CHECK(std::find(loaded.carried.begin(), loaded.carried.end(), item.name) ==
+                  loaded.carried.end());
+        }
+        CHECK(sorted(generated_names(file)) == sorted(own_gen));
+        explicit_gen = then(own_gen, carried_gen);
+    }
+}
+
+// ---- The implicit carry of chains.hpp, on a chain `carry` over the project sum of
+// tests/ai_fixtures/, written to the scratch directory (no build). A step's hidden.json
+// holds its own cases; its first case is the visible one.
+
+namespace {
+
+fs::path sum_fixtures() {
+    return azri::ai::utf8_path(AZRI_SOURCE_DIR "/tests/ai_fixtures");
+}
+
+std::string case_text(const std::string& name, const std::string& out = "x") {
+    return "{\"name\": \"" + name + "\", \"args\": [\"" + name +
+           "\"], \"files\": {}, \"stdout\": \"" + out + "\\n\", \"exit\": 0}";
+}
+
+std::string array_text(const std::vector<std::string>& cases) {
+    std::string text = "[\n";
+    for (std::size_t at = 0; at < cases.size(); ++at) {
+        text += "  " + cases[at] + (at + 1 < cases.size() ? ",\n" : "\n");
+    }
+    return text + "]\n";
+}
+
+struct CarryStep {
+    std::vector<std::string> hidden;  // the case texts of hidden.json
+    std::string retire;               // the text of retire.json, "" for no file
+};
+
+// Step k with three own cases s<k>a, s<k>b, s<k>c.
+CarryStep plain_step(std::size_t k) {
+    const std::string name = "s" + std::to_string(k);
+    return CarryStep{{case_text(name + "a"), case_text(name + "b"), case_text(name + "c")}, ""};
+}
+
+// The corpus root with the chain `carry` of `steps` steps.
+fs::path carry_corpus(const azri_test::ScratchDir& scratch, const std::string& folder,
+                      const std::vector<CarryStep>& steps) {
+    const fs::path root = scratch.path() / folder;
+    fs::create_directories(root / "tasks");
+    fs::copy(sum_fixtures() / "projects", root / "projects", fs::copy_options::recursive);
+    std::string ids;
+    for (std::size_t k = 1; k <= steps.size(); ++k) {
+        const std::string id = "carry-" + std::to_string(k);
+        const fs::path dir = root / "chains/carry" / id;
+        const CarryStep& step = steps[k - 1];
+        fs::create_directories(dir / "ref");
+        REQUIRE(azri::ai::write_file(dir / "task.json",
+                                     "{\"id\": \"" + id + "\", \"kind\": \"brownfield\", "
+                                     "\"project\": \"sum\", \"category\": \"feature\", "
+                                     "\"prompt\": \"p\"}\n"));
+        REQUIRE(azri::ai::write_file(dir / "visible.json", array_text({step.hidden.front()})));
+        REQUIRE(azri::ai::write_file(dir / "hidden.json", array_text(step.hidden)));
+        if (!step.retire.empty()) {
+            REQUIRE(azri::ai::write_file(dir / "retire.json", step.retire));
+        }
+        for (const char* source : {"main.azr", "main.py", "main.cpp"}) {
+            REQUIRE(azri::ai::write_file(dir / "ref" / (std::string(source) + ".edits"), "x\n"));
+        }
+        ids += (k == 1 ? "\"" : ", \"") + id + "\"";
+    }
+    REQUIRE(azri::ai::write_file(root / "chains/carry/chain.json",
+                                 "{\"id\": \"carry\", \"project\": \"sum\", \"steps\": [" + ids +
+                                     "]}\n"));
+    return root;
+}
+
+struct Loaded {
+    std::vector<azri::ai::Chain> chains;
     std::vector<std::string> errors;
-    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(run.root, &errors);
+};
+
+Loaded load_carry(const fs::path& root) {
+    Loaded loaded;
+    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &loaded.errors);
     REQUIRE(corpus.has_value());
-    const std::vector<azri::ai::Chain> chains = azri::ai::load_chains(run.root, *corpus, &errors);
-    CHECK(errors.empty());
-    CHECK(chains.size() == 1);
+    REQUIRE(loaded.errors.empty());
+    loaded.chains = azri::ai::load_chains(root, *corpus, &loaded.errors);
+    return loaded;
+}
+
+// The lines of the project's cases.json (carried_1), each one case, as written.
+std::vector<std::string> project_lines() {
+    std::vector<std::string> lines;
+    std::istringstream stream(text_of(sum_fixtures() / "projects/sum/cases.json"));
+    for (std::string line; std::getline(stream, line);) {
+        if (line.starts_with("  {")) {
+            lines.push_back(line.substr(2, line.size() - 2 - (line.ends_with(',') ? 1 : 0)));
+        }
+    }
+    return lines;
+}
+
+std::vector<std::string> project_names() {
+    std::vector<std::string> names;
+    for (const std::string& line : project_lines()) {
+        names.push_back(name_of(line));
+    }
+    return names;
+}
+
+}  // namespace
+
+TEST_CASE("load_chains: a step whose hidden.json lists only its own cases carries the rest implicitly") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    std::vector<CarryStep> steps{plain_step(1), plain_step(2), plain_step(3)};
+    // Step 3 retires s1b and adds it again with new content, after its other own cases.
+    steps[2].hidden.push_back(case_text("s1b-s3", "y"));
+    steps[2].retire = "[\"s1b\"]\n";
+    const Loaded loaded = load_carry(carry_corpus(scratch, "carry-implicit", steps));
+    CHECK(loaded.errors.empty());
+    REQUIRE(loaded.chains.size() == 1);
+    const std::vector<azri::ai::ChainStep>& chain = loaded.chains.front().steps;
+    REQUIRE(chain.size() == 3);
+    const std::vector<std::string> project = project_names();
+    const std::vector<std::string> step1 = then(project, {"s1a", "s1b", "s1c"});
+    const std::vector<std::string> step2 = then(step1, {"s2a", "s2b", "s2c"});
+    // The carried order, without the retired s1b, then the file's own cases.
+    const std::vector<std::string> step3 = then(
+        then(project, {"s1a", "s1c", "s2a", "s2b", "s2c"}), {"s3a", "s3b", "s3c", "s1b-s3"});
+    CHECK(names_of(chain[0].task.hidden) == step1);
+    CHECK(names_of(chain[1].task.hidden) == step2);
+    CHECK(names_of(chain[2].task.hidden) == step3);
+    CHECK(chain[0].carried == project);
+    CHECK(chain[1].carried == step1);
+    CHECK(chain[2].carried == step2);  // carried_{k+1} is the full set of step k
+    CHECK(chain[2].retire == std::vector<std::string>{"s1b"});
+    CHECK(chain[2].task.hidden.back().stdout_text == "y\n");
+    CHECK(chain[2].task.visible.size() == 1);
+}
+
+TEST_CASE("load_chains: an identical copy of a carried case is accepted and counted once") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    std::vector<CarryStep> steps{plain_step(1), plain_step(2), plain_step(3)};
+    steps[1].hidden.push_back(case_text("s1b"));  // the explicit form of the carried case
+    const Loaded loaded = load_carry(carry_corpus(scratch, "carry-copy", steps));
+    CHECK(loaded.errors.empty());
+    REQUIRE(loaded.chains.size() == 1);
+    const std::vector<azri::ai::ChainStep>& chain = loaded.chains.front().steps;
+    const std::vector<std::string> step2 =
+        then(then(project_names(), {"s1a", "s1b", "s1c"}), {"s2a", "s2b", "s2c"});
+    CHECK(names_of(chain[1].task.hidden) == step2);  // s1b once, at its carried place
+    CHECK(chain[2].carried == step2);
+}
+
+TEST_CASE("load_chains: a file that lists every carried case (the form before the implicit carry) stays valid") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    // Step 2 repeats every non-retired case of carried_2 and re-adds the retired s1b under
+    // its own name with new content, as the files written before the implicit carry do.
+    std::vector<std::string> hidden{case_text("s2a")};
+    for (const std::string& line : project_lines()) {
+        hidden.push_back(line);
+    }
+    for (const std::string& line : {case_text("s1a"), case_text("s1c"), case_text("s2b"),
+                                    case_text("s2c"), case_text("s1b", "re-added")}) {
+        hidden.push_back(line);
+    }
+    std::vector<CarryStep> steps{plain_step(1), CarryStep{hidden, "[\"s1b\"]\n"}, plain_step(3)};
+    const Loaded loaded = load_carry(carry_corpus(scratch, "carry-full", steps));
+    CHECK(loaded.errors.empty());
+    REQUIRE(loaded.chains.size() == 1);
+    const std::vector<azri::ai::ChainStep>& chain = loaded.chains.front().steps;
+    CHECK(names_of(chain[1].task.hidden) ==
+          then(then(project_names(), {"s1a", "s1c"}), {"s2a", "s2b", "s2c", "s1b"}));
+    CHECK(chain[1].task.hidden.back().stdout_text == "re-added\n");
+}
+
+TEST_CASE("load_chains reports a carried case that differs, a retired name in the file and an unknown retire") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    const struct {
+        const char* folder;
+        std::string retire;
+        std::string line;
+        const char* file;
+        std::string reason;
+    } bad[] = {
+        {"carry-differs", "", case_text("s1b", "changed"), "hidden.json",
+         "carried case 's1b' differs from the carried case and is not listed in retire.json"},
+        {"carry-retired", "[\"s1b\"]\n", case_text("s1b"), "hidden.json",
+         "case 's1b' is retired; add it again as 's1b-s2'"},
+        {"carry-unknown", "[\"nope\"]\n", case_text("s2d"), "retire.json",
+         "'nope' is not a case of the carried set"},
+    };
+    for (const auto& item : bad) {
+        std::vector<CarryStep> steps{plain_step(1), plain_step(2), plain_step(3)};
+        steps[1].hidden.push_back(item.line);
+        steps[1].retire = item.retire;
+        const fs::path root = carry_corpus(scratch, item.folder, steps);
+        const Loaded loaded = load_carry(root);
+        CAPTURE(item.folder);
+        CHECK(loaded.chains.empty());
+        CHECK(loaded.errors ==
+              std::vector<std::string>{azri::ai::display_path(root / "chains/carry/carry-2" /
+                                                              item.file) +
+                                       ": " + item.reason});
+    }
+}
+
+TEST_CASE("load_chains takes 11 and 12 steps and refuses 13") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    const std::size_t base = project_names().size();
+    for (const std::size_t count : {11U, 12U, 13U}) {
+        std::vector<CarryStep> steps;
+        for (std::size_t k = 1; k <= count; ++k) {
+            steps.push_back(plain_step(k));
+        }
+        const fs::path root = carry_corpus(scratch, "carry-" + std::to_string(count), steps);
+        const Loaded loaded = load_carry(root);
+        CAPTURE(count);
+        if (count == 13) {
+            CHECK(loaded.chains.empty());
+            CHECK(loaded.errors ==
+                  std::vector<std::string>{azri::ai::display_path(root / "chains/carry/chain.json") +
+                                           ": steps has 13 ids, not 3 to 12"});
+            continue;
+        }
+        CHECK(loaded.errors.empty());
+        REQUIRE(loaded.chains.size() == 1);
+        REQUIRE(loaded.chains.front().steps.size() == count);
+        CHECK(loaded.chains.front().steps.back().task.hidden.size() == base + 3 * count);
+    }
 }

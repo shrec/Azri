@@ -23,7 +23,7 @@ The mix is fixed by S2 §3 and was fixed before any step was written: 3 cross-cu
 
 The task categories are `feature` for CC, IF and RQ, `bugfix` for BF and `refactor` for RC.
 
-**Open prerequisite for S2-3.** `chain.json` holds 3 to 10 steps (`load_chains`, `bench/ai/chains.hpp`; gate 7). Steps 1-4 fit. The twelve steps of the plan need the limit raised to 12 before steps 11 and 12 are added.
+**Prerequisites for S2-3 (done).** `chain.json` holds 3 to 12 steps (`load_chains`, `bench/ai/chains.hpp`; gate 7), enough for the twelve steps of the plan, and the carry of hidden cases is implicit (see below), so steps 5-12 list their own cases only: with every carried case repeated, `hidden.json` of step 4 was 1,384,733 bytes (measured 2026-12-11; step 12 would be about 4 MB), more than a worker can write or a review packet (256 KiB) can hold.
 
 ## Steps 1-4 (S2-2)
 
@@ -34,7 +34,7 @@ The task categories are `feature` for CC, IF and RQ, `bugfix` for BF and `refact
 | 3 | IF, feature | `buy`, `sell` (the `mtl` price) | `amend`, `cancel`, `phase` (auction rejection, the resume of a halt), stop triggers, `clock` (expire), `owner`, `fees`, `withdraw`, `book`, `order`, `portfolio` |
 | 4 | RC, refactor | `history` | every command that changes a status: `buy`, `sell`, `cancel`, `amend`, `clock`, `phase`, `snapshot`, `restore`, liquidation after `borrow` and trades, self-trade prevention, fill-or-kill, stop triggers, `mtl` |
 
-Each step has 2 visible cases and 20 more hidden cases; every hidden case script ends with `audit`, and at least 8 of each step's hidden cases reach commands its prompt does not name. Each step's `hidden.json` also carries every case of the step before it (step 1: the project's `cases.json`) unchanged. No step of 1-4 changes a carried case, so none has a `retire.json`.
+Each step has 2 visible cases and 20 more hidden cases; every hidden case script ends with `audit`, and at least 8 of each step's hidden cases reach commands its prompt does not name. The carry is implicit (`bench/ai/chains.hpp`): a step's `hidden.json` holds the step's own cases only (new cases, and `<name>-s<k>` for each case it retires), and the loader gives the step the hidden set of the step before it (step 1: the project's `cases.json`) without the retired names, then the file's cases. The files of steps 1-4 written before this rule still repeat every carried case, which the loader accepts and counts once; the manager's `gen-cases` run on the host after accept writes the own cases only and shrinks them. No step of 1-4 changes a hand-written carried case; the generated cases that step 2 retires are in its `retire.json`.
 
 Each rule a step adds is stated once in the header comment of `commands.py` and `commands.hpp`, with the same text in both:
 - step 1: the paragraph of `owner` under COMMANDS;

@@ -23,7 +23,7 @@ namespace {
 using azri::Json;
 
 constexpr std::size_t min_steps = 3;
-constexpr std::size_t max_steps = 10;
+constexpr std::size_t max_steps = 12;
 
 using Errors = std::vector<std::string>;
 
@@ -142,58 +142,87 @@ struct Finding {
     std::string reason;
 };
 
-// Gate 8, the carried-case rule: the first violation, if any. Every retired name
-// is a case of carried_k, and every other case of carried_k is in `hidden`
-// with identical content.
-std::optional<Finding> check_carried(const std::vector<Case>& carried,
-                                     const std::vector<Case>& hidden,
-                                     const std::vector<std::string>& retire) {
+bool is_retired(const std::vector<std::string>& retire, const std::string& name) {
+    return std::find(retire.begin(), retire.end(), name) != retire.end();
+}
+
+// Gate 8, the carry rule: the first violation, if any. Every retired name is a case
+// of carried_k, an own case (the content of hidden.json) with the name of a carried case
+// is identical to it, and a retired name is not in the file: the case comes back as
+// "<n>-s<k>". The files written before the implicit carry list every non-retired
+// carried case (the full form) and re-add a retired case under its name: they stay valid.
+std::optional<Finding> check_carried(const std::vector<Case>& carried, const std::vector<Case>& own,
+                                     const std::vector<std::string>& retire, std::size_t number) {
     for (const std::string& name : retire) {
         if (find_case(carried, name) == nullptr) {
             return Finding{"retire.json", "'" + name + "' is not a case of the carried set"};
         }
     }
-    for (const Case& before : carried) {
-        if (std::find(retire.begin(), retire.end(), before.name) != retire.end()) {
-            continue;
+    const bool full_form = std::all_of(carried.begin(), carried.end(), [&](const Case& item) {
+        return is_retired(retire, item.name) || find_case(own, item.name) != nullptr;
+    });
+    for (const Case& item : own) {
+        if (is_retired(retire, item.name)) {
+            if (full_form) {
+                continue;
+            }
+            return Finding{"hidden.json", "case '" + item.name + "' is retired; add it again as '" +
+                                              item.name + "-s" + std::to_string(number) + "'"};
         }
-        const Case* now = find_case(hidden, before.name);
-        if (now == nullptr) {
-            return Finding{"hidden.json", "carried case '" + before.name + "' is missing"};
-        }
-        if (!same_case_content(before, *now)) {
+        const Case* before = find_case(carried, item.name);
+        if (before != nullptr && !same_case_content(*before, item)) {
             return Finding{"hidden.json",
-                           "carried case '" + before.name +
+                           "carried case '" + item.name +
                                "' differs from the carried case and is not listed in retire.json"};
         }
     }
     return std::nullopt;
 }
 
-// One step directory. `carried` is carried_k, unknown (nullopt) when the step
-// before it could not be read. Violations are appended to `errors`; the step is
-// returned whenever its task could be read, so the next step still has its carried set.
+// The step's hidden set: carried_k without the retired names, in carried order, then
+// the own cases of hidden.json except identical copies of carried cases.
+std::vector<Case> full_hidden(const std::vector<Case>& carried, std::vector<Case>& own,
+                              const std::vector<std::string>& retire) {
+    std::vector<Case> full;
+    for (const Case& item : carried) {
+        if (!is_retired(retire, item.name)) {
+            full.push_back(item);
+        }
+    }
+    for (Case& item : own) {
+        if (find_case(carried, item.name) == nullptr || is_retired(retire, item.name)) {
+            full.push_back(std::move(item));
+        }
+    }
+    return full;
+}
+
+// One step directory, step `number` (from 1). `carried` is carried_k, unknown (nullopt)
+// when the step before it could not be read. Violations are appended to `errors`; the step
+// is returned whenever its task could be read, so the next step still has its carried set.
+// Its task.hidden is the full hidden set (carried_k minus retired, then the own cases).
 // The chain's project forms per language say which reference files the step has
 // (ref/main.<ext>.edits or ref/<lang>/), and its languages which languages have one.
 std::optional<ChainStep> load_step(const fs::path& dir, const Chain& chain, const Corpus& corpus,
                                    const std::optional<std::vector<Case>>& carried,
-                                   Errors& errors) {
+                                   std::size_t number, Errors& errors) {
     std::optional<Task> task = load_chain_step_task(dir, corpus.projects, chain.project, errors);
     if (!task) {
         return std::nullopt;
     }
     ChainStep step;
     step.task = std::move(*task);
-    if (read_retire(dir, step.retire, errors) && carried) {
+    const bool retire_read = read_retire(dir, step.retire, errors);
+    if (carried) {
         if (const std::optional<Finding> finding =
-                check_carried(*carried, step.task.hidden, step.retire)) {
+                retire_read ? check_carried(*carried, step.task.hidden, step.retire, number)
+                            : std::nullopt) {
             report(errors, dir / finding->file, finding->reason);
         }
-    }
-    if (carried) {
         for (const Case& item : *carried) {
             step.carried.push_back(item.name);
         }
+        step.task.hidden = full_hidden(*carried, step.task.hidden, step.retire);
     }
     for (const Lang lang : langs_of(chain.langs)) {
         const std::size_t index = static_cast<std::size_t>(lang);
@@ -248,19 +277,20 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
     }
     // carried_1 is the project's cases.json (a valid project's file always parses).
     std::optional<std::vector<Case>> carried = load_case_file(chain.project_dir / "cases.json", &error);
-    for (const std::string& step_id : spec.steps) {
+    for (std::size_t at = 0; at < spec.steps.size(); ++at) {
+        const std::string& step_id = spec.steps[at];
         const fs::path step_dir = dir / utf8_path(step_id);
         if (!dir_exists(step_dir)) {
             report(errors, chain_json, "step '" + step_id + "' is not a subdirectory");
             carried.reset();
             continue;
         }
-        std::optional<ChainStep> step = load_step(step_dir, chain, corpus, carried, errors);
+        std::optional<ChainStep> step = load_step(step_dir, chain, corpus, carried, at + 1, errors);
         if (!step) {
             carried.reset();
             continue;
         }
-        carried = step->task.hidden;
+        carried = step->task.hidden;  // the full set of the step, carried_{k+1}
         chain.steps.push_back(std::move(*step));
     }
     if (errors.size() != before) {

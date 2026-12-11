@@ -70,15 +70,15 @@ bench/ai/chains/<c>/<c>-<k>/ref/main.{azr,py,cpp}.edits
 bench/ai/chains/<c>/<c>-<k>/retire.json       optional: names of carried cases this step changes
 ```
 
-- `chain.json` has exactly the keys `id` (the directory name), `project` (an existing project) and `steps` (3 to 10 step ids, each `<c>-<k>` with k = 1, 2, ... in order, each a subdirectory).
+- `chain.json` has exactly the keys `id` (the directory name), `project` (an existing project) and `steps` (3 to 12 step ids, each `<c>-<k>` with k = 1, 2, ... in order, each a subdirectory).
 - **State.** `state_0` is the project's program; `state_k` is `state_{k-1}` with step k's reference edits applied, per language. A step's edits apply to `state_{k-1}`, never to the project.
-- **Carried cases.** `carried_1` is the project's `cases.json`; `carried_k` (k > 1) is step k-1's `hidden.json`. Step k's `hidden.json` must contain every case of `carried_k` with identical content, except the names in its `retire.json` (a JSON array of names, each present in `carried_k`); a retired case may reappear under the same name with its new expectation, and the prompt states that change.
+- **Carried cases (implicit carry).** `carried_1` is the project's `cases.json`; `carried_k` (k > 1) is the full hidden set of step k-1. Step k's `hidden.json` holds the step's own cases only: its new cases, and `<name>-s<k>` for each case it retires (the names in its `retire.json`, a JSON array of names, each present in `carried_k`). The hidden set of step k, the one `run`, `test`, `validate` and gate 9 use, is `carried_k` without the retired names, in carried order, followed by the cases of `hidden.json`, and it is `carried_{k+1}`. A case of the file with the name and the identical content of a non-retired carried case is accepted and counted once; with other content it is an error, and so is a retired name in the file (it comes back as `<name>-s<k>`, and the prompt states that change). A carried case that the file leaves out is carried. Exception, so that the chains written before this rule stay valid (stock-chain-2 and stackvm-chain-2 re-add their retired cases under the same name): a `hidden.json` that lists every non-retired carried case may also list a retired name, with its new content. Before this rule every `hidden.json` repeated all of `carried_k` (exchange-chain-4 had 1.38 MB, measured 2026-12-11), which no worker can write and no review packet can hold.
 - Chain steps are not tasks: `bench/ai/tasks` is unchanged and a plain `run` never schedules a step.
 
 ## Validate gates (added)
 
 7. `chain.json` is valid as above, and every step's `task.json` is a valid brownfield task of the chain's project with `id` equal to its directory name.
-8. Per step: gate 3 (visible within hidden, at least 2 more hidden cases), and the carried-case rule above.
+8. Per step: gate 3 (visible within hidden, at least 2 more hidden cases; both on the cases of the step's own `hidden.json`), and the carried-case rule above.
 9. Per chain and language, for k = 1..n: `state_{k-1}` fails at least one hidden case of step k, and `state_k` builds and passes every hidden case of step k. Every `state_k` has at most 2000 lines in every language and at most 760 lines in `main.azr` (the line budget under Rules for the steps); otherwise the step's edits path gets `invalid <step edits path>: state_<k> main.azr has <N> lines, more than 760` (for the other languages `state_<k> main.<ext> has <N> lines, more than 2000`). The state is still built and run.
 
 A failing chain prints `invalid <path>: <reason>` lines like the other gates, one per step and language. Success prints `<n> projects, <m> tasks, <c> chains valid`.

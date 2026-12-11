@@ -13,7 +13,10 @@
 //
 // state_0 is the project's program; state_k is state_{k-1} with step k's edits
 // and new files applied, per language (program.hpp). carried_1 is the project's
-// cases.json, carried_k is step k-1's hidden.json. Text files are read with each
+// cases.json, carried_k is step k-1's hidden set. A step's hidden.json holds the step's
+// own cases only: its new cases and `<name>-s<k>` for each case it retires. The hidden
+// set of step k is carried_k without the retired names, in carried order, followed by the
+// cases of hidden.json; it is carried_{k+1}. Text files are read with each
 // \r\n replaced by \n.
 
 #include <array>
@@ -49,7 +52,7 @@ struct Chain {
     std::string project;  // an existing project
     std::filesystem::path dir;
     std::filesystem::path project_dir;
-    std::vector<ChainStep> steps;  // 3 to 10, step k at index k - 1
+    std::vector<ChainStep> steps;  // 3 to 12, step k at index k - 1
     std::array<ProgramForm, 3> forms{};  // the project's form per language, indexed by Lang
     // The project's languages (languages.json, tasks.hpp): a step has references, and
     // gate 9 checks states, in exactly these.
@@ -63,13 +66,19 @@ struct Chain {
 // chain that breaks a static rule is left out and each failing step is reported
 // in `errors` as "<path>: <reason>" (gates 7 and 8):
 //   chain.json is not exactly {id = directory name, project = a project of
-//   `corpus`, steps = 3 to 10 ids "<c>-<k>" in order, each a subdirectory};
+//   `corpus`, steps = 3 to 12 ids "<c>-<k>" in order, each a subdirectory};
 //   a step's task.json, visible.json, hidden.json or reference files break the
-//   task rules of load_corpus (gates 2 and 3), or the task is not a brownfield
-//   task of the chain's project;
+//   task rules of load_corpus (gates 2 and 3, which see the file's own cases), or
+//   the task is not a brownfield task of the chain's project;
 //   retire.json is not a JSON array of distinct names, or names a case that is
-//   not in carried_k; a case of carried_k is missing from the step's hidden.json
-//   or differs there without being retired.
+//   not in carried_k; hidden.json lists a retired name (the case is added again as
+//   "<n>-s<k>"), or a case of carried_k with different content that is not retired.
+// A carried case needs no entry in hidden.json (the carry is implicit): the step's
+// task.hidden, which `run`, `test`, `validate` and gate 9 use, is carried_k without the
+// retired names, in carried order, then the cases of hidden.json that are not carried
+// (a carried case listed there with identical content is accepted and counted once).
+// Exception, for the files written before the implicit carry: a hidden.json that lists
+// every non-retired carried case may also list a retired name, with its new content.
 std::vector<Chain> load_chains(const std::filesystem::path& root, const Corpus& corpus,
                                std::vector<std::string>* errors);
 

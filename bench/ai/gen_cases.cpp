@@ -516,9 +516,11 @@ bool read_retire_file(const fs::path& path, StepFiles& files, std::ostream& out)
     return true;
 }
 
-// The hand-written cases are the ones whose name does not start with `gen-`.
-bool read_step_files(const fs::path& dir, StepFiles& files, std::ostream& out) {
-    const fs::path hidden = dir / "hidden.json";
+// The hand-written cases are the ones whose name does not start with `gen-`; one named
+// like a carried case the step does not retire is a copy of it (the chain loader refuses
+// another) and is dropped. A retired name is kept, for the chain loader to judge.
+bool read_step_files(const ChainStep& step, StepFiles& files, std::ostream& out) {
+    const fs::path hidden = step.task.dir / "hidden.json";
     const std::optional<std::string> text = read_corpus_text(hidden);
     const std::optional<std::vector<std::string>> lines = text ? case_lines(*text) : std::nullopt;
     if (!lines) {
@@ -531,11 +533,14 @@ bool read_step_files(const fs::path& dir, StepFiles& files, std::ostream& out) {
         if (!parsed) {
             return refuse(out, hidden, error);
         }
-        if (!parsed->front().name.starts_with(generated_prefix)) {
+        const std::string& name = parsed->front().name;
+        if (!name.starts_with(generated_prefix) &&
+            (std::ranges::count(step.carried, name) == 0 ||
+             std::ranges::count(step.retire, name) != 0)) {
             files.hand.push_back(line);
         }
     }
-    return read_retire_file(dir / "retire.json", files, out);
+    return read_retire_file(step.task.dir / "retire.json", files, out);
 }
 
 // Why the two references' runs of one script differ; empty when they agree.
@@ -554,15 +559,14 @@ std::string disagreement(const CaseResult& python, const CaseResult& cpp) {
 }
 
 struct StepResult {
-    std::vector<Case> generated;       // the generated cases of the step's hidden.json
+    std::vector<Case> generated;       // every generated case of the step, carried on
+    std::vector<Case> own;             // those hidden.json holds: the new and the re-added
     std::vector<std::string> retired;  // carried names the step retires
-    std::size_t readded = 0;
-    std::size_t skipped = 0;
+    std::size_t readded = 0, skipped = 0;
 };
 
-// Sorts the outcomes of `scripts` into `result`: the first `old` are the carried cases
-// of the step before (with their old output), the others are new scripts. Prints the
-// scripts the references disagree on.
+// Sorts the outcomes of `scripts` into `result`: the first `old` are the carried cases of
+// the step before (with their old output), the others new scripts. Prints disagreements.
 void judge(std::size_t step, std::size_t old, const std::vector<Case>& scripts,
            const std::vector<CaseResult>& python, const std::vector<CaseResult>& cpp,
            StepResult& result, std::ostream& out) {
@@ -582,6 +586,9 @@ void judge(std::size_t step, std::size_t old, const std::vector<Case>& scripts,
             result.retired.push_back(scripts[index].name);
             kept.name += "-s" + std::to_string(step + 1);
             ++result.readded;
+        }
+        if (index >= old || kept.name != scripts[index].name) {
+            result.own.push_back(kept);  // a new case or a re-added one
         }
         result.generated.push_back(std::move(kept));
     }
@@ -627,7 +634,7 @@ bool build_state(const Setup& setup, std::size_t which, std::size_t step, const 
 // scripts, run on state_{step+1} of both references.
 bool run_step(const Setup& setup, std::size_t step, const std::vector<Case>& previous,
               StepFiles& files, StepResult& result) {
-    if (!read_step_files(setup.chain.steps[step].task.dir, files, setup.out)) {
+    if (!read_step_files(setup.chain.steps[step], files, setup.out)) {
         return false;
     }
     std::vector<Case> scripts = previous;
@@ -656,8 +663,7 @@ bool run_step(const Setup& setup, std::size_t step, const std::vector<Case>& pre
     return true;
 }
 
-// A file this command writes, or removes when the text is nullopt. Nothing is written
-// before every step has been built and run.
+// A file to write, or to remove when the text is nullopt; all after every step ran.
 using Write = std::pair<fs::path, std::optional<std::string>>;
 
 std::string array_text(const std::vector<std::string>& elements) {
@@ -668,11 +674,11 @@ std::string array_text(const std::vector<std::string>& elements) {
     return text + "]\n";
 }
 
-// The files of one step: hidden.json, and retire.json when this step changes it.
+// One step's files: hidden.json with its own cases only, retire.json when it changes.
 void add_writes(const fs::path& dir, const StepFiles& files, const StepResult& result,
                 std::vector<Write>& writes) {
     std::vector<std::string> cases = files.hand;
-    for (const Case& item : result.generated) {
+    for (const Case& item : result.own) {
         cases.push_back(case_json(item));
     }
     writes.emplace_back(dir / "hidden.json", array_text(cases));

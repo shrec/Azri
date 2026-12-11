@@ -17,6 +17,8 @@ Category mix: four `feature`, one `refactor`, one `bugfix` (the plan asks for at
 
 Gate 9 needs `state_{k-1}` to fail a hidden case of step k, so the refactor cannot be a pure no-op. Step 3 keeps all behaviour except one deliberate, stated change: the `ship` check was `quantity >= on hand`, which made shipping exactly the quantity on hand fail, while `damage` and `fill` already allowed it. With the shared function every caller uses `quantity > on hand`. No carried case pins the old behaviour, so step 3 has no `retire.json`; the only `retire.json` of the chain is step 2's.
 
+The files of this chain are in the form before the implicit carry (`bench/ai/chains.hpp`): each `hidden.json` repeats every carried case, and step 2 re-adds its retired case under the same name. The loader accepts that form (a file that lists every non-retired carried case may re-add a retired one under its name); a step written now lists its own cases only and adds a retired case as `<name>-s<k>`.
+
 The hidden journals avoid the places where the project programs disagree with `description.md` and that no step deliberately changes: `reorder` uses a strict `<` although the description says at or below the reorder point, so no journal puts an available quantity exactly on a reorder point. The two other disagreements are changed on purpose and stated in the prompts: `ship` of exactly the quantity on hand (step 3) and a `receive` larger than the quantity on order (step 4); journals of the earlier steps do not use them. A case therefore never pins behaviour that the prompts do not state.
 
 ## Cases

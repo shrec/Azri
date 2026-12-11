@@ -2,7 +2,7 @@
 
 The chain `stackvm-chain` of `Docs/plans/2026-12-08-azri-p3-long-horizon.md` (card LH-5): six brownfield steps on the project `stackvm`, in the LH-1 format (`Docs/measurements/2026-12-07-p3.md`, section Corpus). Step k starts from the program as step k-1 left it; `state_0` is the project program. The corpus is fixed once the card is accepted (hard-tier rule 6).
 
-Layout: `chain.json`, and per step `stackvm-chain-<k>/` with `task.json`, `visible.json` (1 case), `hidden.json`, `ref/main.{azr,py,cpp}.edits` and, where the step changes a carried case, `retire.json`.
+Layout: `chain.json`, and per step `stackvm-chain-<k>/` with `task.json`, `visible.json` (1 case), `hidden.json`, `ref/main.{azr,py,cpp}.edits` and, where the step changes a carried case, `retire.json`. The carry is implicit in the loader (`bench/ai/chains.hpp`): a `hidden.json` may list only its own cases. The files of this chain are in the earlier, full form (each repeats every carried case, and step 2 re-adds its retired cases under their names), which the loader still accepts; a step written now lists its own cases only and adds a retired case as `<name>-s<k>`.
 
 ## Steps
 

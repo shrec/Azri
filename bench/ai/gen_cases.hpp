@@ -97,18 +97,21 @@ struct GenOptions {
 // For each step of the chain, in order: builds state k of the Python and the C++
 // reference (build_program_files, as `validate` does), runs the carried generated
 // cases of step k - 1 and `count` new scripts on both, and rewrites the step's
-// hidden.json and retire.json:
+// hidden.json and retire.json. The carry of a chain is implicit (chains.hpp): hidden.json
+// holds only the step's own cases, the loaded hidden set of the step is the set carried
+// into it, without the retired names, followed by the file's cases:
 //  - hand-written cases (names that do not start with `gen-`) keep their text byte for
-//    byte; every earlier generated case is dropped and made again, so a rerun with the
-//    same arguments writes the same bytes;
+//    byte, except an unchanged copy of a carried case, which is dropped; every earlier
+//    generated case is dropped and made again, so a rerun with the same arguments writes
+//    the same bytes;
 //  - a new case is `gen-<seed>-<k>-<i>` (i from 1), kept only when both references
 //    print identical stdout and exit code; every other script prints
 //    `disagree <name>: <first differing line>` (`python timed out` and the like when a
 //    run could not finish) and is skipped; the prefix `gen-` is reserved;
-//  - a carried generated case whose state-k output is the same is kept as it is; one
-//    whose output changed is listed in retire.json and added again as `<name>-s<k>`
-//    with the new output; one on which the references now disagree is retired and
-//    reported;
+//  - a carried generated case whose state-k output is the same is kept as it is (and not
+//    written: it is carried); one whose output changed is listed in retire.json and added
+//    again as `<name>-s<k>` with the new output, which hidden.json holds; one on which
+//    the references now disagree is retired and reported;
 //  - retire.json keeps its hand-written entries and exists only while it has entries.
 // Nothing is written unless every step could be built and run. Prints one line
 // `step <k>: ...` per step. Returns 0 (also after disagreements), 1 when the chain,

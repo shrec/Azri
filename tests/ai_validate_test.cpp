@@ -262,6 +262,7 @@ TEST_CASE("load_chains reports each chain.json rule") {
     } chains[] = {
         {"not-object", "[]"},
         {"too-few", R"({"id": "too-few", "project": "sum", "steps": ["too-few-1", "too-few-2"]})"},
+        {"too-many", R"({"id": "too-many", "project": "sum", "steps": ["too-many-1", "too-many-2", "too-many-3", "too-many-4", "too-many-5", "too-many-6", "too-many-7", "too-many-8", "too-many-9", "too-many-10", "too-many-11", "too-many-12", "too-many-13"]})"},
         {"unknown-key", R"({"id": "unknown-key", "project": "sum", "extra": 1, "steps": []})"},
         {"wrong-id", R"({"id": "other", "project": "sum", "steps": []})"},
     };
@@ -276,7 +277,8 @@ TEST_CASE("load_chains reports each chain.json rule") {
     const fs::path dir = root / "chains";
     const std::vector<std::string> expected{
         azri::ai::display_path(dir / "not-object/chain.json") + ": chain.json must be an object",
-        azri::ai::display_path(dir / "too-few/chain.json") + ": steps has 2 ids, not 3 to 10",
+        azri::ai::display_path(dir / "too-few/chain.json") + ": steps has 2 ids, not 3 to 12",
+        azri::ai::display_path(dir / "too-many/chain.json") + ": steps has 13 ids, not 3 to 12",
         azri::ai::display_path(dir / "unknown-key/chain.json") + ": unknown key 'extra'",
         azri::ai::display_path(dir / "wrong-id/chain.json") +
             ": id must be the directory name 'wrong-id'",
@@ -293,8 +295,6 @@ TEST_CASE("validate reports each chain gate failure, the same on one worker and 
     // Gates 7 and 8 first, in chain order and step order; then gate 9 per chain and
     // language (azri, python, cpp), each unit's steps in order. sum-chain is valid.
     std::string expected;
-    expected += invalid_line(chains / "bad-carried/bad-carried-1/hidden.json",
-                             "carried case 'no-arguments' is missing");
     expected += invalid_line(chains / "bad-carried/bad-carried-2/retire.json",
                              "'no-such-case' is not a case of the carried set");
     expected += invalid_line(chains / "bad-carried/bad-carried-3/hidden.json",
