@@ -182,6 +182,10 @@ TEST_CASE("arm names round-trip") {
     CHECK(azri::ai::arm_name(Arm::azri_skel) == "azri-skel");
     CHECK(azri::ai::arm_name(Arm::azri_compact) == "azri-compact");
     CHECK_FALSE(azri::ai::parse_arm("azri").has_value());
+    // The retired arm of inferred-1: a record still names it, `run --arms` no longer takes it.
+    CHECK(azri::ai::parse_arm("azri-inferred") == Arm::azri_inferred);
+    CHECK_FALSE(azri::ai::parse_run_arm("azri-inferred").has_value());
+    CHECK(azri::ai::parse_run_arm("azri-compact") == Arm::azri_compact);
     CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
     CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);
 }
@@ -197,7 +201,7 @@ TEST_CASE("azri-skel is a known arm but not a default arm") {
     for (const Arm arm : azri::ai::all_arms) {
         CHECK(arm != Arm::azri_skel);
     }
-    CHECK((azri::ai::known_arms.size() == 7U));
+    CHECK((azri::ai::known_arms.size() == 6U));
     for (const Arm arm : azri::ai::known_arms) {
         CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
     }

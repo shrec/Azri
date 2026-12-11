@@ -25,16 +25,24 @@ std::string_view arm_name(Arm arm) {
     case Arm::azri_inferred:
         break;
     }
-    return "azri-inferred";
+    return "azri-inferred";  // retired: only the report names it
 }
 
-std::optional<Arm> parse_arm(std::string_view name) {
+std::optional<Arm> parse_run_arm(std::string_view name) {
     for (const Arm arm : known_arms) {
         if (arm_name(arm) == name) {
             return arm;
         }
     }
     return std::nullopt;
+}
+
+std::optional<Arm> parse_arm(std::string_view name) {
+    if (const std::optional<Arm> arm = parse_run_arm(name)) {
+        return arm;
+    }
+    return name == arm_name(Arm::azri_inferred) ? std::optional<Arm>(Arm::azri_inferred)
+                                                : std::nullopt;
 }
 
 Lang arm_lang(Arm arm) {
@@ -57,16 +65,11 @@ const std::string& reference_text(Arm arm, const RunSettings& settings) {
     if (arm == Arm::azri_compact) {
         return settings.compact_reference;
     }
-    if (arm == Arm::azri_inferred) {
-        return settings.inferred_reference;
-    }
     return settings.reference;
 }
 
-Environment arm_environment(Arm arm) {
-    if (arm == Arm::azri_inferred) {
-        return {{"AZRI_INFER", "on"}};
-    }
+// No arm sets a variable today; the retired azri-inferred was the only one.
+Environment arm_environment(Arm /*arm*/) {
     return {};
 }
 

@@ -168,47 +168,16 @@ void Checker::set_local(const void* declaring, const Type& type) {
     }
 }
 
-namespace {
-
-// C2: an INT literal, optionally negated, and nothing else (`0`, `-1`; not `(0)`, `-(1)`, `1 + 2`).
-bool is_bare_int(const ast::ExprPtr& value) {
-    if (!value) {
-        return false;
-    }
-    const ast::Expr* inner = value.get();
-    if (const auto* unary = std::get_if<ast::UnaryExpr>(&inner->node)) {
-        if (unary->op != ast::UnaryOp::negate || !unary->operand) {
-            return false;
-        }
-        inner = unary->operand.get();
-    }
-    return std::holds_alternative<ast::IntLiteral>(inner->node);
-}
-
-}  // namespace
-
-// §5.2: every `let` states its type (AZ-E0104, fix: the computed type). Under
-// `infer` (C2) a `let` without a type takes its initializer's type when that is
-// known without an expected type (exactly the cases whose AZ-E0104 has a fix) and
-// a bare INT literal is `Int64`; any other stays AZ-E0104 without a fix.
+// §5.2: every `let` states its type (AZ-E0104, fix: the computed type).
 void Checker::stmt_node(const ast::LetStmt& n, const ast::Stmt&) {
     Type type;
     if (n.type) {
         type = resolve_type(*n.type);
         check_value(n.value, type);
-    } else if (options_.infer && is_bare_int(n.value)) {
-        type = make_type(TypeTag::int64);
-        check_value(n.value, type);
     } else {
-        // A bare `hole` has no expected type here either: AZ-E0306 next to AZ-E0104
-        // (not under `infer`, where it stays AZ-E0104 alone like the other constructors).
-        const bool bare_hole = !options_.infer && n.value &&
-                               std::holds_alternative<ast::HoleExpr>(n.value->node);
+        // A bare `hole` has no expected type here either: AZ-E0306 next to AZ-E0104.
+        const bool bare_hole = n.value && std::holds_alternative<ast::HoleExpr>(n.value->node);
         type = expr_ptr(n.value, bare_hole ? nullptr : &error_);
-        if (options_.infer && !is_error(type)) {
-            set_local(&n, type);
-            return;
-        }
         std::optional<Fix> fix;
         if (!is_error(type)) {
             fix = insertion_fix("insert `: " + type_text(type) + "`",

@@ -74,7 +74,7 @@ Reply Workspace::skeleton(std::string_view file, std::string_view function,
         return refuse(loaded.prefix, outcome.refusal, refusal_details(file, outcome));
     }
     const std::string name(file);
-    const auto entry = std::make_shared<Entry>(analyze(name, outcome.text, check_options_));
+    const auto entry = std::make_shared<Entry>(analyze(name, outcome.text));
     const std::string changed = changed_items(loaded.entry.get(), *entry);
     const Reply stored = store(name, loaded.prefix, entry);
     if (!stored.ok) {

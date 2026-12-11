@@ -132,19 +132,12 @@ add_test(NAME azri_ai_run_fake_compact
     -DARM=azri-compact
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
 
-# And for azri-inferred (Docs/specs/2026-12-11-azri-inferred-c2.md §4): `--arms azri-inferred`
-# runs that arm and only that arm, its first message and reference_bytes carry
-# Docs/reference/azri-compact-inferred.md, and the fake model fails the run unless AZRI_INFER=on
-# is in its environment (the script sets the opposite check, AZRI_INFER unset, for every other arm).
-add_test(NAME azri_ai_run_fake_inferred
-  COMMAND "${CMAKE_COMMAND}"
-    "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
-    "-DFAKE=$<TARGET_FILE:azri_ai_fake_claude>"
-    "-DFIXTURES=${PROJECT_SOURCE_DIR}/tests/ai_fixtures"
-    "-DREFERENCE_DIR=${PROJECT_SOURCE_DIR}/Docs/reference"
-    "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/run_fake_inferred"
-    -DARM=azri-inferred
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_claude/run_fake.cmake")
+# azri-inferred was measured in inferred-1 and removed: `run --arms azri-inferred` is an
+# unknown arm like any other unknown name (the report still reads its records).
+add_test(NAME azri_ai_run_inferred_refused
+  COMMAND azri_ai_bench run --label check --claude none --arms azri-inferred)
+set_tests_properties(azri_ai_run_inferred_refused PROPERTIES
+  PASS_REGULAR_EXPRESSION "unknown arm 'azri-inferred'")
 
 # `run --reference <file>`: it replaces the reference of azri-text (azri-mvp.md here) and
 # never that of azri-compact; an unreadable or an empty value is a usage error (exit 2).

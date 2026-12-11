@@ -49,19 +49,18 @@ struct CheckResult {
 
 // The static check of `azri check`. A hole is a task there: AZ-H0001 (severity
 // `hole`), reported last and only for a program without errors, never an error.
-// `options` carries the experiment-only call rule (typecheck.hpp); the default is
-// the reference rule. One file on its own: its `use` lines are kept, never
-// followed (check_program follows them).
-CheckResult check_source(const SourceFile& source, const CheckOptions& options = {});
+// One file on its own: its `use` lines are kept, never followed (check_program
+// follows them).
+CheckResult check_source(const SourceFile& source);
 
 // The static check of `azri run`: check_source plus the run-only AZ-E0701
 // (no `entry main`), reported through report_missing_entry before the
 // ownership stage.
-CheckResult check_source_for_run(const SourceFile& source, const CheckOptions& options = {});
+CheckResult check_source_for_run(const SourceFile& source);
 
 // The static check of `azri test`. Like `azri run` (and unlike `azri check`) it
 // refuses a program with a hole: each hole is AZ-E0111, an error.
-CheckResult check_source_for_test(const SourceFile& source, const CheckOptions& options = {});
+CheckResult check_source_for_test(const SourceFile& source);
 
 // Which command a program check is for: `run` adds AZ-E0701 for the root, and
 // `run` and `test` refuse holes (AZ-E0111) where `check` lists them (AZ-H0001).
@@ -72,7 +71,7 @@ enum class CheckMode { check, run, test };
 // module keeps its own diagnostics, in report order; for a root without `use`
 // lines they are exactly those of check_source, check_source_for_run or
 // check_source_for_test.
-Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions& options = {});
+Program check_program(const SourceFile& root, CheckMode mode);
 
 // The stages of check_program over `program`, already loaded (load_program),
 // for the incremental check of `azri mcp` (M1-4). A module whose `reused` flag
@@ -80,8 +79,7 @@ Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions
 // complete check without errors; no stage runs on it again, and the modules
 // checked after it take its types as from a module checked in this run. A
 // `reused` of another size than `program.modules` reuses nothing.
-void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused,
-                          const CheckOptions& options = {});
+void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused);
 
 // What check_program_cached ran, in modules: `checked` went through every stage,
 // `context` only through the resolve and type stages.
@@ -98,6 +96,6 @@ struct CheckStats {
 // or hole stage and no diagnostic of its own. `context` of another size than
 // `program.modules` flags nothing. `stats` counts the modules per kind.
 void check_program_cached(Program& program, CheckMode mode, const std::vector<bool>& context,
-                          CheckStats& stats, const CheckOptions& options = {});
+                          CheckStats& stats);
 
 }  // namespace azri

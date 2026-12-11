@@ -59,8 +59,8 @@ struct FileState {
 FileState scan(const std::string& file, std::string text);
 
 // scan, then (when it parses and has no `use` line) the check of the file on
-// its own, under the call rule of `options` (typecheck.hpp; experiment only).
-FileState analyze(const std::string& file, std::string text, const CheckOptions& options = {});
+// its own.
+FileState analyze(const std::string& file, std::string text);
 
 // The rendered diagnostics of `state`.
 std::string diagnostics_text(const FileState& state);

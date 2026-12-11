@@ -20,9 +20,7 @@
 // content hash; a reader takes either only whole and only from the same build.
 // The cache changes how fast a run starts, never what it does: a missing,
 // unreadable, corrupt or inconsistent cache, one of another build, and a
-// directory that cannot be written each run the full check. Only a run with the
-// default check options (`infer` off) reads or writes a cache; any other runs as
-// with the cache disabled.
+// directory that cannot be written each run the full check.
 namespace azri {
 
 // What one build_program call did, in modules; the tests read it.
@@ -55,7 +53,7 @@ struct Build {
 // check_program of `root` for `mode`, then lower_program when the program has no
 // error and `want_module`, through the cache of `cache` when it is enabled. With
 // the cache off this is exactly check_program and lower_program.
-Build build_program(const SourceFile& root, CheckMode mode, const CheckOptions& options,
-                    const CacheConfig& cache, bool want_module);
+Build build_program(const SourceFile& root, CheckMode mode, const CacheConfig& cache,
+                    bool want_module);
 
 }  // namespace azri

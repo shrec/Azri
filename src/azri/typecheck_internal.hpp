@@ -87,7 +87,7 @@ struct ForeignCall {
 class Checker {
 public:
     Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-            DiagnosticSink& sink, const CheckOptions& = {}, const ModuleTypes* imports = nullptr);
+            DiagnosticSink& sink, const ModuleTypes* imports = nullptr);
     TypedProgram run();
 
 private:
@@ -230,9 +230,6 @@ private:
     // a file checked on its own.
     const ModuleTypes* imports_ = nullptr;
     std::optional<ForeignCall> foreign_call_;
-
-    // What the check is told besides the program; `infer` is the C2 experiment.
-    CheckOptions options_;
 };
 
 // The variants a match over `type` must cover: (display name, payload type).

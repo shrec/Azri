@@ -17,18 +17,12 @@
 
 #include <doctest.h>
 
-#include "azri/ast.hpp"
 #include "azri/cli.hpp"
-#include "azri/diag.hpp"
-#include "azri/format.hpp"
 #include "azri/graph_cache.hpp"
 #include "azri/image_codec.hpp"
-#include "azri/lexer.hpp"
 #include "azri/lower.hpp"
-#include "azri/parser.hpp"
 #include "azri/program.hpp"
 #include "azri/source.hpp"
-#include "azri/token.hpp"
 
 namespace {
 
@@ -75,16 +69,6 @@ std::string replace(std::string text, const std::string& from, const std::string
     return text.replace(at, from.size(), to);
 }
 
-// The canonical layout of `text` (reference §1.8), so a program written here is never
-// rejected for its layout; unchanged when it does not parse.
-std::string canonical(const std::string& text) {
-    const azri::SourceFile source("main.azr", text);
-    azri::DiagnosticSink sink;
-    const std::vector<azri::Token> tokens = azri::lex(source, sink);
-    const azri::ast::File tree = azri::parse(source, tokens, sink);
-    return sink.has_errors() ? text : azri::format_file(source, tree);
-}
-
 // Four modules: Main uses Mid and Tally, Mid uses Base. Main prints
 // Tally.bump(Mid.quad(5)), which is 21.
 const std::string base_text =
@@ -120,9 +104,8 @@ struct Outcome {
 };
 
 // One `azri <command> main.azr` of the program in `dir`, through the cache or not.
-// `infer` is the value of AZRI_INFER (null: unset, so a test needs no environment).
 Outcome run(const std::string& command, const Scratch& dir, bool cached,
-            const std::string& build_id = std::string(), const char* infer = nullptr) {
+            const std::string& build_id = std::string()) {
     Outcome outcome;
     std::ostringstream out;
     std::ostringstream err;
@@ -132,7 +115,7 @@ Outcome run(const std::string& command, const Scratch& dir, bool cached,
     cache.stats = &outcome.stats;
     const std::string path = dir.file("main.azr").generic_string();
     const std::vector<std::string_view> args{command, path};
-    outcome.code = azri::run_cli(args, out, err, infer, cache);
+    outcome.code = azri::run_cli(args, out, err, cache);
     outcome.out = out.str();
     outcome.err = err.str();
     return outcome;
@@ -399,65 +382,6 @@ TEST_CASE("graph cache: the image codec round-trips a linked program and refuses
     std::string flipped = bytes;
     flipped[0] = 'X';
     CHECK_FALSE(azri::decode_image(flipped).has_value());
-}
-
-namespace {
-
-// A `fn` that is not `pub` and omits its `effects:` clause: valid under AZRI_INFER=on,
-// AZ-E0102 under the reference rule (`off`).
-std::string omitted_effects_text() {
-    return canonical(
-        "module Main\n\nfn helper(amount: Int64) -> Int64\n{\n    return amount + 1\n}\n\n"
-        "entry main() -> ExitCode\neffects: io.stdout\n{\n"
-        "    let total: Int64 = helper(amount: 4)\n"
-        "    print(text: total.to_string())\n    return ExitCode.Success\n}\n");
-}
-
-}  // namespace
-
-TEST_CASE("graph cache: a run under AZRI_INFER=on neither reads nor writes the cache") {
-    // (a) A cached run with infer on writes nothing; a cached run with infer off is the
-    // uncached off run (AZ-E0102), whatever the on run did.
-    const Scratch dir("infer_on_first");
-    write_file(dir.file("main.azr"), omitted_effects_text());
-    const Outcome plain_on = run("run", dir, false, std::string(), "on");
-    const Outcome plain_off = run("run", dir, false);
-    CHECK(plain_on.code == 0);
-    CHECK(plain_on.out == "5\n");
-    CHECK(plain_off.code == 3);
-
-    const Outcome on = run("run", dir, true, std::string(), "on");
-    same_result(on, plain_on);
-    CHECK_FALSE(on.stats.hit);
-    CHECK_FALSE(on.stats.written);
-    CHECK_FALSE(fs::exists(dir.file(".azri")));
-
-    const Outcome off = run("run", dir, true);
-    same_result(off, plain_off);
-    CHECK_FALSE(off.stats.hit);
-    CHECK_FALSE(off.stats.written);
-    CHECK_FALSE(fs::exists(dir.file(".azri")));
-}
-
-TEST_CASE("graph cache: a cache written under the default options is not read under infer on") {
-    // (b) The reverse: a clean cached off run writes the cache, then a cached on run does
-    // not hit it and prints what the uncached on run prints.
-    const Scratch dir("infer_on_second");
-    write_program(dir);  // valid under both rules
-    const Outcome plain_on = run("run", dir, false, std::string(), "on");
-    CHECK(plain_on.code == 0);
-    CHECK(plain_on.out == "21\n");
-
-    REQUIRE(run("run", dir, true).stats.written);
-    const Outcome on = run("run", dir, true, std::string(), "on");
-    same_result(on, plain_on);
-    CHECK_FALSE(on.stats.hit);
-    CHECK_FALSE(on.stats.written);
-    full_check(on, 4);
-
-    const Outcome off = run("run", dir, true);  // the cache is as the off run left it
-    CHECK(off.stats.hit);
-    CHECK(off.out == "21\n");
 }
 
 TEST_CASE("graph cache: the report of a non-root module names its file as without a cache") {

@@ -311,7 +311,6 @@ struct RunRequest {
     std::filesystem::path results;
     std::filesystem::path reference;          // azri-text, azri-mcp, azri-skel (--reference)
     std::filesystem::path compact_reference;  // azri-compact; only read when it is scheduled
-    std::filesystem::path inferred_reference;  // azri-inferred; only read when it is scheduled
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
@@ -372,7 +371,7 @@ std::optional<std::string> run_lists(const Options& options, RunRequest& request
             return "--arms needs a comma list without empty elements";
         }
         for (const std::string& name : *names) {
-            const std::optional<azri::ai::Arm> arm = azri::ai::parse_arm(name);
+            const std::optional<azri::ai::Arm> arm = azri::ai::parse_run_arm(name);
             if (!arm) {
                 return "unknown arm '" + name + "'";
             }
@@ -449,8 +448,6 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     request.reference =
         azri::ai::utf8_path(reference.value_or(source + "/Docs/reference/azri-compact.md"));
     request.compact_reference = azri::ai::utf8_path(source + "/Docs/reference/azri-compact.md");
-    request.inferred_reference =
-        azri::ai::utf8_path(source + "/Docs/reference/azri-compact-inferred.md");
     return std::nullopt;
 }
 
@@ -693,11 +690,10 @@ int run(std::span<const std::string_view> args) {
         models.assign(azri::ai::default_models.begin(), azri::ai::default_models.end());
     }
     azri::ai::RunSettings& settings = request.settings;
-    // azri-compact and azri-inferred read their own reference files; --reference is the
-    // reference of every other AZRI arm.
+    // azri-compact reads its own reference file; --reference is the reference of every
+    // other AZRI arm.
     const auto uses_reference = [](azri::ai::Arm arm) {
-        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact &&
-               arm != azri::ai::Arm::azri_inferred;
+        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact;
     };
     if (std::any_of(arms.begin(), arms.end(), uses_reference)) {
         const std::optional<std::string> reference = azri::ai::read_corpus_text(request.reference);
@@ -707,23 +703,16 @@ int run(std::span<const std::string_view> args) {
         }
         settings.reference = *reference;
     }
-    // Each own reference is read only when its arm is requested.
-    const std::array<std::tuple<azri::ai::Arm, const std::filesystem::path*, std::string*>, 2>
-        own_references{{{azri::ai::Arm::azri_compact, &request.compact_reference,
-                         &settings.compact_reference},
-                        {azri::ai::Arm::azri_inferred, &request.inferred_reference,
-                         &settings.inferred_reference}}};
-    for (const auto& [arm, path, text] : own_references) {
-        if (std::find(arms.begin(), arms.end(), arm) == arms.end()) {
-            continue;
+    // Its own reference is read only when azri-compact is requested.
+    if (std::find(arms.begin(), arms.end(), azri::ai::Arm::azri_compact) != arms.end()) {
+        const std::optional<std::string> compact =
+            azri::ai::read_corpus_text(request.compact_reference);
+        if (!compact) {
+            return usage_error("cannot read " +
+                               azri::ai::display_path(request.compact_reference) +
+                               ", the reference of the azri-compact arm");
         }
-        const std::optional<std::string> read = azri::ai::read_corpus_text(*path);
-        if (!read) {
-            return usage_error("cannot read " + azri::ai::display_path(*path) +
-                               ", the reference of the " + std::string(azri::ai::arm_name(arm)) +
-                               " arm");
-        }
-        *text = *read;
+        settings.compact_reference = *compact;
     }
     for (std::filesystem::path* path :
          {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,

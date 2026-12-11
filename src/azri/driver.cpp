@@ -169,8 +169,7 @@ void resolve_stage(Program& program, bool modules, Reused reused, Reused context
     }
 }
 
-void type_stage(Program& program, CheckMode mode, const CheckOptions& options, bool modules,
-                Reused reused) {
+void type_stage(Program& program, CheckMode mode, bool modules, Reused reused) {
     const Owners owners = modules ? owners_of(program) : Owners{};
     std::vector<std::size_t> rank(program.modules.size(), program.modules.size());
     for (std::size_t position = 0; position < program.order.size(); ++position) {
@@ -185,10 +184,10 @@ void type_stage(Program& program, CheckMode mode, const CheckOptions& options, b
         if (modules) {
             const ModuleTypes imports = imports_of(program, owners, index, rank);
             module.typed = std::make_unique<TypedProgram>(check_module_types(
-                *module.source, *module.file, *module.resolved, imports, sink, options));
+                *module.source, *module.file, *module.resolved, imports, sink));
         } else {
             module.typed = std::make_unique<TypedProgram>(
-                check_types(*module.source, *module.file, *module.resolved, sink, options));
+                check_types(*module.source, *module.file, *module.resolved, sink));
         }
         if (mode == CheckMode::run && index == 0) {
             report_missing_entry(*module.file, *module.typed, sink);
@@ -246,8 +245,8 @@ void late_stages(Program& program, CheckMode mode, Reused reused) {
 // Stage 1 (lex and parse, and loading) already ran. Every later stage runs over
 // every module, dependencies first, and only when no module had an error. A
 // `context` module gets the resolve and type stages only (see resolve_stage).
-void run_stages(Program& program, CheckMode mode, const CheckOptions& options, bool modules,
-                Reused reused = nullptr, Reused context = nullptr, CheckStats* stats = nullptr) {
+void run_stages(Program& program, CheckMode mode, bool modules, Reused reused = nullptr,
+                Reused context = nullptr, CheckStats* stats = nullptr) {
     if (program.has_errors()) {
         return;
     }
@@ -255,7 +254,7 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
     if (program.has_errors()) {
         return;
     }
-    type_stage(program, mode, options, modules, reused);
+    type_stage(program, mode, modules, reused);
     if (program.has_errors()) {
         return;
     }
@@ -266,9 +265,9 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
     late_stages(program, mode, &later);
 }
 
-CheckResult check_one_file(const SourceFile& source, CheckMode mode, const CheckOptions& options) {
+CheckResult check_one_file(const SourceFile& source, CheckMode mode) {
     Program program = single_file_program(source);
-    run_stages(program, mode, options, false);
+    run_stages(program, mode, false);
     ProgramModule& module = program.modules.front();
     CheckResult result;
     result.diagnostics = std::move(module.diagnostics);
@@ -288,33 +287,31 @@ bool CheckResult::has_errors() const {
     });
 }
 
-CheckResult check_source(const SourceFile& source, const CheckOptions& options) {
-    return check_one_file(source, CheckMode::check, options);
+CheckResult check_source(const SourceFile& source) {
+    return check_one_file(source, CheckMode::check);
 }
 
-CheckResult check_source_for_run(const SourceFile& source, const CheckOptions& options) {
-    return check_one_file(source, CheckMode::run, options);
+CheckResult check_source_for_run(const SourceFile& source) {
+    return check_one_file(source, CheckMode::run);
 }
 
-CheckResult check_source_for_test(const SourceFile& source, const CheckOptions& options) {
-    return check_one_file(source, CheckMode::test, options);
+CheckResult check_source_for_test(const SourceFile& source) {
+    return check_one_file(source, CheckMode::test);
 }
 
-Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions& options) {
+Program check_program(const SourceFile& root, CheckMode mode) {
     Program program = load_program(root);
-    run_stages(program, mode, options, true);
+    run_stages(program, mode, true);
     return program;
 }
 
-void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused,
-                          const CheckOptions& options) {
-    run_stages(program, mode, options, true, reused.size() == program.modules.size() ? &reused
-                                                                                       : nullptr);
+void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused) {
+    run_stages(program, mode, true, reused.size() == program.modules.size() ? &reused : nullptr);
 }
 
 void check_program_cached(Program& program, CheckMode mode, const std::vector<bool>& context,
-                          CheckStats& stats, const CheckOptions& options) {
-    run_stages(program, mode, options, true, nullptr,
+                          CheckStats& stats) {
+    run_stages(program, mode, true, nullptr,
                context.size() == program.modules.size() ? &context : nullptr, &stats);
 }
 

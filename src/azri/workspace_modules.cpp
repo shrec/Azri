@@ -351,7 +351,7 @@ ProgramCheck Workspace::check_root(const std::string& root, const Overlay& overl
         module_checks_ +=
             static_cast<std::uint64_t>(std::count(plan.recheck.begin(), plan.recheck.end(), true));
     }
-    check_loaded_program(program, CheckMode::check, reused, check_options_);
+    check_loaded_program(program, CheckMode::check, reused);
     for (const std::size_t index : program.order) {
         out.modules.push_back(CheckedModule{plan.paths[index], states.at(plan.paths[index]),
                                             program.modules[index].diagnostics});

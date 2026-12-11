@@ -133,7 +133,6 @@ struct Job {
     bool json;
     std::ostream& out;
     std::ostream& err;
-    const CheckOptions& options;
     const CacheConfig& cache;
 };
 
@@ -172,7 +171,7 @@ void emit_build(const Job& job, const Build& build) {
 std::optional<ir::Module> compile(const Job& job, bool for_run) {
     // Both refuse a program with a hole (AZ-E0111); `check` alone lists it.
     Build build = build_program(job.source, for_run ? CheckMode::run : CheckMode::test,
-                                job.options, job.cache, true);
+                                job.cache, true);
     emit_build(job, build);
     if (build.program && build.program->has_errors()) {
         return std::nullopt;
@@ -181,8 +180,7 @@ std::optional<ir::Module> compile(const Job& job, bool for_run) {
 }
 
 int command_check(const Job& job) {
-    const Build build =
-        build_program(job.source, CheckMode::check, job.options, job.cache, false);
+    const Build build = build_program(job.source, CheckMode::check, job.cache, false);
     emit_build(job, build);
     return build.program && build.program->has_errors() ? exit_diagnostics : exit_ok;
 }
@@ -439,7 +437,7 @@ int run_job(Command command, const Job& job, std::span<const std::string_view> p
 }
 
 int dispatch(const Invocation& invocation, const SourceFile& source, std::ostream& out,
-             std::ostream& err, const CheckOptions& options, const CacheConfig& cache) {
+             std::ostream& err, const CacheConfig& cache) {
     if (invocation.command == "fmt") {
         return command_fmt(invocation, source, err);
     }
@@ -447,44 +445,18 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
                             : invocation.command == "run" ? Command::run
                                                           : Command::test;
     const std::filesystem::path receipt_file(source.path());
-    const Job job{source, receipt_file, invocation.json, out, err, options, cache};
+    const Job job{source, receipt_file, invocation.json, out, err, cache};
     return run_job(command, job, invocation.program_args, {});
 }
 
 }  // namespace
 
-std::optional<CheckOptions> infer_options(const char* value, std::string& reason) {
-    CheckOptions options;
-    if (value == nullptr) {
-        return options;
-    }
-    const std::string_view text(value);
-    if (text == "off") {
-        return options;
-    }
-    if (text == "on") {
-        options.infer = true;
-        return options;
-    }
-    reason = "unknown AZRI_INFER value '" + std::string(text) + "' (expected 'off' or 'on')";
-    return std::nullopt;
-}
-
-std::optional<CheckOptions> infer_options_from_environment(std::string& reason) {
-    return infer_options(std::getenv("AZRI_INFER"), reason);
-}
-
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err) {
-    return run_cli(args, out, err, std::getenv("AZRI_INFER"));
+    return run_cli(args, out, err, no_cache);
 }
 
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
-            const char* infer_value) {
-    return run_cli(args, out, err, infer_value, no_cache);
-}
-
-int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
-            const char* infer_value, const CacheConfig& cache) {
+            const CacheConfig& cache) {
     if (args.empty()) {
         err << usage;
         return exit_usage;
@@ -493,12 +465,6 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
         out << "azri " << version << '\n';
         return exit_ok;
     }
-    std::string infer_reason;
-    const std::optional<CheckOptions> parsed = infer_options(infer_value, infer_reason);
-    if (!parsed) {
-        return usage_error(err, infer_reason);
-    }
-    const CheckOptions& options = *parsed;
     if (args.front() == "skeleton") {
         return command_skeleton(args.subspan(1), out, err);
     }
@@ -514,22 +480,21 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
         return usage_error(err, "cannot read '" + invocation.path + "': " + *reason);
     }
     const SourceFile source(invocation.path, std::move(text));
-    return dispatch(invocation, source, out, err, options, cache);
+    return dispatch(invocation, source, out, err, cache);
 }
 
 int run_command(Command command, const SourceFile& source,
                 std::span<const std::string_view> program_args, bool json, std::ostream& out,
-                std::ostream& err, const RunHooks& hooks, const CheckOptions& options) {
+                std::ostream& err, const RunHooks& hooks) {
     return run_command_with_receipt(command, source, std::filesystem::path(source.path()),
-                                    program_args, json, out, err, hooks, options);
+                                    program_args, json, out, err, hooks);
 }
 
 int run_command_with_receipt(Command command, const SourceFile& source,
                              const std::filesystem::path& receipt_file,
                              std::span<const std::string_view> program_args, bool json,
-                             std::ostream& out, std::ostream& err, const RunHooks& hooks,
-                             const CheckOptions& options) {
-    const Job job{source, receipt_file, json, out, err, options, no_cache};
+                             std::ostream& out, std::ostream& err, const RunHooks& hooks) {
+    const Job job{source, receipt_file, json, out, err, no_cache};
     return run_job(command, job, program_args, hooks);
 }
 

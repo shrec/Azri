@@ -51,10 +51,10 @@ FileState scan(const std::string& file, std::string text) {
     return state;
 }
 
-FileState analyze(const std::string& file, std::string text, const CheckOptions& options) {
+FileState analyze(const std::string& file, std::string text) {
     FileState state = scan(file, std::move(text));
     if (state.parses && !state.module_root()) {
-        state.checked = check_source(*state.source, options);
+        state.checked = check_source(*state.source);
     }
     return state;
 }

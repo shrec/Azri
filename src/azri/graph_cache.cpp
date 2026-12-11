@@ -443,10 +443,9 @@ bool write_cache(const std::string& prefix, const std::string& build_id, const P
            write_atomic(directory / "graph", render_graph(graph));
 }
 
-Build build_plain(const SourceFile& root, CheckMode mode, const CheckOptions& options,
-                  bool want_module, CacheStats& stats) {
+Build build_plain(const SourceFile& root, CheckMode mode, bool want_module, CacheStats& stats) {
     Build build;
-    build.program.emplace(check_program(root, mode, options));
+    build.program.emplace(check_program(root, mode));
     stats.parsed = build.program->modules.size();
     stats.checked = stats.parsed;
     if (want_module && !build.program->has_errors()) {
@@ -470,8 +469,8 @@ std::optional<ir::Module> lower_for_cache(const Program& program, bool required)
 }
 
 Build build_cold(const SourceFile& root, const std::string& prefix, const std::string& build_id,
-                 CheckMode mode, const CheckOptions& options, const std::optional<Graph>& prior,
-                 bool want_module, CacheStats& stats) {
+                 CheckMode mode, const std::optional<Graph>& prior, bool want_module,
+                 CacheStats& stats) {
     Build build;
     build.program.emplace(load_program(root));
     Program& program = *build.program;
@@ -486,7 +485,7 @@ Build build_cold(const SourceFile& root, const std::string& prefix, const std::s
         }
     }
     CheckStats checks;
-    check_program_cached(program, mode, cached, checks, options);
+    check_program_cached(program, mode, cached, checks);
     stats.checked = checks.checked;
     stats.context = checks.context;
     if (program.has_errors()) {
@@ -506,24 +505,15 @@ Build build_cold(const SourceFile& root, const std::string& prefix, const std::s
     return build;
 }
 
-// The one rule of which runs use the cache: those with the default check options. A
-// cache holds the verdict of the reference rule; under another rule (AZRI_INFER=on lets
-// a non-`pub` fn omit `effects:`, which the reference rule reports as AZ-E0102) a hit
-// would answer for the wrong rule and a written cache would hold a verdict of the wrong
-// one, so such a run neither reads nor writes a cache.
-bool uses_cache(const CheckOptions& options) {
-    return options.infer == CheckOptions{}.infer;
-}
-
 }  // namespace
 
-Build build_program(const SourceFile& root, CheckMode mode, const CheckOptions& options,
-                    const CacheConfig& cache, bool want_module) {
+Build build_program(const SourceFile& root, CheckMode mode, const CacheConfig& cache,
+                    bool want_module) {
     CacheStats local;
     CacheStats& stats = cache.stats != nullptr ? *cache.stats : local;
     stats = CacheStats{};
-    if (!cache.enabled || !uses_cache(options)) {
-        return build_plain(root, mode, options, want_module, stats);
+    if (!cache.enabled) {
+        return build_plain(root, mode, want_module, stats);
     }
     const std::string prefix = module_directory_prefix(root.path());
     const std::string id = cache.build_id.empty() ? std::string(azri::build_id) : cache.build_id;
@@ -540,7 +530,7 @@ Build build_program(const SourceFile& root, CheckMode mode, const CheckOptions& 
             return build;
         }
     }
-    return build_cold(root, prefix, id, mode, options, prior, want_module, stats);
+    return build_cold(root, prefix, id, mode, prior, want_module, stats);
 }
 
 }  // namespace azri

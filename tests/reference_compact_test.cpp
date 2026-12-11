@@ -149,8 +149,7 @@ void check_inline_code(const char* file) {
 // One program of consecutive fences: each body is written to `<stem>.azr` in a scratch
 // directory and the first is the root, checked with its `use` lines followed. Every
 // diagnostic of every module of the program must be below error severity.
-void check_program_fences(const char* file, const std::vector<const Fence*>& group,
-                          const azri::CheckOptions& options) {
+void check_program_fences(const char* file, const std::vector<const Fence*>& group) {
     const azri_test::ScratchDir scratch("reference_compact_test");
     std::string root_path;
     for (const Fence* fence : group) {
@@ -164,7 +163,7 @@ void check_program_fences(const char* file, const std::vector<const Fence*>& gro
         }
     }
     const azri::SourceFile root(root_path, group.front()->body);
-    const azri::Program program = azri::check_program(root, azri::CheckMode::check, options);
+    const azri::Program program = azri::check_program(root, azri::CheckMode::check);
     // Each fence of the group is a module the root reaches by `use`; one it does not
     // reach would never be checked.
     CHECK_MESSAGE(program.modules.size() == group.size(),
@@ -184,8 +183,8 @@ void check_program_fences(const char* file, const std::vector<const Fence*>& gro
 
 // Every `azri` fence of `file` is a complete module; fences that follow one another with only
 // blank lines between them are the modules of one program, rooted at the first. Each program
-// passes the front end under `options`.
-void check_fences(const char* file, const azri::CheckOptions& options) {
+// passes the front end.
+void check_fences(const char* file) {
     const std::string text = doc_text(file);
     const std::vector<Fence> fences = azri_fences(text);
     // A text without an azri fence has nothing to check; fragments live in inline code.
@@ -197,7 +196,7 @@ void check_fences(const char* file, const azri::CheckOptions& options) {
         programs.back().push_back(&fence);
     }
     for (const std::vector<const Fence*>& group : programs) {
-        check_program_fences(file, group, options);
+        check_program_fences(file, group);
     }
 }
 
@@ -208,24 +207,5 @@ TEST_CASE("azri-compact.md lists every keyword, reserved word, type, constructor
 }
 
 TEST_CASE("every azri fence of azri-compact.md passes parse, resolve and type check") {
-    check_fences("azri-compact.md", azri::CheckOptions{});
-}
-
-// C2 (Docs/specs/2026-12-11-azri-inferred-c2.md §3): the variant reference is a copy of
-// azri-compact.md that omits the types and clauses the checker computes, so its fences
-// pass under `on`, and the full form of azri-compact.md stays valid under it.
-TEST_CASE("azri-compact-inferred.md lists every keyword, reserved word, type, constructor and built-in as inline code") {
-    check_inline_code("azri-compact-inferred.md");
-}
-
-TEST_CASE("every azri fence of azri-compact-inferred.md passes parse, resolve and type check under infer on") {
-    azri::CheckOptions options;
-    options.infer = true;
-    check_fences("azri-compact-inferred.md", options);
-}
-
-TEST_CASE("every azri fence of azri-compact.md also passes under infer on") {
-    azri::CheckOptions options;
-    options.infer = true;
-    check_fences("azri-compact.md", options);
+    check_fences("azri-compact.md");
 }
