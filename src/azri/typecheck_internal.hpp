@@ -230,6 +230,9 @@ private:
     // a file checked on its own.
     const ModuleTypes* imports_ = nullptr;
     std::optional<ForeignCall> foreign_call_;
+
+    // What the check is told besides the program; `infer` is the C2 experiment.
+    CheckOptions options_;
 };
 
 // The variants a match over `type` must cover: (display name, payload type).

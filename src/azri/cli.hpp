@@ -19,7 +19,21 @@ namespace azri {
 // Returns the process exit code of reference §8.2: 0 success, 1 `ExitCode.Failure`
 // or a failed test, 2 usage error, 3 an error diagnostic, 4 a runtime panic.
 // `azri mcp` is served by main, not here.
+//
+// The environment variable AZRI_INFER (experiment C2, typecheck.hpp CheckOptions) is
+// read once here: unset or `off` is the reference rule, `on` lets a `let` omit its
+// type and a non-`pub` function its `effects:` clause; any other value is a usage
+// error (exit 2). The first overload reads the process environment; the second takes
+// the value (null: unset), so a test needs no environment.
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err);
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
+            const char* infer_value);
+
+// The options AZRI_INFER asks for; `value` is its text, null when unset. nullopt for an
+// unknown value, with the reason (one line, no usage) in `reason`. `azri mcp` uses the
+// second form, which reads the process environment.
+std::optional<CheckOptions> infer_options(const char* value, std::string& reason);
+std::optional<CheckOptions> infer_options_from_environment(std::string& reason);
 
 enum class Command { check, run, test };
 

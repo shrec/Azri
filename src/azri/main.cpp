@@ -67,10 +67,16 @@ int serve(std::span<const std::string_view> args) {
         const std::string_view dir = args.empty() ? std::string_view(".") : args.front();
         return mcp_error("'" + std::string(dir) + "' is not a directory");
     }
+    std::string infer_reason;
+    const std::optional<azri::CheckOptions> options = azri::infer_options_from_environment(infer_reason);
+    if (!options) {
+        return mcp_error(infer_reason);  // AZRI_INFER (experiment C2) is not `off` or `on`
+    }
     if (!binary_stdio()) {
         return mcp_error("cannot put stdin and stdout in binary mode");
     }
     azri::Workspace workspace(root);
+    workspace.set_check_options(*options);
     return azri::serve_mcp(std::cin, std::cout, azri::mcp_tools(workspace),
                            azri::ServerInfo{"azri", std::string(azri::version)},
                            azri::mcp_on_initialize(workspace));

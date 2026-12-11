@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -418,8 +419,33 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
 
 }  // namespace
 
+std::optional<CheckOptions> infer_options(const char* value, std::string& reason) {
+    CheckOptions options;
+    if (value == nullptr) {
+        return options;
+    }
+    const std::string_view text(value);
+    if (text == "off") {
+        return options;
+    }
+    if (text == "on") {
+        options.infer = true;
+        return options;
+    }
+    reason = "unknown AZRI_INFER value '" + std::string(text) + "' (expected 'off' or 'on')";
+    return std::nullopt;
+}
+
+std::optional<CheckOptions> infer_options_from_environment(std::string& reason) {
+    return infer_options(std::getenv("AZRI_INFER"), reason);
+}
+
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err) {
-    const CheckOptions options{};
+    return run_cli(args, out, err, std::getenv("AZRI_INFER"));
+}
+
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
+            const char* infer_value) {
     if (args.empty()) {
         err << usage;
         return exit_usage;
@@ -428,6 +454,12 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
         out << "azri " << version << '\n';
         return exit_ok;
     }
+    std::string infer_reason;
+    const std::optional<CheckOptions> parsed = infer_options(infer_value, infer_reason);
+    if (!parsed) {
+        return usage_error(err, infer_reason);
+    }
+    const CheckOptions& options = *parsed;
     if (args.front() == "skeleton") {
         return command_skeleton(args.subspan(1), out, err);
     }

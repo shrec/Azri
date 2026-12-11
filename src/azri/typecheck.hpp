@@ -302,7 +302,16 @@ struct TypedProgram {
 // What a check is told besides the program. There is one call rule: every call of a
 // function, built-in or method takes named arguments in declaration order; the
 // constructors and patterns (`Some(x)`, `Enum.Variant(x)`) are unaffected.
-struct CheckOptions {};
+//
+// `infer` is the experiment of Docs/specs/2026-12-11-azri-inferred-c2.md (`AZRI_INFER=on`).
+// Off (the default) is the reference rule: every `let` states its type (AZ-E0104) and
+// every function and `entry` its `effects:` clause (AZ-E0102). On, a `let` without a
+// type takes its initializer's type when that is known without an expected type (a bare,
+// optionally negated INT literal is `Int64`), and a function or `entry` that is not
+// `pub` may omit its clause: its set is the least fixpoint over the call graph.
+struct CheckOptions {
+    bool infer = false;
+};
 
 // Checks `file` per reference §4, §5.2-§5.4 and §5.7; see the stage split
 // above. Without a SourceFile the source-byte checks listed above are skipped.

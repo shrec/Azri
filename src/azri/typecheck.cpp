@@ -74,13 +74,14 @@ void report_missing_entry(const ast::File& file, const TypedProgram& typed, Diag
 namespace typecheck_detail {
 
 Checker::Checker(const ast::File& file, const ResolvedProgram& program, const SourceFile* source,
-                 DiagnosticSink& sink, const CheckOptions&, const ModuleTypes* imports)
+                 DiagnosticSink& sink, const CheckOptions& options, const ModuleTypes* imports)
     : file_(file),
       program_(program),
       source_(source),
       sink_(sink),
       error_(error_type()),
-      imports_(imports) {}
+      imports_(imports),
+      options_(options) {}
 
 // The items of the used modules (M1) are known before this module's own.
 TypedProgram Checker::run() {
@@ -384,7 +385,9 @@ void Checker::compute_effects() {
 }
 
 // AZ-E0102 (fix: the computed set), AZ-E0501 (once per effect, at its first
-// use; fix: add it in canonical order) and AZ-E0502 (fix: remove it).
+// use; fix: add it in canonical order) and AZ-E0502 (fix: remove it). Under
+// `infer` (C2) a clause that is missing on an item that is not `pub` is not an
+// error: compute_effects gave it the least fixpoint set.
 void Checker::check_effects(const ast::Item& item, const ast::Clauses& clauses,
                             const ast::Block& body, Span header) {
     const auto info = out_.functions.find(&item);
@@ -392,6 +395,9 @@ void Checker::check_effects(const ast::Item& item, const ast::Clauses& clauses,
         return;
     }
     if (!clauses.effects) {
+        if (options_.infer && !item.is_pub) {
+            return;
+        }
         const std::string computed = effects_text(info->second.effects);
         report("AZ-E0102", "missing `effects:` clause", header,
                insertion_fix("insert `effects: " + computed + "`",

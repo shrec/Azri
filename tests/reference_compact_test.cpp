@@ -210,3 +210,22 @@ TEST_CASE("azri-compact.md lists every keyword, reserved word, type, constructor
 TEST_CASE("every azri fence of azri-compact.md passes parse, resolve and type check") {
     check_fences("azri-compact.md", azri::CheckOptions{});
 }
+
+// C2 (Docs/specs/2026-12-11-azri-inferred-c2.md §3): the variant reference is a copy of
+// azri-compact.md that omits the types and clauses the checker computes, so its fences
+// pass under `on`, and the full form of azri-compact.md stays valid under it.
+TEST_CASE("azri-compact-inferred.md lists every keyword, reserved word, type, constructor and built-in as inline code") {
+    check_inline_code("azri-compact-inferred.md");
+}
+
+TEST_CASE("every azri fence of azri-compact-inferred.md passes parse, resolve and type check under infer on") {
+    azri::CheckOptions options;
+    options.infer = true;
+    check_fences("azri-compact-inferred.md", options);
+}
+
+TEST_CASE("every azri fence of azri-compact.md also passes under infer on") {
+    azri::CheckOptions options;
+    options.infer = true;
+    check_fences("azri-compact.md", options);
+}
