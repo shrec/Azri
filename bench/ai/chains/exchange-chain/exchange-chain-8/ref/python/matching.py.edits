@@ -1,0 +1,27 @@
+<<<<<<< FIND
+def amend(ex, order, qty, price, out):
+=======
+def reentry_refusal(ex, inst, order, qty, price):
+    """Why an amend that loses priority is refused before anything changes, or None: the
+    two account checks and the position limit with the new quantity, then the band for
+    the new price (the funds come after, in amend)."""
+    kept = order.qty
+    order.qty = order.filled + qty
+    reason = refusal(ex, order)
+    order.qty = kept
+    if reason is None and not in_band(inst, price):
+        reason = "price band"
+    return reason
+
+
+def amend(ex, order, qty, price, out):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    need = reservation(inst, order.side, price, qty)
+=======
+    reason = reentry_refusal(ex, inst, order, qty, price)
+    if reason is not None:
+        return reason
+    need = reservation(inst, order.side, price, qty)
+>>>>>>> REPLACE

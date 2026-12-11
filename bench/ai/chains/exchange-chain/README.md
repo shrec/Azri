@@ -229,6 +229,62 @@ Step 7 starts from state_6 and adds the trailing stops of plan row 7. It has 2 v
 - lines of state 0 that steps 1-6 leave unchanged: the `min_qty` lines, the end of the paragraph on pegged orders, `order_line`, `reprice` in `check_stops`, and the option bounds and names;
 - step 3's REPLACE lines `if mtl and key == "stop":` and `if (mtl && key == "stop") {`.
 
+## Step 8 (S2-3a)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 8 | BF, bugfix | `amend`, `history`, `portfolio` (the symptom), and in its script `borrow`, `deposit`, `buy`, `sell`, `phase` | `limit`, `band`, `owner` (self-trade prevention at the re-entry), `buy`, `sell` (`mtl`, `trail=`, `peg=`, `display=`), `phase` (the amend in the auction, the uncross), `snapshot`, `restore`, `book`, `order`, `trades` |
+
+Step 8 starts from state_7 and fixes the defect of plan row 8. It has 2 visible cases and 21 hidden cases of its own; `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`, and 19 of the 21 own cases reach a command the prompt does not name (`limit`, `band`, `owner`, `book`, `order`, `trades`, `snapshot`, `restore`); `amend-margin-call-keeps-priority` and `amend-after-liquidation` use only commands of the prompt's script.
+
+**The defect and the symptom.** The header of state 0 says an amend that loses priority enters again like a new order with its id, yet its last sentence let the amend repeat neither the two account checks nor the position limit, and step 5 added that it checks no band. So an account in margin call raises a buy, an amend takes an account past its position limit, and an amend puts an order outside the band. The prompt gives this as a user sees it: in the script of `amend-margin-call-refused`, `amend 3 1 60` prints `order 3 amended` and `order 3 resting` for an account in margin call, and `portfolio alice` shows `USD 100 reserved 60`; it must print `error: account in margin call` and keep `USD 100 reserved 50`.
+
+**Where the fix is.**
+- Header of `commands.py` and `commands.hpp`, same text: the last sentence of AMEND is replaced by the rule (the checks of an activation in their order, the first failure refuses the amend, the order stays unchanged, a keep-priority amend makes no check). The amend sentence of the `band` paragraph now says the amend checks its new price against the band as an activation does but is refused (AMEND), so the rule is stated once.
+- `matching`: `reentry_refusal` makes `refusal` (the two account checks and the position limit) with the order's quantity set to the new one for the moment of the check, then `in_band` for the new price; `amend` calls it after the keep-priority branch and before the funds check. Only `matching` and `commands` change.
+
+**Details the step settles** (stated in the header and the prompt):
+- A failed check refuses the amend: one line `error: <reason>`, the order unchanged (price, quantity, visible quantity, place, status, reservation, `history`), no stop check, as state 0 already did for `insufficient funds`. A rejected order would make the outcome depend on which check failed first, since the funds check of state 0 refuses.
+- The order is that of an activation (step 5): the two account checks, the position limit, the band, then the funds. `amend-margin-call-before-limit` (margin call over the limit; after a deposit ends the margin call, the limit; after the limit is raised, accepted), `amend-limit-before-band`, `amend-band-before-funds`. The refusals an amend already made come first (`amend-pegged-refused-first`: `order 1 is pegged` with a price outside the band).
+- The position limit counts the new quantity, the position and the other open orders of the side, not the order's old quantity (`amend-position-limit-other-orders`); for a sell the position is negated (`amend-position-limit-sell`); an iceberg is checked with its whole quantity (`amend-iceberg-position-limit`).
+- The band is the one at the mark of the amend (`amend-band-moves-with-mark`), in the auction too (`amend-band-in-auction`). The matching of the re-entry still ends at a level outside the band (`amend-band-then-reentry-cancel`: `history 2 new resting new cancelled`).
+- The status at the moment of the amend counts: a restore to an earlier snapshot ends the margin call (`amend-margin-call-auction-restore`, which is refused in the auction first). A sell of an account in margin call is amended (`amend-margin-call-sell-allowed`).
+- An amend that keeps priority makes no check: in margin call (`amend-margin-call-keeps-priority`, after a lower price was refused) and past a lowered limit (`amend-limit-lowered-keeps-priority`).
+- `account liquidating` never shows at an amend: an account that becomes liquidating has every open order cancelled, so its amend is refused before, `order <id> is cancelled` (`amend-after-liquidation`).
+
+**Bindings to steps 1-7.**
+
+| step | how the checks of the amend bind it |
+|---|---|
+| 1 owners | The checks come before the re-entry; one that passes meets self-trade prevention by owner as before. In `amend-owner-stp-after-checks` a price outside the band is refused, then the re-entry at 102 cancels carol's ask (same owner) and trades with bob. |
+| 2 reservation | A refused amend keeps the reservation step 2 left after a trade below the limit (`USD 9600 reserved 630`); an accepted one reserves for its new price and quantity (`reserved 520`) (`amend-refused-keeps-reservation`). |
+| 3 mtl, 6 first price | A remainder resting at its first trade price is checked like any order. In `amend-mtl-remainder-band` the band is 100..102 at mark 101: 99 is refused, 100 with more quantity is accepted, and the kind stays `market-to-limit`. |
+| 4 history | A refused amend records nothing: `history 1 new resting new resting` after a refused, an accepted and a keep-priority amend (`amend-refused-history-unchanged`). |
+| 5 band | The activation check of step 5 now applies to the new price of the amend; the matching of the re-entry is unchanged. |
+| 7 trailing stops | A triggered trailing stop that rests is checked like any order and keeps its stop (`amend-trailing-stop-band`: `history 1 new stop-waiting triggered resting new resting`, `trail 2 stop 102`). A stop-waiting order is refused before the checks, as before. |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| limit | yes | The amend checks the position limit (above). |
+| peg | yes | A pegged order is still refused `order <id> is pegged` before any check (`amend-pegged-refused-first`). |
+| min | no | The amend makes only the checks the header lists; `min` is checked at activation only, so it is not checked again. No case amends an order with `min`. |
+| interest | no | The amend reads only the account's status, whatever set it; a margin call started by an accrual refuses a buy amend like any other. No case relies on it. |
+
+**Exclusions (Rule 1).**
+- `account liquidating` at an amend cannot happen (above), so no case shows it.
+- No stop check after a refused amend: nothing can show it, because every change of the mark is followed by a stop check and a restore brings back a state whose stop check already ran.
+- An amend of an order with `min`: see the table above.
+
+**Carried and retired.** Every carried hand-written case that amends was checked: `amend-decrease-keeps-priority`, `amend-increase-loses-priority`, `amend-price-crosses`, `halt-cancel-and-amend-refused`, `command-errors`, `trades-report-and-order-errors`, `amend-after-partial-iceberg-fill`, `amend-in-auction-and-insufficient` (`cases.json`), `owner-amend-reenters` (step 1), `improvement-withdraw-then-amend`, `improvement-on-amend-reentry` (step 2), `mtl-amend-after-rest` (step 3), `history-amend-loses-priority`, `history-amend-partially-filled`, `history-mtl-amended`, `history-amend-in-auction-and-uncross` (step 4), `band-amend-reentry-cancel` (step 5), `mtl-first-price-amend-reduces` (step 6), `trail-cancel-amend-expire`, `trail-amend-after-trigger` (step 7). None has an account in margin call, a position limit, or a band that the new price of its amend leaves (`band-amend-reentry-cancel` amends to 99, inside 98..102), so none changes its output and none is retired or added again as `-s8`.
+
+**Generated cases.** The card's sandbox could not run the references. Every carried generated case contains an `amend`, so `retire.json` lists all 140 of them, under the names they are carried by: `gen-1-1-*` that step 2 did not retire and the 11 `-s2` copies, `gen-1-2-*`, `gen-1-3-*`, `gen-1-4-*` and `gen-1-5-*` with the `-s6` copies in place of the 4 that step 6 retired, `gen-1-6-*` and `gen-1-7-*`. The manager's `gen-cases` run on the host after accept recomputes them, adds back as `-s8` exactly those whose output changed and drops the other names from `retire.json`. `gen.json` does not change, and the card added no generated case.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_7 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-8. The FIND blocks are whole lines of state_7 that occur once:
+- lines of state 0 that steps 1-7 leave unchanged: the `def amend` line and the `reservation` line of `amend` (`const Int need = ...` in C++), and the last two lines of AMEND in the header;
+- step 5's REPLACE lines, the end of the `band` paragraph.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.
@@ -249,7 +305,7 @@ S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in t
 - `peg` with `display`: what an iceberg shows after it is re-priced is not said.
 - `min` on a stop order that triggers while the book changes, and `peg` with `tif=FOK`: not shown.
 - The report of `order <id>` for a pegged order: the header says it does not mark it, so the kind stays `limit`; no hidden case relies on a marker.
-- The amend of state 0 skips the position limit as it skips the margin-call check, which step 8 fixes later; no case amends an order into a position past a limit.
+- The amend of state 0 skips the position limit as it skips the margin-call check, which step 8 fixes (section "Step 8 (S2-3a)"); no case of state 0 or of steps 1-7 amends an order into a position past a limit.
 - Owners with position limits: whether the rule of step 1 makes the limit count the open orders of the other accounts of the same owner is not said. No hand-written case gives a limit to an account that shares its owner. In `gen.json` only `dave`, `erin` and `fred` get limits, and `owner` re-owns only `alice`, `bob` and `carol` and never names those three as an owner, so an account with a limit is always alone under its owner.
 
 **Details the header settles.** The price of a pegged order is computed when its activation starts (so a rejected pegged order shows it) and again by re-pricing, which opens every round of the stop check (after the matching of an order ends and after an uncross, before a trigger is looked for); a pass visits the pegged orders in the book in id order, each with the mark of its turn, and passes repeat until one changes no price. The price change prints `order <id> repriced <price>`; an order that cannot afford its new price is cancelled (`order <id> cancelled`). In the auction and halted phases the price stays. A pegged order cannot be amended (`order <id> is pegged`). The position limit counts the other open orders of the account on the same side (`new`, `stop-waiting`, `resting`, `partially-filled`), is checked after the two account checks and before the reservation, and is carried by `snapshot` and `restore` like the rest of the state. `min` is checked at activation only; in the auction the order rests and the uncross ignores it. A buy or sell now has 5 to 11 tokens.

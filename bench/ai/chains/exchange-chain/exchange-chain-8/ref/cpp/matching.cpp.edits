@@ -1,0 +1,33 @@
+<<<<<<< FIND
+std::optional<std::string> amend(Exchange& ex, Order& order, Int qty, Int price, Lines& out) {
+=======
+namespace {
+
+// Why an amend that loses priority is refused before anything changes, or nullopt: the
+// two account checks and the position limit with the new quantity, then the band for
+// the new price (the funds come after, in amend).
+std::optional<std::string> reentry_refusal(const Exchange& ex, const Instrument& inst,
+                                           Order& order, Int qty, Int price) {
+    const Int kept = order.qty;
+    order.qty = order.filled + qty;
+    std::optional<std::string> reason = refusal(ex, order);
+    order.qty = kept;
+    if (!reason && !in_band(inst, price)) {
+        reason = "price band";
+    }
+    return reason;
+}
+
+}  // namespace
+
+std::optional<std::string> amend(Exchange& ex, Order& order, Int qty, Int price, Lines& out) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const Int need = reservation(inst, order.side, price, qty);
+=======
+    if (std::optional<std::string> reason = reentry_refusal(ex, inst, order, qty, price)) {
+        return reason;
+    }
+    const Int need = reservation(inst, order.side, price, qty);
+>>>>>>> REPLACE

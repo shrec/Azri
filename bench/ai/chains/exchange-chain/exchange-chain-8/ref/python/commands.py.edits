@@ -1,0 +1,26 @@
+<<<<<<< FIND
+#   uncross runs on what is left. An amend is no activation: it checks no band for its
+#   new price, as it repeats no other activation check; only the matching of its
+#   re-entry obeys the band. Each rejection and cancel by the band is a status change
+#   like any other.
+=======
+#   uncross runs on what is left. An amend that loses priority checks its new price
+#   against the band as an activation does, but a failed check refuses it (AMEND); the
+#   matching of its re-entry obeys the band as above. Each rejection and cancel by the
+#   band is a status change like any other.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+# taker). The lines: "order <id> amended", any trades, "order <id> <status>". An amend
+# repeats neither the two account checks nor the position limit.
+=======
+# taker). The lines: "order <id> amended", any trades, "order <id> <status>". An amend
+# that loses the priority first makes the checks of an activation, in their order and
+# before anything changes, with its new price and quantity: the two account checks, the
+# position limit (the new qty is the order's quantity left), the band (the new price at
+# the mark of that moment, in the auction too), then the funds above. The first that
+# fails refuses the amend with the reason an activation gives ("account liquidating",
+# "account in margin call", "position limit", "price band", "insufficient funds"): the
+# order stays unchanged (price, quantity, place, status, reservation, history) and no
+# stop check runs. An amend that keeps the priority makes none of these checks.
+>>>>>>> REPLACE
