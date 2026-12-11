@@ -103,6 +103,7 @@
     {"weight": 5, "step": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} {price} trail={trail}"},
     {"weight": 3, "step": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} market trail={trail}"},
     {"weight": 4, "step": 9, "text": "haircut {symbol} {cut}"},
-    {"weight": 4, "step": 10, "text": "reserved {account}"}
+    {"weight": 4, "step": 10, "text": "reserved {account}"},
+    {"weight": 4, "step": 11, "text": "group {owner}"}
   ]
 }

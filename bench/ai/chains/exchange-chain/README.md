@@ -417,6 +417,65 @@ So an order in the book always holds `reservation` of its side, current price an
 - lines of state 0 that steps 1-9 leave unchanged: `reserved`, `available`, `add_reserved`, `reserve`, `release` and `asset_lines` in `accounts`; the `reserved` fields in `book`; the activation, budget, amend and re-pricing lines of `matching`; `reservations_hold`, `portfolio_lines` and `order_line` in `report`; the withdraw and repay checks and the report import in `commands`;
 - REPLACE lines of earlier steps: step 2 (`settle`), step 3 (the `matching.py` import), step 4 (`close_order`, `cmd_history`, the `history` entries, the REPORTS line and paragraph, `cmd_report`) and step 6 (`limit_from_market`).
 
+## Step 11 (S2-3b)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 11 | IF, feature | `group`, `owner`, `portfolio`, `reserved`, the haircut, and in its example script `instrument`, `account`, `deposit`, `phase`, `buy`, `sell` | `trades`, `history`, `clock` (expiry, interest), `interest`, `borrow`, `repay`, `withdraw`, `fees`, `snapshot`, `restore`, `cancel`, `book`, `order`, `band`, `amend`, `mtl`, trailing stops, icebergs, a stop-limit buy, self-trade prevention by owner, the uncross, the halt and its resume, liquidation |
+
+Step 11 starts from state_10 and adds the report of plan row 11. `group <owner>` prints the combined portfolio of the accounts whose owner is `<owner>` (step 1), with each account's equity under the haircut (step 9) and the derived reservations (step 10). The step has 2 visible cases and 21 hidden cases of its own; `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`. 17 of the 21 reach a command the prompt does not name (`trades`, `history`, `clock`, `interest`, `borrow`, `repay`, `withdraw`, `fees`, `snapshot`, `restore`, `cancel`, `book`, `order`, `band`, `amend`, or the `mtl` price). The other 4 are `group-haircut-sum-not-combined`, `group-owner-set-back`, `group-halted-queued` and `group-haircut-three-members`.
+
+**Where the rule is stated.** The paragraph of `group <owner>` under REPORTS of the header of `commands.py` and `commands.hpp`, after `reserved <name>`, with the same text in both; the REPORTS line of COMMANDS lists the report. The references change only two modules:
+- `report`: `group_lines`. It finds the accounts by their `owner` field (step 1) and calls `equity` per account, which holds step 9's `held_value`. It sums `balance` and `reserved` (step 10) per asset and lists `open_orders`. No rule is copied.
+- `commands`: the command, its usage and the name check (in C++ inside `cmd_report`).
+
+**The interaction trap.** Step 9 rounds the haircut value down per asset of one account. So the haircut of a combined quantity can differ from the sum of the accounts' values. The prompt says in one sentence that the group's equity is the sum of the accounts' equities, not the haircut of the combined quantity. Two cases give different numbers under the two readings:
+- `group-haircut-sum-not-combined`: 287 + 287 = 574, not 6*101*9500/10000 = 575;
+- `group-haircut-three-members`: 196 + 95 + 95 = 386 at mark 101, not 101 + 287 = 388.
+
+**Bindings to steps 1-10.**
+
+| step | how the group report binds it |
+|---|---|
+| 1 owners | The members are the accounts whose owner is `<owner>` now. Owners do not chain: after `owner bob alice`, `owner carol bob` and `owner alice firm`, `group alice` holds bob only and `group bob` holds carol (visible `group-errors-and-membership`). `owner alice alice` brings alice back (`group-owner-set-back`), and a restore brings back the owners of the snapshot (`group-snapshot-restore`). Self-trade prevention by owner shows in the combined lines: carol's sell cancels bob's partly filled bid, and `USD 800 reserved 300` becomes `ABC 12 reserved 3` (`group-self-trade-by-owner`). |
+| 2 reservation | A buy that traded below its limit reserves for what is left at its own price: `USD 11600 reserved 900` is 630 + 270 (visible `group-partial-fill-reserved`), and 527 after an uncross that charged the maker fee (`group-uncross-maker-fees`). |
+| 3 mtl, 6 first price | An `mtl` remainder reserves 400 at its first price 100, and the group's equity is 6100 at mark 102 (`group-mtl-first-price`). |
+| 4 history | `group` records nothing: `history 1 new resting expired` (`group-expiry-history`), `history 2 new partially-filled new partially-filled` (`group-amend-band`). |
+| 5 band | A market buy that the band stops leaves bob's ask outside the band in the group's `open` line (`group-band-ends-sweep`). |
+| 7 trailing stops | A waiting trailing stop is open and reserves 0. Once it has triggered and rests, it reserves 5 (`group-trailing-stop`). |
+| 8 amend | A refused amend keeps 612; an accepted one reserves 784 (`group-amend-band`). |
+| 9 haircut | Besides the trap: one member in margin call and the other active, with no status for the group (`group-haircut-margin-call-one-member`: equity 1831, debt 1800). The haircut liquidates one member and cancels only its orders, so bob's order 3 stays open (`group-haircut-liquidates-one-member`). The value follows the uncross price (`group-auction-uncross-mark`). A repay ends a member's margin call (`group-repay-ends-margin-call`). A member in margin call has its buy rejected while the other member's buy rests (`group-margin-call-member-buy-rejected`). |
+| 10 derived reservation | The combined reservation is the sum of the derived ones. A stop-waiting order reserves 0 and an iceberg its whole quantity left (`group-iceberg-and-stop`). A queued order reserves 0 until the resume, then 270 (`group-halted-queued`). |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| interest | yes | The debt includes the accrued interest: 1650 + 440 = 2090. The accrual puts only alice in margin call (`group-interest-debts`). |
+| limit | no | The report reads no limit. No case gives a limit to an account that shares its owner (section "The larger state 0"). |
+| peg, min | no | A pegged order reserves at its current price, as at step 10; the report adds no rule. No case uses them. |
+
+**Details the step settles** (stated in the header and the prompt):
+- The errors are usage, then `bad name`; there is no other error. `<owner>` need not be an account. Without a member the report prints `group <owner> none`, which is not an error (visible `group-errors-and-membership`).
+- The lines come in this order: the group line, the members in name order, the assets in byte order, then `open`. The assets are ABC, USD, XYZ whatever order the instruments were created in. An asset whose combined balance and reservation are 0 is left out, as USD is after the withdraw in `group-assets-name-order`.
+- A member shows the status, equity and debt that `portfolio` shows. The group has no status of its own.
+- The report is accepted in every phase: closed (visible `group-errors-and-membership`), auction (`group-auction-uncross-mark`), continuous, and halted (`group-halted-queued`). It changes nothing, so `fees` is still refused for the open order (`group-fees-after-trade`).
+
+**Exclusions (Rule 1).**
+- Positions: the report prints no position line, so no case relies on how positions of opposite sign would combine.
+- Owners with position limits stay excluded, as in section "The larger state 0".
+- Step 12 is not this step: no case relies on the band measured from the reference price.
+- `trail=`, `peg=` and `min=` combinations stay excluded as before.
+
+**Carried and retired.** No carried script runs `group`. A search of the chain's case files for `unknown command group` found none, and `gen.json` emits `group` from step 11 on only. A script that never runs `group` prints what it printed before, so no carried case changes and there is no `retire.json`.
+
+**Generated cases.**
+- `gen.json` has the template `group {owner}` from step 11 on (weight 4). It reuses the pool `owner` of the step 1 template, so it reaches a group of several accounts, an account's own name and a name with no member.
+- `tests/ai_gen_cases_test.cpp` checks that `group` appears from step 11 on and not before. Its loop now runs to step 11.
+- The card added no generated case. The manager regenerates them on the host.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_10 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-11. Most own cases extend a script of step 9 or 10 whose output the quality gate already checked: `group` lines are added, and `owner` lines go where they change no matching of that script. The FIND blocks are whole lines of state_10 that occur once. They are the REPLACE lines of step 10: the REPORTS line of COMMANDS, the end of the `reserved` paragraph, the `report` import, the `reserved` usage, handler and `cmd_reserved`, the `reserved_lines` declaration, and the `reserved` branch of `cmd_report` with its comment. They also include the `order_line` definition of `report.py` and `report.cpp`.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.

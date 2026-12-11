@@ -1,0 +1,28 @@
+<<<<<<< FIND
+def order_line(order):
+=======
+def group_lines(ex, owner):
+    """The report group <owner>: the combined portfolio of the accounts whose owner is
+    `owner`. Its equity is the sum of the accounts' equities, each from `equity`."""
+    members = [ex.accounts[name] for name in sorted(ex.accounts)
+               if ex.accounts[name].owner == owner]
+    if not members:
+        return [f"group {owner} none"]
+    values = [equity(ex, acct) for acct in members]
+    debt = sum(acct.debt for acct in members)
+    lines = [f"group {owner} accounts {len(members)} equity {sum(values)} debt {debt}"]
+    for acct, value in zip(members, values):
+        lines.append(f"member {acct.name} {acct.status} equity {value} debt {acct.debt}")
+    for asset in sorted(["USD"] + list(ex.instruments)):
+        amount = sum(balance(acct, asset) for acct in members)
+        held = sum(reserved(ex, acct, asset) for acct in members)
+        if amount != 0 or held != 0:
+            lines.append(f"{asset} {amount} reserved {held}")
+    ids = [str(order.id) for order in open_orders(ex)
+           if ex.accounts[order.account].owner == owner]
+    lines.append("open " + (" ".join(ids) if ids else "none"))
+    return lines
+
+
+def order_line(order):
+>>>>>>> REPLACE

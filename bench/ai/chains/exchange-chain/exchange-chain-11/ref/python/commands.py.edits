@@ -1,0 +1,61 @@
+<<<<<<< FIND
+# book <sym>, trades, portfolio <name>, order <id>, history <id>, reserved <name>,
+#   audit: REPORTS.
+=======
+# book <sym>, trades, portfolio <name>, order <id>, history <id>, reserved <name>,
+#   group <owner>, audit: REPORTS.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+#   the book while it matches, so what it may still spend (its reservation in ORDERS)
+#   is the available USD of its account.
+=======
+#   the book while it matches, so what it may still spend (its reservation in ORDERS)
+#   is the available USD of its account.
+# group <owner>: the combined portfolio of the accounts whose owner is <owner> now
+#   (owner; <owner> is a name, need not be an account), or "group <owner> none" when
+#   there is none. Else "group <owner> accounts <k> equity <e> debt <d>"; per account
+#   in name order "member <name> <status> equity <e> debt <d>", as portfolio shows
+#   them; per asset in name order with a non-zero combined balance or reservation
+#   "<asset> <balance> reserved <r>", the sums over the accounts; then "open <id> ..."
+#   with their open orders in id order, or "open none". The group's equity is the sum
+#   of its accounts' equities, each with the haircut rounded down per asset of that
+#   account (RISK), not the haircut of the combined quantity; its debt is the sum of
+#   their debts. The group has no status of its own, and the report has no positions.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+from report import (audit_lines, book_lines, order_line, portfolio_lines, reserved_lines,
+                    trades_lines)
+=======
+from report import (audit_lines, book_lines, group_lines, order_line, portfolio_lines,
+                    reserved_lines, trades_lines)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "reserved": ("reserved <name>", 2, 2),
+=======
+    "reserved": ("reserved <name>", 2, 2),
+    "group": ("group <owner>", 2, 2),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def cmd_reserved(session, args, out):
+    out.extend(reserved_lines(session.ex, account(session.ex, args[0])))
+=======
+def cmd_reserved(session, args, out):
+    out.extend(reserved_lines(session.ex, account(session.ex, args[0])))
+
+
+def cmd_group(session, args, out):
+    if not is_name(args[0]):
+        raise Refused(f"bad name {args[0]}")
+    out.extend(group_lines(session.ex, args[0]))
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "reserved": cmd_reserved,
+=======
+    "reserved": cmd_reserved,
+    "group": cmd_group,
+>>>>>>> REPLACE

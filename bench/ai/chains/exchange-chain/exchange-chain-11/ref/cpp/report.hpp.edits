@@ -1,0 +1,9 @@
+<<<<<<< FIND
+// The report reserved <name>: what each open order of the account reserves, in id order.
+std::vector<std::string> reserved_lines(Exchange& ex, const Account& acct);
+=======
+// The report reserved <name>: what each open order of the account reserves, in id order.
+std::vector<std::string> reserved_lines(Exchange& ex, const Account& acct);
+// The report group <owner>: the combined portfolio of the accounts whose owner is `owner`.
+std::vector<std::string> group_lines(Exchange& ex, const std::string& owner);
+>>>>>>> REPLACE

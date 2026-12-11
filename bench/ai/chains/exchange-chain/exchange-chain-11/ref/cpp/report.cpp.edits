@@ -1,0 +1,54 @@
+<<<<<<< FIND
+std::string order_line(const Order& order) {
+=======
+std::vector<std::string> group_lines(Exchange& ex, const std::string& owner) {
+    std::vector<const Account*> members;
+    for (const auto& [name, acct] : ex.accounts) {
+        if (acct.owner == owner) {
+            members.push_back(&acct);
+        }
+    }
+    if (members.empty()) {
+        return {"group " + owner + " none"};
+    }
+    // The group's equity is the sum of the accounts' equities, each from `equity`.
+    Int total = 0;
+    Int debt = 0;
+    std::vector<std::string> lines{""};
+    for (const Account* acct : members) {
+        const Int value = equity(ex, *acct);
+        total += value;
+        debt += acct->debt;
+        lines.push_back("member " + acct->name + " " + acct->status + " equity " +
+                        std::to_string(value) + " debt " + std::to_string(acct->debt));
+    }
+    lines.front() = "group " + owner + " accounts " + std::to_string(members.size()) +
+                    " equity " + std::to_string(total) + " debt " + std::to_string(debt);
+    std::set<std::string> assets{"USD"};
+    for (const auto& [sym, inst] : ex.instruments) {
+        assets.insert(sym);
+    }
+    for (const std::string& asset : assets) {
+        Int amount = 0;
+        Int held = 0;
+        for (const Account* acct : members) {
+            amount += balance(*acct, asset);
+            held += reserved(ex, *acct, asset);
+        }
+        if (amount != 0 || held != 0) {
+            lines.push_back(asset + " " + std::to_string(amount) + " reserved " +
+                            std::to_string(held));
+        }
+    }
+    std::string ids;
+    for (const Order* order : open_orders(ex, "", "")) {
+        if (ex.accounts.at(order->account).owner == owner) {
+            ids += (ids.empty() ? "" : " ") + std::to_string(order->id);
+        }
+    }
+    lines.push_back("open " + (ids.empty() ? std::string("none") : ids));
+    return lines;
+}
+
+std::string order_line(const Order& order) {
+>>>>>>> REPLACE

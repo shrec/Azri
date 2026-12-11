@@ -1,0 +1,23 @@
+<<<<<<< FIND
+    {"reserved", {"reserved <name>", 2, 2}},
+=======
+    {"reserved", {"reserved <name>", 2, 2}},
+    {"group", {"group <owner>", 2, 2}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+// The reports: book, trades, portfolio, order, history, reserved, audit.
+=======
+// The reports: book, trades, portfolio, order, history, reserved, group, audit.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    } else if (name == "reserved") {
+=======
+    } else if (name == "group") {
+        if (!is_name(args[0])) {
+            throw Refused{"bad name " + args[0]};
+        }
+        append(out, group_lines(ex, args[0]));
+    } else if (name == "reserved") {
+>>>>>>> REPLACE
