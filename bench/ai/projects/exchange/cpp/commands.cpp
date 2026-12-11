@@ -25,6 +25,8 @@ constexpr Bounds order_id_bounds{1, 1000000000};
 constexpr Bounds fee_bounds{0, 1000};
 constexpr Bounds time_bounds{0, 1000000000};
 constexpr Bounds expire_bounds{1, 1000000000};
+constexpr Bounds peg_bounds{0, 1000000};
+constexpr Bounds limit_bounds{0, 1000000};
 
 // A refused command; its reason is the text of the error line.
 struct Refused {
@@ -46,8 +48,9 @@ const std::map<std::string, Usage> usages{
     {"withdraw", {"withdraw <name> <asset> <amount>", 4, 4}},
     {"borrow", {"borrow <name> <amount>", 3, 3}},
     {"repay", {"repay <name> <amount>", 3, 3}},
-    {"buy", {"buy <name> <sym> <qty> <price>|market [options]", 5, 9}},
-    {"sell", {"sell <name> <sym> <qty> <price>|market [options]", 5, 9}},
+    {"limit", {"limit <name> <sym> <qty>", 4, 4}},
+    {"buy", {"buy <name> <sym> <qty> <price>|market [options]", 5, 11}},
+    {"sell", {"sell <name> <sym> <qty> <price>|market [options]", 5, 11}},
     {"cancel", {"cancel <id>", 2, 2}},
     {"amend", {"amend <id> <qty> <price>", 4, 4}},
     {"clock", {"clock <time>", 2, 2}},
@@ -247,11 +250,21 @@ void cmd_repay(Session& session, const Args& args, Lines& out) {
     out.push_back("ok");
 }
 
+void cmd_limit(Session& session, const Args& args, Lines& out) {
+    Exchange& ex = session.ex;
+    Account& acct = account(ex, args[0]);
+    const Instrument& inst = symbol(ex, args[1]);
+    acct.limits[inst.sym] = number(args[2], limit_bounds);
+    out.push_back("ok");
+}
+
 struct Options {
     std::string tif = "GTC";
     Int display = 0;
     Int stop = 0;
     Int expire = 0;
+    Int peg = -1;
+    Int min_qty = 0;
 };
 
 void option_value(const std::string& key, const std::string& value, Int qty, Int price,
@@ -263,17 +276,31 @@ void option_value(const std::string& key, const std::string& value, Int qty, Int
         options.tif = value;
         return;
     }
-    const Bounds bounds = key == "display" ? qty_bounds : key == "stop" ? price_bounds : expire_bounds;
+    const Bounds bounds = key == "display" || key == "min" ? qty_bounds
+                          : key == "stop"                  ? price_bounds
+                          : key == "peg"                   ? peg_bounds
+                                                           : expire_bounds;
     Int result = 0;
     try {
         result = number(value, bounds);
     } catch (const Refused&) {
         throw Refused{"bad option " + token};
     }
-    if (key == "display" && (price == 0 || result > qty)) {
+    if ((key == "display" && (price == 0 || result > qty)) || (key == "peg" && price == 0) ||
+        (key == "min" && result > qty)) {
         throw Refused{"bad option " + token};
     }
-    (key == "display" ? options.display : key == "stop" ? options.stop : options.expire) = result;
+    if (key == "display") {
+        options.display = result;
+    } else if (key == "stop") {
+        options.stop = result;
+    } else if (key == "peg") {
+        options.peg = result;
+    } else if (key == "min") {
+        options.min_qty = result;
+    } else {
+        options.expire = result;
+    }
 }
 
 Options parse_options(const Args& args, std::size_t first, Int qty, Int price) {
@@ -283,12 +310,17 @@ Options parse_options(const Args& args, std::size_t first, Int qty, Int price) {
         const std::string& token = args[index];
         const std::size_t sep = token.find('=');
         const std::string key = sep == std::string::npos ? token : token.substr(0, sep);
-        const bool known = key == "tif" || key == "display" || key == "stop" || key == "expire";
+        const bool known = key == "tif" || key == "display" || key == "stop" || key == "expire" ||
+                           key == "peg" || key == "min";
         if (sep == std::string::npos || !known || seen.contains(key)) {
             throw Refused{"bad option " + token};
         }
         seen.insert(key);
         option_value(key, token.substr(sep + 1), qty, price, token, options);
+        if ((seen.contains("peg") && seen.contains("stop")) ||
+            (seen.contains("min") && options.tif == "FOK")) {
+            throw Refused{"bad option " + token};
+        }
     }
     return options;
 }
@@ -328,10 +360,13 @@ void cmd_order(Session& session, const std::string& side, const Args& args, Line
     order.sym = inst.sym;
     order.qty = qty;
     order.price = price;
+    order.cap = price;
     order.tif = options.tif;
     order.display = options.display;
     order.stop = options.stop;
     order.expire = options.expire;
+    order.peg = options.peg;
+    order.min_qty = options.min_qty;
     const std::string id = std::to_string(order.id);
     if (const std::optional<std::string> reason = entry_refusal(ex, inst, acct, order)) {
         order.status = "rejected";
@@ -367,6 +402,9 @@ void cmd_amend(Session& session, const Args& args, Lines& out) {
     Instrument& inst = ex.instruments.at(order.sym);
     if (inst.phase != "auction" && inst.phase != "continuous") {
         throw Refused{"amend needs auction or continuous"};
+    }
+    if (order.peg >= 0) {
+        throw Refused{"order " + std::to_string(order.id) + " is pegged"};
     }
     if (const std::optional<std::string> reason = amend(ex, order, qty, price, out)) {
         throw Refused{*reason};
@@ -426,6 +464,7 @@ void dispatch(Session& session, const std::string& name, const Args& args, Lines
         {"borrow", cmd_borrow},         {"repay", cmd_repay},     {"cancel", cmd_cancel},
         {"amend", cmd_amend},           {"clock", cmd_clock},     {"snapshot", cmd_snapshot},
         {"restore", cmd_restore},
+        {"limit", cmd_limit},
     };
     if (name == "buy" || name == "sell") {
         cmd_order(session, name, args, out);

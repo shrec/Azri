@@ -4,7 +4,7 @@
 
 from accounts import close_order
 from book import OPEN, open_orders
-from matching import activate, uncross
+from matching import activate, reprice, uncross
 
 PHASES = ("closed", "auction", "continuous", "halted")
 TRANSITIONS = (
@@ -24,9 +24,11 @@ def stop_holds(order, mark):
 
 
 def check_stops(ex, inst, out):
-    """In continuous trading, triggers the waiting stop of the smallest id whose stop
-    holds, activates it, and repeats until none holds (the trigger cascade)."""
+    """In continuous trading, re-prices the pegged orders, triggers the waiting stop of the
+    smallest id whose stop holds, activates it, and repeats both until none holds (the
+    trigger cascade)."""
     while inst.phase == "continuous":
+        reprice(ex, inst, out)
         found = None
         for order in open_orders(ex, sym=inst.sym):
             if order.status == "stop-waiting" and stop_holds(order, inst.mark()):

@@ -15,14 +15,14 @@ def parse_options(tokens, qty, price):
     options = {}
     for token in tokens:
         key, sep, value = token.partition("=")
-        if sep != "=" or key not in ("tif", "display", "stop", "expire") or key in options:
+        if sep != "=" or key not in OPTIONS or key in options:
             raise Refused(f"bad option {token}")
 =======
 def parse_options(tokens, qty, price, mtl):
     options = {}
     for token in tokens:
         key, sep, value = token.partition("=")
-        if sep != "=" or key not in ("tif", "display", "stop", "expire") or key in options:
+        if sep != "=" or key not in OPTIONS or key in options:
             raise Refused(f"bad option {token}")
         if mtl and key == "stop":
             raise Refused(f"bad option {token}")

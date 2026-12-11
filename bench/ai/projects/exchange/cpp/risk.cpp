@@ -49,3 +49,21 @@ void update_statuses(Exchange& ex, std::vector<std::string>& out) {
         }
     }
 }
+
+bool exceeds_limit(const Exchange& ex, const Order& order) {
+    const Account& acct = ex.accounts.at(order.account);
+    const auto limit = acct.limits.find(order.sym);
+    if (limit == acct.limits.end()) {
+        return false;
+    }
+    const auto held = acct.positions.find(order.sym);
+    const Int position = held == acct.positions.end() ? 0 : held->second;
+    Int total = (order.side == "buy" ? position : -position) + order.remaining();
+    for (const auto& [id, other] : ex.orders) {
+        if (is_open(other.status) && other.account == order.account && other.sym == order.sym &&
+            other.side == order.side && other.id != order.id) {
+            total += other.remaining();
+        }
+    }
+    return total > limit->second;
+}

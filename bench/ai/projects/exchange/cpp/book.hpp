@@ -26,6 +26,9 @@ struct Order {
     Int visible = 0;   // the quantity shown in its level
     Int reserved = 0;  // what it still reserves (USD for a buy, the base for a sell)
     Int seq = 0;       // time priority: smaller is earlier
+    Int cap = 0;       // the stated price; a pegged order's price follows the mark
+    Int peg = -1;      // the peg offset; -1 when it is not pegged
+    Int min_qty = 0;   // the minimum quantity at activation; 0 when there is none
     std::string status = "new";
 
     Int remaining() const { return qty - filled; }
@@ -55,6 +58,7 @@ struct Account {
     std::map<std::string, Int> balances;
     std::map<std::string, Int> reserved;
     std::map<std::string, Int> positions;
+    std::map<std::string, Int> limits;  // sym -> position limit; a sym without one has none
     Int debt = 0;
     std::string status = "active";
 };
@@ -88,3 +92,5 @@ Order* first_order(Exchange& ex, Instrument& inst, const std::string& side);
 Int show(const Order& order);
 // The open orders, in id order, of one instrument or one account (empty: any).
 std::vector<Order*> open_orders(Exchange& ex, const std::string& sym, const std::string& account);
+// The pegged orders of one instrument that are in its book, in id order.
+std::vector<Order*> pegged_orders(Exchange& ex, const std::string& sym);

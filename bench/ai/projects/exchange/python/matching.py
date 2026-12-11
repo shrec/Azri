@@ -2,7 +2,9 @@
 # the auction uncross and amend. The rules are stated once, in commands.py.
 
 from accounts import available, buy_cost, close_order, release, reservation, reserve, settle
-from book import best_price, crosses, first_order, level_add, level_remove, opposite, show
+from book import (IN_BOOK, best_price, crosses, first_order, level_add, level_remove,
+                  opposite, pegged_orders, show)
+from risk import exceeds_limit
 
 
 def refusal(ex, order):
@@ -12,6 +14,8 @@ def refusal(ex, order):
         return "account liquidating"
     if acct.status == "margin-call" and order.side == "buy":
         return "account in margin call"
+    if exceeds_limit(ex, order):
+        return "position limit"
     return None
 
 
@@ -28,6 +32,8 @@ def activation_amount(ex, inst, order):
 def activate(ex, order, out):
     """Activates `order`: it reserves, then rests (auction) or matches (continuous)."""
     inst = ex.instruments[order.sym]
+    if order.peg >= 0:
+        order.price = peg_price(inst, order)
     reason = refusal(ex, order)
     amount = None
     if reason is None:
@@ -41,6 +47,10 @@ def activate(ex, order, out):
     reserve(ex, order, amount)
     if inst.phase == "continuous":
         if order.tif == "FOK" and fok_quantity(ex, inst, order) < order.remaining():
+            close_order(ex, order, "cancelled")
+            out.append(f"order {order.id} cancelled")
+            return
+        if order.min_qty > 0 and fok_quantity(ex, inst, order) < order.min_qty:
             close_order(ex, order, "cancelled")
             out.append(f"order {order.id} cancelled")
             return
@@ -210,3 +220,45 @@ def amend(ex, order, qty, price, out):
         match(ex, inst, order, out)
     finish_entry(ex, inst, order, out)
     return None
+
+
+def peg_price(inst, order):
+    """The price of a pegged order now: a buy min(stated price, mark - offset), a sell
+    max(stated price, mark + offset), never below 1."""
+    if order.side == "buy":
+        return max(1, min(order.cap, inst.mark() - order.peg))
+    return max(order.cap, inst.mark() + order.peg)
+
+
+def reprice_order(ex, inst, order, price, out):
+    """Moves a pegged order of the book to `price`: it is cancelled when its reservation
+    at the new price is not covered, else it leaves its level and enters again as taker."""
+    acct = ex.accounts[order.account]
+    need = reservation(inst, order.side, price, order.remaining())
+    if need > available(acct, order.asset()) + order.reserved:
+        close_order(ex, order, "cancelled")
+        out.append(f"order {order.id} cancelled")
+        return
+    level_remove(inst, order)
+    release(ex, order)
+    order.price = price
+    reserve(ex, order, need)
+    out.append(f"order {order.id} repriced {price}")
+    match(ex, inst, order, out)
+    finish_entry(ex, inst, order, out)
+
+
+def reprice(ex, inst, out):
+    """Re-prices the pegged orders of the book in id order, pass after pass, until no
+    price changes. Each is priced with the mark of its turn; one that left the book is
+    skipped."""
+    changed = True
+    while changed:
+        changed = False
+        for order in pegged_orders(ex, inst.sym):
+            if order.status not in IN_BOOK:
+                continue
+            price = peg_price(inst, order)
+            if price != order.price:
+                changed = True
+                reprice_order(ex, inst, order, price, out)

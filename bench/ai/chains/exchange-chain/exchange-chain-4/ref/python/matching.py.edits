@@ -1,8 +1,9 @@
 <<<<<<< FIND
-from book import best_price, crosses, first_order, level_add, level_remove, opposite, show
+from book import (IN_BOOK, best_price, crosses, first_order, level_add, level_remove,
+                  opposite, pegged_orders, show)
 =======
-from book import (best_price, crosses, first_order, level_add, level_remove, opposite,
-                  set_status, show)
+from book import (IN_BOOK, best_price, crosses, first_order, level_add, level_remove,
+                  opposite, pegged_orders, set_status, show)
 >>>>>>> REPLACE
 
 <<<<<<< FIND

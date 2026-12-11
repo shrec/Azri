@@ -49,7 +49,12 @@
     "fee2": {"kind": "range", "min": 0, "max": 40},
     "snap": ["alpha", "beta", "gamma"],
     "saved": {"kind": "saved"},
-    "owner": ["alice", "bob", "carol", "dave", "erin", "fred", "firm", "desk", "firm"]
+    "owner": ["alice", "bob", "carol", "firm", "desk", "firm"],
+    "owned": ["alice", "bob", "carol"],
+    "limited": ["dave", "erin", "fred"],
+    "offset": {"kind": "range", "min": 0, "max": 6},
+    "min": {"kind": "range", "min": 1, "max": 8},
+    "limit": ["0", "6", "12", "25", "50", "100"]
   },
   "templates": [
     {"weight": 26, "issues_id": true, "text": "{side} {account} {symbol} {qty} {price}"},
@@ -80,7 +85,12 @@
     {"weight": 1, "text": "trades"},
     {"weight": 1, "text": "audit"},
     {"weight": 1, "text": "account {account}"},
-    {"weight": 8, "step": 1, "text": "owner {account} {owner}"},
+    {"weight": 7, "issues_id": true, "text": "{side} {account} {symbol} {qty} {price} peg={offset}"},
+    {"weight": 5, "issues_id": true, "text": "{side} {account} {symbol} {qty_big} {price} min={min}"},
+    {"weight": 2, "issues_id": true, "text": "{side} {account} {symbol} {qty_big} {price} tif=IOC min={min}"},
+    {"weight": 1, "issues_id": true, "text": "{side} {account} {symbol} {qty_big} market min={min}"},
+    {"weight": 3, "text": "limit {limited} {symbol} {limit}"},
+    {"weight": 8, "step": 1, "text": "owner {owned} {owner}"},
     {"weight": 8, "step": 3, "issues_id": true, "text": "{side} {account} {symbol} {qty} mtl"},
     {"weight": 1, "step": 3, "text": "{side} {account} {symbol} {qty} mtl tif=IOC"},
     {"weight": 6, "step": 4, "text": "history {order}"}

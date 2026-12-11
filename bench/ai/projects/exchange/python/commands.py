@@ -15,8 +15,9 @@
 # A number is 1 to 10 digits 0-9 (no sign) within the bounds of its field, else
 # "bad number <token>": price, stop and reference 1..1000000; quantity and display
 # 1..1000000; amount 1..1000000000; order id 1..1000000000; fee 0..1000 basis points;
-# clock time 0..1000000000; expire 1..1000000000. All arithmetic is on integers; every
-# division divides a non-negative value and rounds down.
+# clock time 0..1000000000; expire 1..1000000000; peg offset and position limit
+# 0..1000000. All arithmetic is on integers; every division divides a non-negative value
+# and rounds down.
 # A symbol is 1-8 letters A-Z other than USD; an account or snapshot name is 1-16
 # letters a-z; anything else in their place is "bad name <token>". The assets are USD
 # and the instrument symbols. Arguments are checked left to right and the first failure
@@ -41,6 +42,10 @@
 #   stay active ("margin refused").
 # repay <name> <amount>: "ok". amount <= debt ("repay exceeds debt") and <= available
 #   USD ("insufficient USD"); USD balance and debt shrink by amount.
+# limit <name> <sym> <qty>: "ok". Sets the position limit of the account in the
+#   instrument, qty 0..1000000, replacing an earlier one. It is checked when an order is
+#   activated (ORDERS) and changes no order already open. Without a limit an account has
+#   no limit.
 # buy <name> <sym> <qty> <price>|market [options], and sell likewise: ORDERS.
 # cancel <id>: "order <id> cancelled"; only an open order ("order <id> is <status>").
 # amend <id> <qty> <price>: AMEND.
@@ -48,9 +53,10 @@
 #   expire is <= time, in id order. time < clock is "clock goes back". The clock
 #   starts at 0.
 # snapshot <name>: "snapshot <name>". It saves a deep copy of the whole state (not the
-#   snapshots); a name saved again is replaced.
-# restore <name>: "restore <name>". The state becomes a deep copy of the snapshot;
-#   "unknown snapshot <name>".
+#   snapshots), the position limits and the pegs and minimums of orders included; a name
+#   saved again is replaced.
+# restore <name>: "restore <name>". The state becomes a deep copy of the snapshot (so the
+#   limits are those of the snapshot); "unknown snapshot <name>".
 # book <sym>, trades, portfolio <name>, order <id>, audit: REPORTS.
 #
 # ORDERS
@@ -59,6 +65,10 @@
 # expire=<time>. tif and display need a price, not market. Anything else is
 # "bad option <token>". Kinds: limit, market, stop-limit (a price and a stop),
 # stop-market (market and a stop).
+# Two more options: peg=<offset> (a pegged order) and min=<qty> (a minimum quantity,
+# 1 to the order's qty). peg needs a price, not market, and cannot go with stop=; min
+# cannot go with tif=FOK; of two options that cannot go together the later token is the
+# "bad option <token>". A buy or sell has 5 to 11 tokens.
 # An order that passes these checks takes the next order id (from 1) and stays in the
 # order index. The first of these that holds rejects it, "order <id> rejected: <reason>":
 # the account is liquidating ("account liquidating"); it is margin-call and the order a
@@ -68,12 +78,18 @@
 # stop-waiting" and the stop check runs; in the halted phase the order is queued,
 # "order <id> new"; anything else is activated.
 # Activation (at entry, at a trigger, at the resume of a halt) ends with the line
-# "order <id> <status>". The two account checks above reject it again. It reserves: a
-# limit buy price*qty + price*qty*max(maker, taker)/10000 USD, a market buy all
-# available USD (more than 0), a sell qty of the base; available = balance - reserved,
-# and too little is "rejected: insufficient funds". In the auction it rests. In
-# continuous trading a FOK order is cancelled, with no trade, unless the remaining
-# quantity of the crossing orders of other accounts covers it; then the order matches.
+# "order <id> <status>". It starts by pricing a pegged order (below). The two account
+# checks above reject it again; then it is rejected "position limit" when its account
+# has a limit in the instrument and, for a buy, the account's position + the quantity
+# left of its other open buy orders in the instrument + the quantity left of the order is
+# more than the limit (for a sell the same with the position negated and the open sell
+# orders). It reserves: a limit buy price*qty + price*qty*max(maker, taker)/10000 USD, a
+# market buy all available USD (more than 0), a sell qty of the base; available =
+# balance - reserved, and too little is "rejected: insufficient funds". In the auction
+# it rests. In continuous trading a FOK order is cancelled, with no trade, unless the
+# remaining quantity of the crossing orders of other accounts covers it; an order with
+# min is cancelled the same way ("order <id> cancelled") unless that quantity covers
+# min; then the order matches. min is checked at activation only.
 # After matching: nothing left is filled; a GTC limit rests at the back of its level
 # (resting, or partially-filled after a fill); anything else is cancelled. A finished
 # order (filled, cancelled, expired, rejected) releases what it still reserves.
@@ -98,16 +114,35 @@
 # prints "order <id> triggered" and is activated as its limit or market order; this
 # repeats until none holds (a cascade). It runs after a stop order enters, after every
 # activation at entry or resume, after an amend, after an uncross and at a resume.
+# Pegged orders: a pegged order's price is, for a buy, min(stated price, mark - offset)
+# and, for a sell, max(stated price, mark + offset), never below 1. It is computed when
+# its activation starts (a rejected order shows it); before that the order has its stated
+# price, and in the auction and halted phases it is not computed again. In continuous
+# trading the price is computed again by re-pricing, which opens every round of the stop
+# check, so it runs after the matching of an order ends and after an uncross, before a
+# trigger is looked for. A pass visits the pegged orders of the instrument in the book
+# (resting or partially-filled) in id order, each priced with the mark of its turn (one
+# that has left the book is skipped), and passes repeat until one changes no price. An
+# order whose price changes needs the reservation of its quantity left at the new price:
+# with less available (what it reserves itself counts as available) it is cancelled,
+# "order <id> cancelled"; else it leaves its level, losing its time priority, reserves
+# for the new price, prints "order <id> repriced <price>" and enters again like a new
+# order with its id: it matches as taker, then the line "order <id> <status>". Its
+# status stays as it was until that line. Re-pricing repeats neither the two account
+# checks nor the position limit. order <id> and book show the current price and do not
+# mark a pegged order.
 #
 # AMEND
-# The order must be resting or partially-filled ("order <id> is <status>") and the
-# phase auction or continuous ("amend needs auction or continuous"); qty is the new
+# The order must be resting or partially-filled ("order <id> is <status>"), the phase
+# auction or continuous ("amend needs auction or continuous") and the order not pegged
+# ("order <id> is pegged"); qty is the new
 # quantity left. The same price with qty <= left keeps the time priority: visible =
 # min(visible, qty) and the reservation shrinks to that of the new quantity. Anything
 # else loses it: the order leaves its level, reserves for the new price and quantity
 # (too little available is "insufficient funds", and the order stays unchanged), and
 # enters again like a new order with its id (in continuous trading it matches as
-# taker). The lines: "order <id> amended", any trades, "order <id> <status>".
+# taker). The lines: "order <id> amended", any trades, "order <id> <status>". An amend
+# repeats neither the two account checks nor the position limit.
 #
 # PHASES
 # Allowed moves: closed -> auction; auction -> continuous; continuous -> halted,
@@ -121,9 +156,10 @@
 # or better, trade min(their quantities left, volume still to trade) at P, both paying
 # the maker fee; when both belong to one account the one with the larger id is
 # cancelled instead. A filled order leaves the book; the others keep their priority and
-# show min(display, left). Then the stop check. In the halted phase nothing matches and
-# no stop triggers; orders are queued. Halted -> continuous runs the stop check, then
-# activates each queued order in id order.
+# show min(display, left). The uncross ignores min and uses the prices pegged orders
+# have. Then the stop check. In the halted phase nothing matches, no stop triggers and
+# no pegged order is priced again; orders are queued. Halted -> continuous runs the stop
+# check, then activates each queued order in id order.
 #
 # RISK
 # mark = the last price, or the reference price before the first trade. equity = USD
@@ -166,6 +202,9 @@ ORDER_ID = (1, 1000000000)
 FEE = (0, 1000)
 TIME = (0, 1000000000)
 EXPIRE = (1, 1000000000)
+PEG = (0, 1000000)
+LIMIT = (0, 1000000)
+OPTIONS = ("tif", "display", "stop", "expire", "peg", "min")
 DIGITS = "0123456789"
 
 USAGE = {
@@ -177,8 +216,9 @@ USAGE = {
     "withdraw": ("withdraw <name> <asset> <amount>", 4, 4),
     "borrow": ("borrow <name> <amount>", 3, 3),
     "repay": ("repay <name> <amount>", 3, 3),
-    "buy": ("buy <name> <sym> <qty> <price>|market [options]", 5, 9),
-    "sell": ("sell <name> <sym> <qty> <price>|market [options]", 5, 9),
+    "limit": ("limit <name> <sym> <qty>", 4, 4),
+    "buy": ("buy <name> <sym> <qty> <price>|market [options]", 5, 11),
+    "sell": ("sell <name> <sym> <qty> <price>|market [options]", 5, 11),
     "cancel": ("cancel <id>", 2, 2),
     "amend": ("amend <id> <qty> <price>", 4, 4),
     "clock": ("clock <time>", 2, 2),
@@ -346,17 +386,27 @@ def cmd_repay(session, args, out):
     out.append("ok")
 
 
+def cmd_limit(session, args, out):
+    ex = session.ex
+    acct = account(ex, args[0])
+    inst = symbol(ex, args[1])
+    acct.limits[inst.sym] = number(args[2], LIMIT)
+    out.append("ok")
+
+
 def option_value(key, value, qty, price, token):
     if key == "tif":
         if value not in ("GTC", "IOC", "FOK") or price == 0:
             raise Refused(f"bad option {token}")
         return value
-    bounds = {"display": QTY, "stop": PRICE, "expire": EXPIRE}[key]
+    bounds = {"display": QTY, "stop": PRICE, "expire": EXPIRE, "peg": PEG, "min": QTY}[key]
     try:
         result = number(value, bounds)
     except Refused:
         raise Refused(f"bad option {token}") from None
     if key == "display" and (price == 0 or result > qty):
+        raise Refused(f"bad option {token}")
+    if (key == "peg" and price == 0) or (key == "min" and result > qty):
         raise Refused(f"bad option {token}")
     return result
 
@@ -365,9 +415,12 @@ def parse_options(tokens, qty, price):
     options = {}
     for token in tokens:
         key, sep, value = token.partition("=")
-        if sep != "=" or key not in ("tif", "display", "stop", "expire") or key in options:
+        if sep != "=" or key not in OPTIONS or key in options:
             raise Refused(f"bad option {token}")
         options[key] = option_value(key, value, qty, price, token)
+        if ("peg" in options and "stop" in options) or (
+                "min" in options and options.get("tif") == "FOK"):
+            raise Refused(f"bad option {token}")
     return options
 
 
@@ -398,6 +451,8 @@ def cmd_order(session, side, args, out):
     order.display = options.get("display", 0)
     order.stop = options.get("stop", 0)
     order.expire = options.get("expire", 0)
+    order.peg = options.get("peg", -1)
+    order.min_qty = options.get("min", 0)
     ex.orders[order.id] = order
     reason = entry_refusal(ex, inst, acct, order)
     if reason is not None:
@@ -431,6 +486,8 @@ def cmd_amend(session, args, out):
     inst = ex.instruments[order.sym]
     if inst.phase not in ("auction", "continuous"):
         raise Refused("amend needs auction or continuous")
+    if order.peg >= 0:
+        raise Refused(f"order {order.id} is pegged")
     reason = amend(ex, order, qty, price, out)
     if reason is not None:
         raise Refused(reason)
@@ -487,6 +544,7 @@ HANDLERS = {
     "withdraw": cmd_withdraw,
     "borrow": cmd_borrow,
     "repay": cmd_repay,
+    "limit": cmd_limit,
     "buy": lambda session, args, out: cmd_order(session, "buy", args, out),
     "sell": lambda session, args, out: cmd_order(session, "sell", args, out),
     "cancel": cmd_cancel,

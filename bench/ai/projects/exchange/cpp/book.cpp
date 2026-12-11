@@ -87,3 +87,13 @@ std::vector<Order*> open_orders(Exchange& ex, const std::string& sym, const std:
     }
     return found;
 }
+
+std::vector<Order*> pegged_orders(Exchange& ex, const std::string& sym) {
+    std::vector<Order*> found;
+    for (Order* order : open_orders(ex, sym, "")) {
+        if (order->peg >= 0 && is_in_book(order->status)) {
+            found.push_back(order);
+        }
+    }
+    return found;
+}

@@ -16,3 +16,7 @@ bool stays_active(const Exchange& ex, const Account& acct, Int equity_change, In
 Int asset_value(const Exchange& ex, const std::string& asset, Int amount);
 // Recomputes every account's status in name order; liquidation cancels its orders.
 void update_statuses(Exchange& ex, std::vector<std::string>& out);
+// Whether activating `order` would take its account past its position limit in the
+// instrument: position (negated for a sell) + the quantity left of the account's other
+// open orders of its side in the instrument + its own quantity left > the limit.
+bool exceeds_limit(const Exchange& ex, const Order& order);

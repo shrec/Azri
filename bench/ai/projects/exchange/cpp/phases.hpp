@@ -11,8 +11,9 @@
 #include "matching.hpp"
 
 bool is_phase(const std::string& name);  // closed, auction, continuous, halted
-// In continuous trading, triggers the waiting stop of the smallest id whose stop holds,
-// activates it, and repeats until none holds (the trigger cascade).
+// In continuous trading, re-prices the pegged orders, triggers the waiting stop of the
+// smallest id whose stop holds, activates it, and repeats both until none holds (the
+// trigger cascade).
 void check_stops(Exchange& ex, Instrument& inst, Lines& out);
 // Activates `order`, then runs the stop check of its instrument.
 void activate_checked(Exchange& ex, Order& order, Lines& out);

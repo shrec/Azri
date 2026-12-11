@@ -45,3 +45,18 @@ def update_statuses(ex, out):
             for order in open_orders(ex, account=name):
                 close_order(ex, order, "cancelled")
                 out.append(f"order {order.id} cancelled")
+
+
+def exceeds_limit(ex, order):
+    """Whether activating `order` would take its account past its position limit in the
+    instrument: position (negated for a sell) + the quantity left of the account's other
+    open orders of its side in the instrument + its own quantity left > the limit."""
+    acct = ex.accounts[order.account]
+    if order.sym not in acct.limits:
+        return False
+    position = acct.positions.get(order.sym, 0)
+    total = (position if order.side == "buy" else -position) + order.remaining()
+    for other in open_orders(ex, sym=order.sym, account=order.account):
+        if other.side == order.side and other.id != order.id:
+            total += other.remaining()
+    return total > acct.limits[order.sym]

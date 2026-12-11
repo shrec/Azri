@@ -42,6 +42,7 @@ bool is_phase(const std::string& name) {
 
 void check_stops(Exchange& ex, Instrument& inst, Lines& out) {
     while (inst.phase == "continuous") {
+        reprice(ex, inst, out);
         Order* found = nullptr;
         for (Order* order : open_orders(ex, inst.sym, "")) {
             if (order->status == "stop-waiting" && stop_holds(*order, inst.mark())) {

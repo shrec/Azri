@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "accounts.hpp"
+#include "risk.hpp"
 
 namespace {
 
@@ -20,6 +21,9 @@ std::optional<std::string> refusal(const Exchange& ex, const Order& order) {
     }
     if (acct.status == "margin-call" && order.side == "buy") {
         return "account in margin call";
+    }
+    if (exceeds_limit(ex, order)) {
+        return "position limit";
     }
     return std::nullopt;
 }
@@ -131,10 +135,41 @@ std::optional<Uncross> uncross_price(const Exchange& ex, const Instrument& inst)
     return Uncross{std::get<3>(*best), -std::get<0>(*best)};
 }
 
+// The price of a pegged order now: a buy min(stated price, mark - offset), a sell
+// max(stated price, mark + offset), never below 1.
+Int peg_price(const Instrument& inst, const Order& order) {
+    if (order.side == "buy") {
+        return std::max<Int>(1, std::min<Int>(order.cap, inst.mark() - order.peg));
+    }
+    return std::max<Int>(order.cap, inst.mark() + order.peg);
+}
+
+// Moves a pegged order of the book to `price`: it is cancelled when its reservation at the
+// new price is not covered, else it leaves its level and enters again as taker.
+void reprice_order(Exchange& ex, Instrument& inst, Order& order, Int price, Lines& out) {
+    const Account& acct = ex.accounts.at(order.account);
+    const Int need = reservation(inst, order.side, price, order.remaining());
+    if (need > available(acct, order.asset()) + order.reserved) {
+        close_order(ex, order, "cancelled");
+        out.push_back("order " + std::to_string(order.id) + " cancelled");
+        return;
+    }
+    level_remove(inst, order);
+    release(ex, order);
+    order.price = price;
+    reserve(ex, order, need);
+    out.push_back("order " + std::to_string(order.id) + " repriced " + std::to_string(price));
+    match(ex, inst, order, out);
+    finish_entry(ex, inst, order, out);
+}
+
 }  // namespace
 
 void activate(Exchange& ex, Order& order, Lines& out) {
     Instrument& inst = ex.instruments.at(order.sym);
+    if (order.peg >= 0) {
+        order.price = peg_price(inst, order);
+    }
     std::optional<std::string> reason = refusal(ex, order);
     std::optional<Int> amount;
     if (!reason) {
@@ -151,6 +186,11 @@ void activate(Exchange& ex, Order& order, Lines& out) {
     reserve(ex, order, *amount);
     if (inst.phase == "continuous") {
         if (order.tif == "FOK" && fok_quantity(ex, inst, order) < order.remaining()) {
+            close_order(ex, order, "cancelled");
+            out.push_back("order " + std::to_string(order.id) + " cancelled");
+            return;
+        }
+        if (order.min_qty > 0 && fok_quantity(ex, inst, order) < order.min_qty) {
             close_order(ex, order, "cancelled");
             out.push_back("order " + std::to_string(order.id) + " cancelled");
             return;
@@ -268,4 +308,21 @@ std::optional<std::string> amend(Exchange& ex, Order& order, Int qty, Int price,
     }
     finish_entry(ex, inst, order, out);
     return std::nullopt;
+}
+
+void reprice(Exchange& ex, Instrument& inst, Lines& out) {
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (Order* order : pegged_orders(ex, inst.sym)) {
+            if (!is_in_book(order->status)) {
+                continue;
+            }
+            const Int price = peg_price(inst, *order);
+            if (price != order->price) {
+                changed = true;
+                reprice_order(ex, inst, *order, price, out);
+            }
+        }
+    }
 }

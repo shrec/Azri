@@ -18,6 +18,9 @@ class Order:
         self.tif = "GTC"
         self.display = 0      # 0 when it is not an iceberg
         self.expire = 0       # 0 when it never expires
+        self.cap = price      # the stated price; a pegged order's price follows the mark
+        self.peg = -1         # the peg offset; -1 when it is not pegged
+        self.min_qty = 0      # the minimum quantity at activation; 0 when there is none
         self.filled = 0
         self.visible = 0      # the quantity shown in its level
         self.reserved = 0     # what it still reserves (USD for a buy, the base for a sell)
@@ -62,6 +65,7 @@ class Account:
         self.positions = {}
         self.debt = 0
         self.status = "active"
+        self.limits = {}      # sym -> position limit; a sym without one has no limit
 
 
 class Exchange:
@@ -144,3 +148,8 @@ def open_orders(ex, sym=None, account=None):
             continue
         found.append(order)
     return found
+
+
+def pegged_orders(ex, sym):
+    """The pegged orders of one instrument that are in its book, in id order."""
+    return [order for order in open_orders(ex, sym=sym) if order.peg >= 0 and order.status in IN_BOOK]

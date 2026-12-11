@@ -21,3 +21,6 @@ void match(Exchange& ex, Instrument& inst, Order& order, Lines& out);
 void uncross(Exchange& ex, Instrument& inst, Lines& out);
 // Amends a resting order; the reason when it is refused (then nothing changes).
 std::optional<std::string> amend(Exchange& ex, Order& order, Int qty, Int price, Lines& out);
+// Re-prices the pegged orders of the book in id order, pass after pass, until no price
+// changes. Each is priced with the mark of its turn; one that left the book is skipped.
+void reprice(Exchange& ex, Instrument& inst, Lines& out);
