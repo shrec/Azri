@@ -156,7 +156,7 @@ std::optional<ProgramShape> measure_program(std::string_view text, int repetitio
 std::string render_size(const std::vector<Json>& records, const TranscriptReader& programs) {
     const Rows rows = collect_rows(records);
     const bool inferred = std::any_of(rows.begin(), rows.end(), [](const auto& row) {
-        return row.first.second == inferred_rank;
+        return row.first.second >= inferred_rank;  // a retired arm (retired_arms) is last
     });
     if (!inferred) {
         return "";

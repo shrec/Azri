@@ -4,8 +4,13 @@
 // record reader.
 
 #include <cmath>
+#include <algorithm>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -894,4 +899,56 @@ TEST_CASE("a chain record needs seconds, build_ok, passed and total per round, a
         azri::ai::record_errors({parsed(with_rounds(base, R"(["x"])"))});
     REQUIRE((text_round.size() == 1));
     CHECK((text_round[0].reason == "round 1: field 'rounds' must be an array of objects"));
+}
+
+TEST_CASE("every committed runs.jsonl parses without a record error and renders") {
+    const std::filesystem::path results =
+        std::filesystem::path(AZRI_SOURCE_DIR) / "bench" / "ai" / "results";
+    std::vector<std::filesystem::path> files;
+    for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(results)) {
+        const std::filesystem::path runs = entry.path() / "runs.jsonl";
+        if (entry.is_directory() && std::filesystem::is_regular_file(runs)) {
+            files.push_back(runs);
+        }
+    }
+    std::sort(files.begin(), files.end());
+    REQUIRE_MESSAGE(!files.empty(), "no bench/ai/results/*/runs.jsonl found");
+    for (const std::filesystem::path& file : files) {
+        std::ifstream in(file, std::ios::binary);
+        REQUIRE_MESSAGE(in.good(), file.string());
+        std::ostringstream text;
+        text << in.rdbuf();
+        const azri::ai::ParsedRecords result = azri::ai::parse_records(text.str());
+        INFO(file.string());
+        CHECK(result.errors.empty());
+        CHECK_FALSE(result.records.empty());
+        const std::string report = azri::ai::render_report(result.records);
+        CHECK(has(report, "## "));
+        CHECK(has(report, "usable runs of"));
+        for (const Json& record : result.records) {
+            const Json* arm = record.find("arm");
+            REQUIRE(arm != nullptr);
+            const std::optional<std::string_view> name = arm->as_string();
+            REQUIRE(name.has_value());
+            if (*name == "azri-named-all" || *name == "azri-optional-names") {
+                CHECK_MESSAGE(has(report, *name), *name);
+            }
+        }
+    }
+}
+
+TEST_CASE("the report names the retired arms after the live ones") {
+    std::vector<Json> records;
+    add_runs(records, "m", "azri-optional-names", 2, 1, 0, 10);
+    add_runs(records, "m", "azri-named-all", 2, 1, 0, 10);
+    add_runs(records, "m", "azri-text", 2, 1, 0, 10);
+    const std::string report = azri::ai::render_report(records);
+    const std::size_t text = report.find("| m | azri-text |");
+    const std::size_t named = report.find("| m | azri-named-all |");
+    const std::size_t optional = report.find("| m | azri-optional-names |");
+    REQUIRE(text != std::string::npos);
+    REQUIRE(named != std::string::npos);
+    REQUIRE(optional != std::string::npos);
+    CHECK(text < named);
+    CHECK(named < optional);
 }

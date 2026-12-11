@@ -28,9 +28,25 @@
 
 namespace azri::ai {
 
-// azri_inferred is retired: the arm of inferred-1 (Docs/measurements/2026-12-07-p3.md), kept
-// only so that the report reads its historical records. Nothing schedules or runs it.
-enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel, azri_compact, azri_inferred };
+// The last three arms are retired (retired_arms): the arms of inferred-1 and regular-1
+// (Docs/measurements/2026-12-07-p3.md), kept only so that the report reads their historical
+// records. Nothing schedules or runs them. New arms go before them; a retired arm goes last.
+enum class Arm {
+    python,
+    cpp,
+    azri_text,
+    azri_mcp,
+    azri_skel,
+    azri_compact,
+    azri_inferred,
+    azri_named_all,
+    azri_optional_names
+};
+
+// The one list of retired arms: parse_arm reads them, parse_run_arm and `--arms` refuse them,
+// and every one is an AZRI arm. The next retired arm is one more entry here and in the enum.
+inline constexpr std::array<Arm, 3> retired_arms{Arm::azri_inferred, Arm::azri_named_all,
+                                                 Arm::azri_optional_names};
 
 // The default arm list of `run`: the four arms of the first measurement. azri-skel and
 // azri-compact are opt-in (`--arms <arm>`), so they are not here.

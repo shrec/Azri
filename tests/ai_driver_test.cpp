@@ -185,6 +185,21 @@ TEST_CASE("arm names round-trip") {
     // The retired arm of inferred-1: a record still names it, `run --arms` no longer takes it.
     CHECK(azri::ai::parse_arm("azri-inferred") == Arm::azri_inferred);
     CHECK_FALSE(azri::ai::parse_run_arm("azri-inferred").has_value());
+    // The retired arms of regular-1: read by the report, refused by `run --arms`.
+    CHECK(azri::ai::parse_arm("azri-named-all") == Arm::azri_named_all);
+    CHECK(azri::ai::parse_arm("azri-optional-names") == Arm::azri_optional_names);
+    CHECK_FALSE(azri::ai::parse_run_arm("azri-named-all").has_value());
+    CHECK_FALSE(azri::ai::parse_run_arm("azri-optional-names").has_value());
+    for (const Arm arm : azri::ai::retired_arms) {
+        CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
+        CHECK_FALSE(azri::ai::parse_run_arm(azri::ai::arm_name(arm)).has_value());
+        CHECK(azri::ai::is_azri_arm(arm));
+        CHECK(azri::ai::arm_lang(arm) == azri::ai::Lang::azri);
+    }
+    // Appended after azri_inferred: no existing rank moves.
+    CHECK(static_cast<int>(Arm::azri_inferred) == 6);
+    CHECK(static_cast<int>(Arm::azri_named_all) == 7);
+    CHECK(static_cast<int>(Arm::azri_optional_names) == 8);
     CHECK(azri::ai::parse_run_arm("azri-compact") == Arm::azri_compact);
     CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
     CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);

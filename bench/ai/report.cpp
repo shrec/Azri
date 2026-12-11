@@ -29,8 +29,11 @@ using report_text::min_reported;
 using report_text::number;
 using report_text::rate_cell;
 
-constexpr std::array<std::string_view, 7> arm_names{
-    "python", "cpp", "azri-text", "azri-mcp", "azri-skel", "azri-compact", "azri-inferred"};
+// The report's arm order is the order of Arm (driver.hpp): live arms first, then the retired
+// arms (retired_arms) in a stable order.
+constexpr std::array<std::string_view, 9> arm_names{
+    "python",       "cpp",           "azri-text",      "azri-mcp",           "azri-skel",
+    "azri-compact", "azri-inferred", "azri-named-all", "azri-optional-names"};
 constexpr std::size_t python_arm = 0;
 constexpr std::size_t text_arm = 2;
 constexpr std::size_t mcp_arm = 3;
@@ -519,7 +522,7 @@ std::vector<DiagnosticCount> count_diagnostics(const std::vector<const Run*>& ru
 std::string render_diagnostics(const Models& models) {
     std::string out = "## Diagnostics\n\n";
     std::vector<std::size_t> shown{text_arm, mcp_arm};
-    for (const std::size_t optional_arm : {skel_arm, compact_arm, inferred_arm}) {
+    for (std::size_t optional_arm = skel_arm; optional_arm < arm_names.size(); ++optional_arm) {
         if (has_records(models, optional_arm)) {
             shown.push_back(optional_arm);
         }

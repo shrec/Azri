@@ -1,6 +1,7 @@
 // The arms of the AI benchmark (driver.hpp): their names, languages and which of
 // them read the AZRI reference. Split from driver.cpp to keep both files small.
 
+#include <algorithm>
 #include <string>
 #include <utility>
 
@@ -23,9 +24,13 @@ std::string_view arm_name(Arm arm) {
     case Arm::azri_compact:
         return "azri-compact";
     case Arm::azri_inferred:
+        return "azri-inferred";  // retired: only the report names it
+    case Arm::azri_named_all:
+        return "azri-named-all";  // retired
+    case Arm::azri_optional_names:
         break;
     }
-    return "azri-inferred";  // retired: only the report names it
+    return "azri-optional-names";  // retired
 }
 
 std::optional<Arm> parse_run_arm(std::string_view name) {
@@ -41,8 +46,12 @@ std::optional<Arm> parse_arm(std::string_view name) {
     if (const std::optional<Arm> arm = parse_run_arm(name)) {
         return arm;
     }
-    return name == arm_name(Arm::azri_inferred) ? std::optional<Arm>(Arm::azri_inferred)
-                                                : std::nullopt;
+    for (const Arm arm : retired_arms) {
+        if (arm_name(arm) == name) {
+            return arm;
+        }
+    }
+    return std::nullopt;
 }
 
 Lang arm_lang(Arm arm) {
@@ -57,8 +66,8 @@ bool is_mcp_arm(Arm arm) {
 }
 
 bool is_azri_arm(Arm arm) {
-    return arm == Arm::azri_text || arm == Arm::azri_compact || arm == Arm::azri_inferred ||
-           is_mcp_arm(arm);
+    return arm == Arm::azri_text || arm == Arm::azri_compact || is_mcp_arm(arm) ||
+           std::find(retired_arms.begin(), retired_arms.end(), arm) != retired_arms.end();
 }
 
 const std::string& reference_text(Arm arm, const RunSettings& settings) {
