@@ -63,9 +63,11 @@ def release(ex, order):
 
 
 def close_order(ex, order, status):
-    """Ends `order` with `status`: it leaves its level and releases its reservation."""
-    if order.status in IN_BOOK:
-        level_remove(ex.instruments[order.sym], order)
+    """Ends `order` with `status`: it leaves its level (when it is in one: a re-priced
+    order that ends during its re-entry is out of its level) and releases its reservation."""
+    inst = ex.instruments[order.sym]
+    if order.status in IN_BOOK and order.id in inst.levels(order.side).get(order.price, ()):
+        level_remove(inst, order)
     release(ex, order)
     order.status = status
 

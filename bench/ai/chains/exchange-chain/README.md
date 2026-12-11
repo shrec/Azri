@@ -92,6 +92,10 @@ Steps 9 (the haircut in equity) and 11 (group) bind interest later (S2-3); this 
 - A debt above 10^15: Python and C++ agree only up to this bound (the header says so), so no case and no generated script reaches it (the largest debt of the cases is below 5,000 and the grammar borrows at most 20,000 per command).
 - The haircut and the group report of steps 9 and 11 do not exist in steps 1-4, so no case relies on how interest enters them.
 
+## Re-pricing that fills (S2-1b-3)
+
+- **Fix.** A re-priced pegged order that filled completely during its re-entry crashed state 0 (Python `KeyError`, C++ access violation): `reprice_order` had taken it out of its level and left its status `resting`/`partially-filled`, so `close_order(..., "filled")` removed it from the level a second time. `close_order` now removes an order from its level only when the order is in that level, so the order ends `filled` with its reservation released and prints `order <id> filled` after its `order <id> repriced <price>` line and its trades, like any taker. The status is not changed in between (a `new` there would show in `history`, and `history-peg-reprice` keeps `history 1 new resting partially-filled`), so no output of a case that did not crash changes and no step reference changes. `cases.json` has 3 more hand-traced cases (`peg-reprice-fills-buy`, `peg-reprice-fills-sell`, `peg-reprice-fills-partly-rests`) and step 4 has the hidden case `history-peg-reprice-filled` (`history 2 new resting filled`). No `gen-*` case and no `retire.json` changed; the manager regenerates the generated cases on the host.
+
 ## Notes
 
 - **Rule 1.** Every rule a hidden case checks is in the prompt of its step or an earlier one, or in the header of state 0.

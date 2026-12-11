@@ -70,9 +70,15 @@ void release(Exchange& ex, Order& order) {
     order.reserved = 0;
 }
 
+// Ends `order` with `status`: it leaves its level (when it is in one: a re-priced order that
+// ends during its re-entry is out of its level) and releases its reservation.
 void close_order(Exchange& ex, Order& order, const std::string& status) {
-    if (is_in_book(order.status)) {
-        level_remove(ex.instruments.at(order.sym), order);
+    Instrument& inst = ex.instruments.at(order.sym);
+    const Levels& levels = inst.levels(order.side);
+    const auto level = levels.find(order.price);
+    if (is_in_book(order.status) && level != levels.end() &&
+        std::find(level->second.begin(), level->second.end(), order.id) != level->second.end()) {
+        level_remove(inst, order);
     }
     release(ex, order);
     order.status = status;

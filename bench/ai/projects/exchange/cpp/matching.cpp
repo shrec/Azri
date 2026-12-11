@@ -145,7 +145,9 @@ Int peg_price(const Instrument& inst, const Order& order) {
 }
 
 // Moves a pegged order of the book to `price`: it is cancelled when its reservation at the
-// new price is not covered, else it leaves its level and enters again as taker.
+// new price is not covered, else it leaves its level and enters again as taker. Its status
+// stays as it was while it is out of its level, so one that fills during the re-entry is
+// closed as filled without leaving a level a second time.
 void reprice_order(Exchange& ex, Instrument& inst, Order& order, Int price, Lines& out) {
     const Account& acct = ex.accounts.at(order.account);
     const Int need = reservation(inst, order.side, price, order.remaining());

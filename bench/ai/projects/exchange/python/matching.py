@@ -232,7 +232,9 @@ def peg_price(inst, order):
 
 def reprice_order(ex, inst, order, price, out):
     """Moves a pegged order of the book to `price`: it is cancelled when its reservation
-    at the new price is not covered, else it leaves its level and enters again as taker."""
+    at the new price is not covered, else it leaves its level and enters again as taker.
+    Its status stays as it was while it is out of its level, so one that fills during the
+    re-entry is closed as filled without leaving a level a second time."""
     acct = ex.accounts[order.account]
     need = reservation(inst, order.side, price, order.remaining())
     if need > available(acct, order.asset()) + order.reserved:
