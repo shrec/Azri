@@ -223,7 +223,7 @@ Step 7 starts from state_6 and adds the trailing stops of plan row 7. It has 2 v
 **Generated cases.**
 - `gen.json` has two templates from step 7 on, `{side} {account} {symbol} {qty} {price} trail={trail}` (weight 5) and `{side} {account} {symbol} {qty} market trail={trail}` (weight 3). The pool `trail` is 1..6, so with prices 94..106 a sell's first stop is never clamped.
 - `tests/ai_gen_cases_test.cpp` checks that ` trail=` appears from step 7 on and not before.
-- No generated case was added. The manager regenerates them on the host.
+- The card added no generated case. The manager's `gen-cases` run on the host after accept (seed 1) gave step 7 its 20 own generated cases, `gen-1-7-1`..`gen-1-7-20`; the two references agreed on every script (0 skipped), and no carried generated case changed its output (0 retired).
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_6 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-7. The FIND blocks are whole lines of state_6 that occur once:
 - lines of state 0 that steps 1-6 leave unchanged: the `min_qty` lines, the end of the paragraph on pegged orders, `order_line`, `reprice` in `check_stops`, and the option bounds and names;
