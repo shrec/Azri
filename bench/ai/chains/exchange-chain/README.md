@@ -98,6 +98,83 @@ Step 5 starts from state_4 and adds the price band of plan row 5. It has 2 visib
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_4. The FIND blocks were written against state 0 plus the step 1-4 edits, anchored on lines those edits leave unchanged or copied from their REPLACE text. The quality gate applies them and checks every case byte for byte.
 
+## Step 6 (S2-3a)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 6 | RQ, feature | `buy`, `sell` (the `mtl` price), `band` | `book`, `portfolio`, `order`, `history`, `trades`, `amend`, `cancel`, `owner` (self-trade prevention in the sweep), `fees`, `limit`, `withdraw`, `clock` (expire), `phase` (the resume of a halt, the uncross), `snapshot`, `restore`, stop triggers, iceberg makers |
+
+Step 6 starts from state_5 and changes the rule of plan row 3, as plan row 6 says. An `mtl` remainder now rests at the price of its first trade, not its last. The step has 2 visible cases and 24 hidden cases. 21 are new and 3 are retired carried cases added again as `-s6` (below); `hidden.json` also repeats the 2 visible cases. Every hidden script ends with `audit`, and all 21 new cases reach commands the prompt does not name.
+
+**The rule** (task prompt; header of `commands.py` and `commands.hpp`, same text):
+- The sweep is unchanged.
+- With quantity left after at least one trade, the remainder becomes a GTC limit order at the price of its first trade. It reserves what a limit order of its remaining quantity reserves at that price (step 2's rule), releases the rest, and rests at the back of that level.
+- It is cancelled instead, `order <id> cancelled`, in three cases:
+  - it did not trade (as before);
+  - it is a buy whose leftover reservation does not cover its remaining quantity at the first price;
+  - the first price is outside the band at that moment, the mark being the last trade's price.
+- The band case is new. At step 5 the rest price was the mark, which is always inside the band.
+- The band check and the reservation check both lead to the same cancel and the same line, so their order shows nowhere.
+- The statuses are those of step 3, so `history` shows the same sequence (`new partially-filled ...`).
+
+**Where the rule is stated.**
+- **Header.** The rule replaces step 3's sentence in the paragraph on `mtl` under ORDERS of the header of `commands.py` and `commands.hpp`, from "it becomes a GTC limit order at the price of its last trade" to "otherwise it is cancelled".
+- **`book`.** The references give `Order` the field `first_price`: the price of its first trade as taker, 0 before it.
+- **`matching`.**
+  - `match` sets `first_price` after the taker's first trade.
+  - `limit_from_market` (step 3) checks the band with `in_band` (step 5) and the reservation at `first_price`, and sets the price only when both pass, so a cancelled remainder keeps `price market` in `order <id>`.
+- Only `book`, `matching` and `commands` change.
+
+**The book stays uncrossed.**
+- A sell remainder rests only when no bid is left.
+- A buy sweep stops when no ask is left or when its budget cannot pay one more unit at level P.
+  - If P is the first trade price, one unit at P with the taker fee already costs more than the leftover, and the reservation at P uses the larger fee, so the remainder is cancelled.
+  - Otherwise the first price is below P, and P is at most every ask left.
+- So a resting buy remainder is below every ask (`mtl-budget-rests-at-first-price`).
+
+**Bindings to steps 1-5.**
+
+| step | how the first price binds it |
+|---|---|
+| 1 owners | Self-trade prevention by owner cancels a level's order before any trade, so the first trade price can be past the first level visited (`mtl-owner-self-trade-first-trade-price`). When it cancels the only order the sweep meets, the `mtl` order made no trade and is cancelled (`mtl-self-trade-only-no-trade-cancelled`). |
+| 2 reservation | The remainder reserves exactly the need at the first price, with max(maker, taker) (`mtl-first-price-max-fee-reservation`). After a later fill as maker, it is the need of what is left; the leftover is released when the order is filled (`mtl-first-price-filled-as-maker-fees`). The amount released at rest shows in `withdraw` (`mtl-first-price-withdraw-released`). |
+| 3 mtl | The budget can now leave enough to rest at the first price where the last price would have cancelled it (`mtl-budget-rests-at-first-price`), and a remainder can still be cancelled at the first price (`mtl-budget-too-small-at-first-price`). With all trades at one price nothing changes (`mtl-one-price-unchanged-trades`). |
+| 4 history | The statuses do not change: `history 3 new partially-filled cancelled` (`mtl-first-price-history-fill-cancel`), and `new cancelled` for a band cancel (`mtl-band-cancels-first-price-buy`). |
+| 5 band | The band is measured at the mark of the last trade. A first price outside it cancels the remainder, for a buy (`mtl-band-cancels-first-price-buy`) and for a sell (`mtl-band-cancels-first-price-sell`); one inside it rests (`mtl-band-first-price-inside-rests`). A sweep that the band stops is cancelled as at step 5 (`band-mtl-remainder-cancelled` keeps its output). |
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| limit | yes | The remainder at the first price counts as an open buy for the position limit (`mtl-first-price-counts-limit`). |
+| peg, min | no | `mtl` with `peg` or `min` stays excluded (section "The larger state 0"). A pegged order is never an `mtl` order, so `first_price` does not matter for it. |
+| interest | no | An accrual changes a debt only. |
+
+**Exclusions (Rule 1).**
+- No hand-written case of step 6 amends an `mtl` remainder to a price outside the band. Step 5 already left that out, because step 8 changes the amend.
+- `mtl` with `peg` or `min` stays excluded, as in section "The larger state 0".
+
+**Carried and retired.** Every carried hand-written case that uses `mtl` was checked:
+- the cases of step 3, including its visible cases;
+- `history-mtl` and `history-mtl-amended` of step 4;
+- `band-mtl-remainder-cancelled` of step 5;
+- `cases.json` and the hidden cases of steps 1-2, which use `mtl` nowhere, since `mtl` comes from step 3.
+
+The output changes only where a remainder rested after trades at two or more prices. That happens in three cases, listed in `retire.json` and added again as `<name>-s6`:
+- `mtl-remainder-rests-at-last-price`: the bid is at 100, not 102, and `order 3` shows price 100;
+- `mtl-sell-rests`: the ask is at 99, not 98;
+- `mtl-rest-triggers-stop`: bob's remainder rests at 100. The mark is still 98, so carol's stop triggers as before.
+
+The other carried `mtl` cases trade at one price, fill, or are cancelled, so they keep their output. The name `mtl-remainder-rests-at-last-price-s6` keeps the retired name, as the `-s<k>` rule requires.
+
+**Generated cases.** This sandbox cannot run the references, so `retire.json` also lists every carried generated case whose script contains an `mtl` order, and none is added again:
+- `gen-1-3-1`..`gen-1-3-20`, `gen-1-4-1`..`gen-1-4-20` and `gen-1-5-1`..`gen-1-5-20`, 60 names;
+- `gen.json` emits `mtl` from step 3 on, so the generated cases of steps 1 and 2 and their `-s2` copies have none.
+
+The manager's `gen-cases` run on the host after accept recomputes them. It adds back as `-s6` exactly those whose output changed and drops the other names from `retire.json`.
+
+**Hand-traced.** Every expected stdout was traced by hand from the header and the prompts of steps 1-6. The FIND blocks are whole lines of state_5: step 3's REPLACE text (`limit_from_market`, the `mtl` field, the header sentence) and the line `after_fill(ex, inst, resting, qty)` of `match`, each of which occurs once.
+
 ## The larger state 0 (S2-1b-1)
 
 S2 §4, "Second lever", grows state 0 by three opt-in features, stated once in the header of `commands.py` and `commands.hpp` (same text): pegged orders `peg=<offset>`, a minimum quantity `min=<qty>` and position limits `limit <name> <sym> <qty>`. A script that uses none of them prints what it printed before, so every case of `cases.json` and of steps 1-4 keeps its output and no `retire.json` is added. Borrow interest, the fourth feature, is S2-1b-2 and has its own section below.
@@ -169,5 +246,5 @@ Steps 9 (the haircut in equity) and 11 (group) bind interest later (S2-3); this 
 - **What a generated case is.** A script the Python and the C++ reference print identically for (stdout and exit code); a script on which they differ is skipped and printed, and is a reference bug for the manager. Two independent references that agree stand in for the hand trace. The names are `gen-<seed>-<k>-<i>`, and the prefix `gen-` is reserved: the command rewrites those cases and no others.
 - **Rule 1.** The grammar uses only command forms that the header of `commands.py` or a step prompt states: the forms of state 0 from the start, `owner` from step 1, the `mtl` price from step 3 (with the `bad option` form of its prompt) and `history` from step 4. The weights go where S2 §2 puts the model errors: partial fills and priority, iceberg refill, stop triggers and cascades, the uncross, fees, cancel and amend with reservations, halts and resumes, borrow and liquidation, snapshot and restore.
 - **What Rule 1 does not cover.** A generated case checks what both references do, and they can agree on a behaviour the header and the prompts do not state; state 0 has two such known gaps (the reservation a resting buy keeps after it traded below its limit, which step 2 fixes, and the amend of step 8). After `calib-2`, every generated case that failed in some run is checked against Rule 1, and a case whose output the header and the prompts do not determine is removed (S2 §4).
-- **Carried and retired.** A generated case is carried from step to step like any other. When a step changes its output (step 2 is expected to change those that show a leftover reservation), the step lists its name in its `retire.json` and holds the same script again as `<name>-s<k>` with the new output. The sentence above, that no step of 1-4 has a `retire.json`, is about the hand-written cases; they are never changed.
+- **Carried and retired.** A generated case is carried from step to step like any other. When a step changes its output (step 2 is expected to change those that show a leftover reservation), the step lists its name in its `retire.json` and holds the same script again as `<name>-s<k>` with the new output. The sentence above, that no step of 1-4 has a `retire.json`, is about the hand-written cases: no step of 1-5 changes one. Step 6 is the first step that does. It retires three hand-written cases in the same way and adds them again as `<name>-s6` (section "Step 6 (S2-3a)").
 - **Forms of the larger state 0 (S2-1b-1).** `gen.json` also has `peg=<offset>` (offset pool 0..6, weight 7), `min=<qty>` (pool 1..8, on orders of 10..40, also with `tif=IOC` and on a market order) and `limit <account> <symbol> <qty>` (pool 0, 6, 12, 25, 50, 100). The grammar has no template that combines `peg` with `mtl`, `min` with `mtl`, `peg` with `stop` or `display`, so no generated script depends on a combination the texts leave open (see the exclusions above). The generated cases are still made on the host; this card committed none. The `amend` template can now hit a pegged order (`order <id> is pegged`) and the carried plain buys can leave a reservation that step 2 changes, so step 2 retires those generated cases whose output shows it, as before.

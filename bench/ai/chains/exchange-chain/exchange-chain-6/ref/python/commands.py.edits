@@ -1,0 +1,14 @@
+<<<<<<< FIND
+# activation ends. Then, with quantity left after at least one trade, it becomes a GTC
+# limit order at the price of its last trade, reserving as a limit order of its
+# remaining quantity (a buy only when what it still reserves covers that; the rest is
+# released) and resting at the back of its level; otherwise it is cancelled.
+=======
+# activation ends. Then, with quantity left after at least one trade, it becomes a GTC
+# limit order at the price of its first trade (not its last), reserving as a limit
+# order of its remaining quantity at that price (the rest of what it reserves is
+# released) and resting at the back of that level. It is cancelled instead ("order
+# <id> cancelled") when it did not trade; when it is a buy whose leftover reservation
+# does not cover its remaining quantity at that price; or when that price is outside
+# the band at that moment (the mark is then the price of its last trade).
+>>>>>>> REPLACE

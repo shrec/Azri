@@ -1,0 +1,38 @@
+<<<<<<< FIND
+def limit_from_market(ex, inst, order):
+    """A market-to-limit order with quantity left after a trade becomes a limit order at
+    the last trade price when what it reserves covers that; whether it did."""
+    if not order.mtl or order.price > 0 or order.filled == 0:
+        return False
+    need = reservation(inst, order.side, inst.last, order.remaining())
+    if need > order.reserved:
+        return False
+    add_reserved(ex.accounts[order.account], order.asset(), need - order.reserved)
+    order.reserved = need
+    order.price = inst.last
+    return True
+=======
+def limit_from_market(ex, inst, order):
+    """A market-to-limit order with quantity left after a trade becomes a limit order at
+    the price of its first trade when that price is inside the band now and what it
+    reserves covers it there; whether it did."""
+    if not order.mtl or order.price > 0 or order.filled == 0:
+        return False
+    if not in_band(inst, order.first_price):
+        return False
+    need = reservation(inst, order.side, order.first_price, order.remaining())
+    if need > order.reserved:
+        return False
+    add_reserved(ex.accounts[order.account], order.asset(), need - order.reserved)
+    order.reserved = need
+    order.price = order.first_price
+    return True
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        after_fill(ex, inst, resting, qty)
+=======
+        after_fill(ex, inst, resting, qty)
+        if order.first_price == 0:
+            order.first_price = price
+>>>>>>> REPLACE

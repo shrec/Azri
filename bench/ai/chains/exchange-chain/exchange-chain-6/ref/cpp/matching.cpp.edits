@@ -1,0 +1,46 @@
+<<<<<<< FIND
+// A market-to-limit order with quantity left after a trade becomes a limit order at the
+// last trade price when what it reserves covers that; whether it did.
+bool limit_from_market(Exchange& ex, const Instrument& inst, Order& order) {
+    if (!order.mtl || order.price > 0 || order.filled == 0) {
+        return false;
+    }
+    const Int need = reservation(inst, order.side, inst.last, order.remaining());
+    if (need > order.reserved) {
+        return false;
+    }
+    add_reserved(ex.accounts.at(order.account), order.asset(), need - order.reserved);
+    order.reserved = need;
+    order.price = inst.last;
+    return true;
+}
+=======
+// A market-to-limit order with quantity left after a trade becomes a limit order at the
+// price of its first trade when that price is inside the band now and what it reserves
+// covers it there; whether it did.
+bool limit_from_market(Exchange& ex, const Instrument& inst, Order& order) {
+    if (!order.mtl || order.price > 0 || order.filled == 0) {
+        return false;
+    }
+    if (!in_band(inst, order.first_price)) {
+        return false;
+    }
+    const Int need = reservation(inst, order.side, order.first_price, order.remaining());
+    if (need > order.reserved) {
+        return false;
+    }
+    add_reserved(ex.accounts.at(order.account), order.asset(), need - order.reserved);
+    order.reserved = need;
+    order.price = order.first_price;
+    return true;
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        after_fill(ex, inst, resting, qty);
+=======
+        after_fill(ex, inst, resting, qty);
+        if (order.first_price == 0) {
+            order.first_price = *price;
+        }
+>>>>>>> REPLACE

@@ -1,0 +1,6 @@
+<<<<<<< FIND
+        self.mtl = False      # a market-to-limit order
+=======
+        self.mtl = False      # a market-to-limit order
+        self.first_price = 0  # the price of its first trade as taker; 0 before it
+>>>>>>> REPLACE
