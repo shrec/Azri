@@ -141,6 +141,12 @@ Steps 5–12 (S2-3) and the AZRI state 0 (S2-4) are written on the larger state 
 
 **If `calib-3` does not pass either**, the three levers are spent. S2 then runs its verdict runs as a parity check: on complex code, the AZRI arm must match the zero repair rounds of the Python and C++ arms. A difference in repair cycles is not measurable on this chain, and the result says so.
 
+**Result of `calib-3` (run as `exch-calib-3`, 2026-12-11; `Docs/measurements/2026-12-07-p3.md`, "Results: exch-calib-3").** It did not pass:
+- All 16 steps were first-pass green, with 0 repair rounds.
+- Every model and arm passed 750/750 hidden cases in round 1, on a state 0 of 1,441 lines of Python and 1,948 of C++.
+- The levers are spent, and the verdict runs are a parity check, as stated above.
+- The generated cases still found a reference bug that the hand cases had missed. A pegged order that filled during its re-price crashed both references; S2-1b-3 fixed it.
+
 ## 5. AZRI prerequisites
 
 - **M1, modules** (`Docs/specs/2026-12-08-azri-modules-m1.md`). State 0 exceeds the 800-line file cap (AZ-E0704). M1 proceeds as specified.
