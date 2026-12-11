@@ -1,0 +1,85 @@
+<<<<<<< FIND
+// Why the account cannot activate `order` now, or nullopt.
+=======
+// Whether `price` is inside the price band of the instrument at its mark now:
+// mark - mark*band/10000 .. mark + mark*band/10000. Without a band (0) every price is.
+bool in_band(const Instrument& inst, Int price) {
+    if (inst.band == 0) {
+        return true;
+    }
+    const Int mark = inst.mark();
+    const Int width = mark * inst.band / 10000;
+    return mark - width <= price && price <= mark + width;
+}
+
+// Why the account cannot activate `order` now, or nullopt.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (!crosses(order, price)) {
+=======
+        if (!crosses(order, price) || !in_band(inst, price)) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const Int need = reservation(inst, order.side, price, order.remaining());
+=======
+    if (!in_band(inst, price)) {
+        // Outside the band at the mark of its turn: cancelled before the funds check.
+        close_order(ex, order, "cancelled");
+        out.push_back("order " + std::to_string(order.id) + " cancelled");
+        return;
+    }
+    const Int need = reservation(inst, order.side, price, order.remaining());
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    std::optional<std::string> reason = refusal(ex, order);
+=======
+    std::optional<std::string> reason = refusal(ex, order);
+    if (!reason && order.price > 0 && !in_band(inst, order.price)) {
+        reason = "price band";
+    }
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+void finish_entry(Exchange& ex, Instrument& inst, Order& order, Lines& out) {
+    if (order.remaining() == 0) {
+=======
+void finish_entry(Exchange& ex, Instrument& inst, Order& order, Lines& out) {
+    if (order.status == "cancelled") {
+        // The band cancelled it during its matching: it only gets its line.
+        out.push_back("order " + std::to_string(order.id) + " cancelled");
+        return;
+    }
+    if (order.remaining() == 0) {
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if (!price || !crosses(order, *price)) {
+            return;
+        }
+        Order& resting = *first_order(ex, inst, side);
+=======
+        if (!price || !crosses(order, *price)) {
+            return;
+        }
+        if (!in_band(inst, *price)) {
+            // The band ends the matching before any order of this level is looked at.
+            close_order(ex, order, "cancelled");
+            return;
+        }
+        Order& resting = *first_order(ex, inst, side);
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    const std::optional<Uncross> found = uncross_price(ex, inst);
+=======
+    for (Order* order : open_orders(ex, inst.sym, "")) {
+        if (is_in_book(order->status) && !in_band(inst, order->price)) {
+            close_order(ex, *order, "cancelled");
+            out.push_back("order " + std::to_string(order->id) + " cancelled");
+        }
+    }
+    const std::optional<Uncross> found = uncross_price(ex, inst);
+>>>>>>> REPLACE

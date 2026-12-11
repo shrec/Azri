@@ -12,7 +12,7 @@ The mix is fixed by S2 §3 and was fixed before any step was written: 3 cross-cu
 | 2 | BF | a limit buy that trades below its limit keeps the price improvement reserved; after each trade it must reserve exactly what its remaining quantity needs at its limit (symptom given in `portfolio`) |
 | 3 | IF | market-to-limit orders (`mtl` in place of the price): they sweep like a market order and the remainder rests as a limit at the last trade price, reserving by the rule of step 2 (self-trade prevention by owner of step 1 applies in the sweep) |
 | 4 | RC | every change of an order's status goes through one place that records it; new report `history <id>` |
-| 5 | CC | price band: with `band <sym> <bps>`, no order of the instrument trades, rests or triggers at a price more than <bps> basis points from the mark (entry, matching, amend, the uncross, stop activation) |
+| 5 | CC | price band: with `band <sym> <bps>`, no order of the instrument trades, rests or triggers at a price more than <bps> basis points from the mark (entry, matching, the re-entry of an amend, the uncross, stop activation) |
 | 6 | RQ | step 3's rule changes: a market-to-limit remainder rests at the price of its first trade, not its last |
 | 7 | IF | trailing stops (`trail=<distance>`): the stop follows the mark; uses the band of step 5, the history of step 4 and the owners of step 1 |
 | 8 | BF | an amend that loses priority re-enters without the activation checks (an account in margin call raises a buy, the band of step 5 is skipped); symptom given in the output of `amend` |
@@ -41,6 +41,62 @@ Each rule a step adds is stated once in the header comment of `commands.py` and 
 - step 2: the last sentence of the settlement paragraph under ORDERS;
 - step 3: the paragraph on `mtl` under ORDERS;
 - step 4: `history <id>` under REPORTS.
+
+## Step 5 (S2-3a)
+
+| step | kind, category | prompt names | the hidden cases also reach |
+|---|---|---|---|
+| 5 | CC, feature | `band` | `buy`, `sell` (limit, market, `tif=FOK`, `min`, `peg`, stop-limit and stop-market triggers, `mtl`), `phase` (the uncross, the resume of a halt), `amend` (the re-entry), `owner` (self-trade prevention inside the band), `limit`, `snapshot`, `restore`, `history`, `book`, `order`, `portfolio` |
+
+Step 5 starts from state_4 and adds the price band of plan row 5. It has 2 visible cases and 21 hidden cases. Every hidden script ends with `audit`, and 20 of the 21 reach commands the prompt does not name (all but `band-errors`). `hidden.json` holds the step's own cases only; the carry is implicit. A script that never sets a band keeps band 0, where every price is inside, so no carried case changes and there is no `retire.json`.
+
+**Where the rule is stated.** The paragraph of `band <sym> <bps>` under COMMANDS in the header of `commands.py` and `commands.hpp`, after `interest`, with the same text in both. The references change `book` (the band of an instrument), `matching` and `commands` (`band`). In `matching`:
+- `in_band` holds the rule itself;
+- `activate` makes the activation check;
+- `match` stops at a level outside the band;
+- `fok_quantity` does the FOK/min counting;
+- `reprice_order` makes the re-pricing cancel;
+- the top of `uncross` makes the uncross cancels;
+- `finish_entry` gives an order the band cancelled only its line.
+
+**Bindings to the larger state 0.**
+
+| feature | binds | how |
+|---|---|---|
+| peg | yes | A pegged order's computed price is checked at activation, and the rejected order shows it (`band-peg-entry-reject`). Re-pricing cancels a pegged order whose new price is outside the band, before the funds check (`band-peg-reprice-cancel`). |
+| min | yes | It counts only the crossing levels inside the band at the mark of the activation (`band-min-market-counts-in-band`). FOK counts the same way (`band-fok-sell`). |
+| limit | yes | The position limit is checked before the band, so its reason wins; the band is checked before the funds (`band-position-limit-first`). |
+| interest | no | An accrual changes a debt only; the mark, which the band follows, moves only with trades. |
+
+**Bindings to steps 1-4.**
+
+| step | how the band binds it |
+|---|---|
+| 1 owners | Matching ends at a level outside the band before self-trade prevention looks at it (`band-before-self-trade`). Inside the band, owners are told apart as before (`band-owner-stp-inside`). FOK and min count the orders of other owners inside the band. |
+| 2 reservation | A buy the band cancels releases what it still reserves, like every finished order. In `band-moves-with-trade` alice shows reserved 0 after a trade below her limit. |
+| 3 mtl | An `mtl` order has no price at activation. The band stops its sweep, and the remainder is cancelled; it does not rest (`band-mtl-remainder-cancelled`). |
+| 4 history | The rejection and the cancels go through the one place: `new stop-waiting triggered rejected` (`band-stop-limit-trigger-reject`), `new resting new cancelled` (`band-amend-reentry-cancel`). |
+
+**Details the step settles** (stated in the header and the prompt):
+- The band is lo..hi, with the width mark*b/10000 rounded down. Both ends are inside: at mark 101 and 100 bps the band is 100..102 (`band-auction-entry-rounding`).
+- Activation checks, in this order: the two account checks, the position limit, the band, then the funds. The band check applies at entry in the auction too.
+- A stop order is not activated at entry, so its limit is checked at its trigger, with the mark of the trigger (`band-stop-limit-trigger-reject`, `band-uncross-then-trigger`).
+- Matching checks a level before it looks at the level's first order, so before self-trade prevention and before a market buy's budget.
+  - After a trade at P the mark is P, so the level being traded stays inside the band. The band stops a sweep only when the sweep reaches a new level, and the band moves with each trade (`band-moves-with-trade`, `band-market-sell-sweep-down`).
+  - The stopped order prints only its usual last line, `order <id> cancelled`.
+- The uncross cancels come after `phase <sym> continuous` and before `uncross ...`, in id order, at the mark before the uncross (`band-uncross-cancels-outside`). Stop-waiting orders are not in the book, so the uncross does not cancel them.
+- Setting a band cancels nothing. An order resting outside the band stays there, and a taker's matching stops before its level, until the order is cancelled, the band moves back over it, or an uncross cancels it (`band-ask-below-band`).
+
+**Exclusions (Rule 1).**
+- **An amend to a price outside the band.** The prompt says that an amend checks no band, just as state 0 repeats no activation check for an amend. Step 8 changes the amend, so no hand-written case of step 5 amends an order to a price outside the band (`band-amend-reentry-cancel` amends to a price inside it). A generated case may do it: its output follows the prompt, and step 8 retires the generated cases it changes.
+- **FOK and min on an order with a price.** A crossing level outside the band comes before every crossing level inside it, so the band ends such a matching either way. The in-band counting shows only for a market order with `min`, and no case relies on more.
+
+**Generated cases.**
+- `gen.json` has the template `band {symbol} {bps}` from step 5 on (weight 4; pool `bps`: 0, 200, 300, 500, 1000).
+- `tests/ai_gen_cases_test.cpp` checks that `band` appears from step 5 on and not before.
+- No generated case was added. The manager regenerates them on the host.
+
+**Hand-traced.** The worker sandbox of this card could not read the materialized state_4. The FIND blocks were written against state 0 plus the step 1-4 edits, anchored on lines those edits leave unchanged or copied from their REPLACE text. The quality gate applies them and checks every case byte for byte.
 
 ## The larger state 0 (S2-1b-1)
 

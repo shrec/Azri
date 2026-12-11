@@ -1,0 +1,67 @@
+<<<<<<< FIND
+#   clock on (RISK).
+=======
+#   clock on (RISK).
+# band <sym> <bps>: "ok". Sets the price band of the instrument, bps 0..10000 basis
+#   points, replacing an earlier one; 0, the start, means no band. Setting it changes no
+#   open order; snapshot and restore carry it. With bps b > 0 the band at a moment is
+#   lo..hi, lo = mark - mark*b/10000 and hi = mark + mark*b/10000 (rounded down; mark as
+#   in RISK at that moment, so the band moves with every trade); a price p is inside
+#   when lo <= p <= hi. Activation (at entry, in the auction too, at a trigger, at the
+#   resume of a halt), after a pegged order is priced and after the position limit,
+#   before the reservation: an order with a price (a limit, the limit of a triggered
+#   stop-limit, a pegged order's price) outside the band is rejected, "order <id>
+#   rejected: price band"; a market or mtl order has no price to check. Matching (at
+#   activation, at the re-entry of an amend that loses priority or of a re-priced pegged
+#   order): before it visits a level of the other side whose price is outside the band
+#   at the mark of that moment, matching ends there, before any order of the level is
+#   looked at (so no self-trade prevention there), and the order is cancelled with what
+#   it has left, whatever its kind and tif; its line is "order <id> cancelled" (an mtl
+#   remainder does not rest). FOK and min count only the crossing levels inside the band
+#   at the mark of the activation. Re-pricing cancels a pegged order whose new price is
+#   outside the band ("order <id> cancelled") before it checks the funds. Auction ->
+#   continuous: after the line "phase <sym> continuous" and before the uncross, every
+#   order of the instrument in the book whose price is outside the band (at the mark
+#   before the uncross) is cancelled in id order ("order <id> cancelled"); then the
+#   uncross runs on what is left. An amend is no activation: it checks no band for its
+#   new price, as it repeats no other activation check; only the matching of its
+#   re-entry obeys the band. Each rejection and cancel by the band is a status change
+#   like any other.
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+RATE = (0, 10000)
+=======
+RATE = (0, 10000)
+BAND = (0, 10000)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "fees": ("fees <sym> <maker> <taker>", 4, 4),
+=======
+    "fees": ("fees <sym> <maker> <taker>", 4, 4),
+    "band": ("band <sym> <bps>", 3, 3),
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    inst.maker = maker
+    inst.taker = taker
+    out.append("ok")
+=======
+    inst.maker = maker
+    inst.taker = taker
+    out.append("ok")
+
+
+def cmd_band(session, args, out):
+    inst = symbol(session.ex, args[0])
+    inst.band = number(args[1], BAND)
+    out.append("ok")
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    "fees": cmd_fees,
+=======
+    "fees": cmd_fees,
+    "band": cmd_band,
+>>>>>>> REPLACE

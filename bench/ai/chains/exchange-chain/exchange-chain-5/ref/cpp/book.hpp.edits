@@ -1,0 +1,6 @@
+<<<<<<< FIND
+    Int taker = 0;
+=======
+    Int taker = 0;
+    Int band = 0;  // the price band in basis points; 0 when there is none
+>>>>>>> REPLACE

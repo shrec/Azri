@@ -1,0 +1,6 @@
+<<<<<<< FIND
+        self.taker = 0
+=======
+        self.taker = 0
+        self.band = 0         # the price band in basis points; 0 when there is none
+>>>>>>> REPLACE

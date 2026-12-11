@@ -1,0 +1,38 @@
+<<<<<<< FIND
+constexpr Bounds rate_bounds{0, 10000};
+=======
+constexpr Bounds rate_bounds{0, 10000};
+constexpr Bounds band_bounds{0, 10000};
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    {"fees", {"fees <sym> <maker> <taker>", 4, 4}},
+=======
+    {"fees", {"fees <sym> <maker> <taker>", 4, 4}},
+    {"band", {"band <sym> <bps>", 3, 3}},
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    inst.maker = maker;
+    inst.taker = taker;
+    out.push_back("ok");
+}
+=======
+    inst.maker = maker;
+    inst.taker = taker;
+    out.push_back("ok");
+}
+
+void cmd_band(Session& session, const Args& args, Lines& out) {
+    Instrument& inst = symbol(session.ex, args[0]);
+    inst.band = number(args[1], band_bounds);
+    out.push_back("ok");
+}
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        {"interest", cmd_interest},
+=======
+        {"interest", cmd_interest},
+        {"band", cmd_band},
+>>>>>>> REPLACE

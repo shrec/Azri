@@ -1,0 +1,84 @@
+<<<<<<< FIND
+                  opposite, pegged_orders, set_status, show)
+=======
+                  open_orders, opposite, pegged_orders, set_status, show)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+def refusal(ex, order):
+=======
+def in_band(inst, price):
+    """Whether `price` is inside the price band of the instrument at its mark now:
+    mark - mark*band/10000 .. mark + mark*band/10000. Without a band (0) every price is."""
+    if inst.band == 0:
+        return True
+    mark = inst.mark()
+    width = mark * inst.band // 10000
+    return mark - width <= price <= mark + width
+
+
+def refusal(ex, order):
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    reason = refusal(ex, order)
+=======
+    reason = refusal(ex, order)
+    if reason is None and order.price > 0 and not in_band(inst, order.price):
+        reason = "price band"
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    """After matching: filled, resting at the back of its level, or cancelled; its line."""
+    if order.remaining() == 0:
+=======
+    """After matching: filled, resting at the back of its level, or cancelled; its line.
+    An order the band cancelled during its matching only gets its line."""
+    if order.status == "cancelled":
+        out.append(f"order {order.id} cancelled")
+        return
+    if order.remaining() == 0:
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if not crosses(order, price):
+            continue
+=======
+        if not crosses(order, price) or not in_band(inst, price):
+            continue
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+        if price is None or not crosses(order, price):
+            return
+        resting = first_order(ex, inst, side)
+=======
+        if price is None or not crosses(order, price):
+            return
+        if not in_band(inst, price):
+            # The band ends the matching before any order of this level is looked at.
+            close_order(ex, order, "cancelled")
+            return
+        resting = first_order(ex, inst, side)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    found = uncross_price(ex, inst)
+=======
+    for order in open_orders(ex, sym=inst.sym):
+        if order.status in IN_BOOK and not in_band(inst, order.price):
+            close_order(ex, order, "cancelled")
+            out.append(f"order {order.id} cancelled")
+    found = uncross_price(ex, inst)
+>>>>>>> REPLACE
+
+<<<<<<< FIND
+    need = reservation(inst, order.side, price, order.remaining())
+=======
+    if not in_band(inst, price):
+        # Outside the band at the mark of its turn: cancelled before the funds check.
+        close_order(ex, order, "cancelled")
+        out.append(f"order {order.id} cancelled")
+        return
+    need = reservation(inst, order.side, price, order.remaining())
+>>>>>>> REPLACE
