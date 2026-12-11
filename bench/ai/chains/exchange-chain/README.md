@@ -411,7 +411,7 @@ So an order in the book always holds `reservation` of its side, current price an
 **Generated cases.**
 - `gen.json` has the template `reserved {account}` from step 10 on (weight 4).
 - `tests/ai_gen_cases_test.cpp` checks that `reserved` appears from step 10 on and not before. Its loop now runs to step 10.
-- The card added no generated case. The manager regenerates them on the host. No carried generated case runs `reserved`, so all of them should keep their output.
+- The card added no generated case. The manager's `gen-cases` run on the host after accept (seed 1) gave step 10 its 20 own generated cases, `gen-1-10-1`..`gen-1-10-20`; every one runs `reserved` (90 of them in all), and the two references agreed on every script (0 skipped). No carried generated case changed its output (180 kept, 0 retired), so the derived reservation equals the stored one on all of them too.
 
 **Hand-traced.** The worker sandbox of this card could not read the materialized state_9 or run the references. Every expected stdout was traced by hand from the header and the prompts of steps 1-10. The FIND blocks are whole lines of state_9 that occur once:
 - lines of state 0 that steps 1-9 leave unchanged: `reserved`, `available`, `add_reserved`, `reserve`, `release` and `asset_lines` in `accounts`; the `reserved` fields in `book`; the activation, budget, amend and re-pricing lines of `matching`; `reservations_hold`, `portfolio_lines` and `order_line` in `report`; the withdraw and repay checks and the report import in `commands`;
