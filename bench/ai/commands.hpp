@@ -7,6 +7,8 @@
 #include <charconv>
 #include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <ostream>
 #include <string>
@@ -16,6 +18,7 @@
 #include "chains.hpp"
 #include "lang.hpp"
 #include "program.hpp"
+#include "sanitize.hpp"
 
 namespace azri::ai {
 
@@ -156,6 +159,28 @@ std::optional<std::vector<Program>> chain_states(const Chain& chain, Lang lang,
 // build a state this way.
 BuildResult build_program_files(Lang lang, const ProgramFiles& files,
                                 const std::filesystem::path& dir, const Toolchain& tools);
+
+// The `--name value` options of a command line, by name.
+using CommandOptions = std::map<std::string, std::string, std::less<>>;
+
+// default_toolchain() with the command line's --azri, --cxx and --python paths and its
+// --sanitize list (already accepted by sanitize_list_error): the toolchain of validate, test,
+// run, gen-cases and judge.
+inline Toolchain command_toolchain(const CommandOptions& options) {
+    Toolchain tools = default_toolchain();
+    const auto path = [&options](std::string_view name, std::filesystem::path& target) {
+        const auto found = options.find(name);
+        if (found != options.end()) {
+            target = utf8_path(found->second);
+        }
+    };
+    path("--azri", tools.azri);
+    path("--cxx", tools.cxx);
+    path("--python", tools.python);
+    const auto sanitize = options.find("--sanitize");
+    tools.sanitizers = parse_sanitize_list(sanitize == options.end() ? "" : sanitize->second);
+    return tools;
+}
 
 struct TestOptions {
     Lang lang = Lang::azri;

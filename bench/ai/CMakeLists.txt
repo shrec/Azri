@@ -211,3 +211,20 @@ add_test(NAME azri_ai_run_harness_usage
   COMMAND "${CMAKE_COMMAND}"
     "-DBENCH=$<TARGET_FILE:azri_ai_bench>"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/fake_opencode/usage.cmake")
+
+# `judge` (suites.hpp, compiled into azri_ai by the glob above with judge_command.cpp) over
+# an external pytest-judged suite. tests/ai_suites_test.cpp (ctest azri_tests_suites) judges a
+# fake fetched problem; these check that the command line reaches the library. A missing
+# --suite is a usage error (exit 2) with the judge usage.
+add_test(NAME azri_ai_judge_usage
+  COMMAND azri_ai_bench judge --step 1 --reference)
+set_tests_properties(azri_ai_judge_usage PROPERTIES
+  PASS_REGULAR_EXPRESSION "judge needs --suite and --step[^$]*usage: azri_ai_bench judge")
+# The tracked suite loads, and without its data (never fetched at configure or build time)
+# judge names the fetch command (exit 2). Neither directory is created.
+add_test(NAME azri_ai_judge_not_fetched
+  COMMAND azri_ai_bench judge --suite "${CMAKE_CURRENT_SOURCE_DIR}/suites/scb-circuit_eval"
+    --step 1 --reference --data "${CMAKE_CURRENT_BINARY_DIR}/judge_no_data"
+    --scratch "${CMAKE_CURRENT_BINARY_DIR}/judge_scratch")
+set_tests_properties(azri_ai_judge_not_fetched PROPERTIES
+  PASS_REGULAR_EXPRESSION "scb-circuit_eval: not fetched: run python bench/ai/fetch_suite.py ")

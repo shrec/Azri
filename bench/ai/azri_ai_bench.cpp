@@ -38,6 +38,7 @@
 #include "process.hpp"
 #include "report.hpp"
 #include "sanitize.hpp"
+#include "suites.hpp"
 #include "tasks.hpp"
 
 // bench/ai/CMakeLists.txt compiles in the source tree and this executable's own path.
@@ -62,6 +63,7 @@ constexpr std::string_view usage =
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
     "       azri_ai_bench gen-cases --chain <id> --count <n> --commands <m> --seed <s> [--root <dir>]\n"
+    "       azri_ai_bench judge --suite <dir> --step <k> (--lang <l> --program <dir> | --reference) ...\n"
     "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n"
     "                                    [--sanitize address|undefined|address,undefined]\n";
 
@@ -106,18 +108,7 @@ std::optional<std::string> option(const Options& options, std::string_view name)
 }
 
 azri::ai::Toolchain toolchain(const Options& options) {
-    azri::ai::Toolchain tools = azri::ai::default_toolchain();
-    if (const std::optional<std::string> path = option(options, "--azri")) {
-        tools.azri = azri::ai::utf8_path(*path);
-    }
-    if (const std::optional<std::string> path = option(options, "--cxx")) {
-        tools.cxx = azri::ai::utf8_path(*path);
-    }
-    if (const std::optional<std::string> path = option(options, "--python")) {
-        tools.python = azri::ai::utf8_path(*path);
-    }
-    tools.sanitizers = azri::ai::parse_sanitize_list(option(options, "--sanitize").value_or(""));
-    return tools;
+    return azri::ai::command_toolchain(options);  // shared with `judge` (commands.hpp)
 }
 
 std::optional<std::size_t> parse_count(std::string_view text) {
@@ -788,6 +779,9 @@ int main(int argc, char** argv) {
     }
     if (command == "gen-cases") {
         return gen_cases(rest);
+    }
+    if (command == "judge") {  // suites.hpp; it parses and prints its own usage
+        return azri::ai::judge_main(rest, std::cout, std::cerr);
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

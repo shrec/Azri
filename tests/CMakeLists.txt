@@ -1,7 +1,10 @@
-# Every tests/*.cpp belongs to azri_tests (globbed so parallel cards never
-# collide on one source list). The call-rule experiment's tests are gone (R1-3d); its
+# Every tests/*.cpp but ai_suites_test.cpp belongs to azri_tests (globbed so parallel cards
+# never collide on one source list). The call-rule experiment's tests are gone (R1-3d); its
 # process-environment tests of the runner live in tests/ai_process_test.cpp.
+# ai_suites_test.cpp is the executable azri_suites_tests (below): its own main skips with
+# SKIP_RETURN_CODE when pytest is not importable, which doctest's main cannot do.
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suites_test\\.cpp$")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core azri_ai)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
@@ -24,6 +27,24 @@ if(AZRI_HAS_WC2Y_EXTENSIONS)
   # Must follow AZRI_WARNING_OPTIONS: a later -Wpedantic would re-enable it.
   target_compile_options(azri_tests PRIVATE -Wno-c2y-extensions)
 endif()
+
+# azri_suites_tests: the external pytest-judged suites (tests/ai_suites_test.cpp, SCB-1), with
+# its own main. When `<python> -c "import pytest"` fails it prints why, runs only the cases
+# that need no pytest and exits 77, which ctest reports as skipped (SKIP_RETURN_CODE): it
+# never passes silently. The judging cases run pytest seven times and build the fixture's C++
+# program twice, once under AddressSanitizer. Its time is not measured yet; it is measured
+# at review.
+add_executable(azri_suites_tests ai_suites_test.cpp)
+target_link_libraries(azri_suites_tests PRIVATE azri_core azri_ai)
+target_compile_options(azri_suites_tests PRIVATE ${AZRI_WARNING_OPTIONS})
+target_compile_definitions(azri_suites_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_include_directories(azri_suites_tests SYSTEM PRIVATE
+  "${PROJECT_SOURCE_DIR}/third_party/doctest")
+if(AZRI_HAS_WC2Y_EXTENSIONS)
+  target_compile_options(azri_suites_tests PRIVATE -Wno-c2y-extensions)
+endif()
+add_test(NAME azri_tests_suites COMMAND azri_suites_tests)
+set_tests_properties(azri_tests_suites PROPERTIES SKIP_RETURN_CODE 77)
 
 # azri_tests runs in five shards, so `ctest -j` spreads it over cores and no quality
 # check reaches AIWorkHub's 300 s limit; each validate shard is its own quality check.

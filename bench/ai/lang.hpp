@@ -72,10 +72,12 @@ struct CaseResult {
     // Why a failed case failed, empty when it passed: "timeout", "could not
     // start", "cannot write input file", "sanitizer: <summary>" (sanitize.hpp),
     // "exit <got>, want <want>" or "stdout differs" (an exit mismatch is reported
-    // before a stdout mismatch).
+    // before a stdout mismatch). A suite test (suites.hpp) has `failed: <line>`,
+    // `sanitizer: <summary>`, or "skipped" on a test that passed because pytest skipped it.
     std::string reason;
     // A cpp run with sanitizers whose stderr has a sanitizer SUMMARY line: that stderr,
-    // \r\n replaced by \n, cut to 2000 bytes. Empty otherwise.
+    // \r\n replaced by \n, cut to 2000 bytes. A suite test (suites.hpp): the sanitizer
+    // reports logged while it ran, cut to 2000 bytes. Empty otherwise.
     std::string sanitizer{};
 };
 
