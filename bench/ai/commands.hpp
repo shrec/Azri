@@ -181,6 +181,17 @@ inline constexpr std::string_view test_scratch_name = ".azri_ai_test";
 // output cut to 8,000 bytes and returns 1. Otherwise prints `pass <name>` or a
 // `fail <name>` block per case, then `<k>/<n> passed`; returns 0 only when every
 // case passed. Cases run in `dir`/.azri_ai_test/cases.
+// With sanitizers (`--sanitize`, sanitize.hpp) a case failed by a sanitizer report adds
+// `  sanitizer report:` and that report after its stdout blocks.
 int test_command(const TestOptions& options, std::ostream& out);
+
+// The workspace's test.sh, which runs `test` as `run` judges (Docs/measurements/2026-12-07-p3.md,
+// "Workspace and hidden cases"): `#!/bin/sh` and one line
+// `exec '<bench>' test --lang <l> --cases visible.json [--form directory] [--azri '<p>']
+// [--cxx '<p>'] [--python '<p>'] [--sanitize <list>]`. A path is single-quoted with `/`
+// separators and each `'` written as '\''; an empty path and an empty sanitizer list are left
+// out, so without them the script is what it always was.
+std::string test_script(const std::filesystem::path& bench, Lang lang, ProgramForm form,
+                        const Toolchain& tools);
 
 }  // namespace azri::ai

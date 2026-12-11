@@ -13,11 +13,13 @@
 #include <utility>
 
 #include "azri/json.hpp"
+#include "commands.hpp"
 #include "files.hpp"
 #include "final_program.hpp"
 #include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
+#include "sanitize.hpp"
 
 namespace azri::ai {
 
@@ -132,37 +134,13 @@ std::string failure_block(const Case& expected, const CaseResult& actual) {
     append_block(block, cut(expected.stdout_text, stdout_limit));
     block += "  actual stdout:\n";
     append_block(block, cut(actual.stdout_text, stdout_limit));
+    append_sanitizer_report(block, actual);  // nothing unless a sanitizer report failed it
     return block;
 }
 
 // ---- workspace and hidden cases ----
 
-// One word for /bin/sh: single-quoted, with `'` written as '\''.
-std::string shell_word(const fs::path& path) {
-    std::string text = path_utf8(path);
-    std::replace(text.begin(), text.end(), '\\', '/');
-    std::string word = "'";
-    for (const char c : text) {
-        word += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    return word + "'";
-}
-
-// `--form directory` only for a directory-form program, so a one-file test.sh is unchanged.
-std::string test_script(const fs::path& bench, Lang lang, ProgramForm form,
-                        const Toolchain& tools) {
-    std::string line = "exec " + shell_word(bench) + " test --lang " + std::string(lang_name(lang)) +
-                       " --cases visible.json" +
-                       (form == ProgramForm::directory ? " --form directory" : "");
-    const std::array<std::pair<std::string_view, const fs::path*>, 3> overrides{
-        {{"--azri", &tools.azri}, {"--cxx", &tools.cxx}, {"--python", &tools.python}}};
-    for (const auto& [name, path] : overrides) {
-        if (!path->empty()) {
-            line += " " + std::string(name) + " " + shell_word(*path);
-        }
-    }
-    return "#!/bin/sh\n" + line + "\n";
-}
+// test.sh is test_script of commands.hpp (bench/ai/test_command.cpp), next to `test`.
 
 // The workspace holds only the base program's files (brownfield), visible.json and
 // test.sh. A step of a chain unit (`reuse`) finds the unit's workspace with the
@@ -218,6 +196,7 @@ RoundRecord round_record(std::size_t round, const Usage& usage, const RoundCount
             record.failed.push_back(result.name);
         }
     }
+    record.sanitizer_failed = sanitizer_failed_names(evaluation.results);
     return record;
 }
 
@@ -441,6 +420,7 @@ RunRecord new_record(const Task& task, const Planned& planned, const RunSettings
     if (is_azri_arm(planned.arm)) {
         record.reference_bytes = reference_text(planned.arm, settings).size();
     }
+    record.sanitize = sanitize_list_text(settings.tools.sanitizers);  // "" without --sanitize
     return record;
 }
 
@@ -736,6 +716,18 @@ std::string key_dir(std::string_view key) {
     std::string dir(key);
     std::replace(dir.begin(), dir.end(), '/', '_');
     return dir;
+}
+
+std::string progress_line(const RunRecord& record) {
+    const RunTotals totals = run_totals(record);
+    std::array<char, 64> seconds{};
+    const int length = std::snprintf(seconds.data(), seconds.size(), "%.1f", record.seconds);
+    const auto flag = [](bool value) { return std::string(value ? "true" : "false"); };
+    return std::to_string(record.order) + " " + record.key + " " + record.status +
+           " first_pass=" + flag(totals.first_pass) + " green=" + flag(totals.green) +
+           " rounds=" + std::to_string(totals.repair_rounds) +
+           " tokens=" + std::to_string(totals.tokens_total) + " " +
+           std::string(seconds.data(), length > 0 ? static_cast<std::size_t>(length) : 0U) + "s\n";
 }
 
 RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned,

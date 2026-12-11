@@ -5,6 +5,8 @@
 // form a helper file the model added is invisible to `test` as it is to the hidden
 // cases, and in the directory form every program file counts in both.
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <optional>
@@ -19,6 +21,7 @@
 #include "commands.hpp"
 #include "files.hpp"
 #include "program.hpp"
+#include "sanitize.hpp"
 #include "tasks.hpp"
 
 namespace azri::ai {
@@ -81,12 +84,44 @@ int report_cases(const std::vector<Case>& cases, const std::vector<CaseResult>& 
         print_block(out, expected.stdout_text, stdout_limit);
         out << "  actual stdout:\n";
         print_block(out, result.stdout_text, stdout_limit);
+        std::string report;
+        append_sanitizer_report(report, result);  // "" unless a sanitizer report failed it
+        out << report;
     }
     out << passed << '/' << results.size() << " passed\n";
     return passed == results.size() ? 0 : 1;
 }
 
+// One word for /bin/sh: single-quoted, with `'` written as '\''.
+std::string shell_word(const fs::path& path) {
+    std::string text = path_utf8(path);
+    std::replace(text.begin(), text.end(), '\\', '/');
+    std::string word = "'";
+    for (const char c : text) {
+        word += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return word + "'";
+}
+
 }  // namespace
+
+// `--form directory` only for a directory-form program and `--sanitize` only with
+// sanitizers, so a one-file test.sh without them is unchanged.
+std::string test_script(const fs::path& bench, Lang lang, ProgramForm form,
+                        const Toolchain& tools) {
+    std::string line = "exec " + shell_word(bench) + " test --lang " + std::string(lang_name(lang)) +
+                       " --cases visible.json" +
+                       (form == ProgramForm::directory ? " --form directory" : "");
+    const std::array<std::pair<std::string_view, const fs::path*>, 3> overrides{
+        {{"--azri", &tools.azri}, {"--cxx", &tools.cxx}, {"--python", &tools.python}}};
+    for (const auto& [name, path] : overrides) {
+        if (!path->empty()) {
+            line += " " + std::string(name) + " " + shell_word(*path);
+        }
+    }
+    line += sanitize_argument(tools.sanitizers);
+    return "#!/bin/sh\n" + line + "\n";
+}
 
 int test_command(const TestOptions& options, std::ostream& out) {
     std::error_code ignored;

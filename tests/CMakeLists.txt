@@ -34,8 +34,9 @@ endif()
 # `validate --shard` and scratch cases. azri_tests_validate_4 takes those two (one full
 # run and three shard runs over the fixtures, then five small runs, four of them at
 # once): 44.6 s alone on a quiet machine (2026-12-08), under its 60 s target.
-# Every case runs in exactly one shard: the first excludes `validate*`, `multifile*` and
-# `gen-cases*`, and the last takes the `validate*` cases the four named shards do not.
+# Every case runs in exactly one shard: the first excludes `validate*`, `multifile*`,
+# `gen-cases*` and `sanitize*`, and the last takes the `validate*` cases the four named
+# shards do not.
 # azri_tests_multifile takes the `multifile*` cases (B1, the directory form): they build
 # the fixture project split of tests/ai_fixtures/multifile in all three languages, so
 # they stay out of the shards above, whose times were measured without them. Its time
@@ -44,9 +45,15 @@ endif()
 # four of them build and run both references of the three steps of the fixture chain
 # tests/ai_fixtures/gen_chain, so they stay out of the shards above. Its time is not
 # measured yet; it is measured at review.
-add_test(NAME azri_tests COMMAND azri_tests "--test-case-exclude=validate*,multifile*,gen-cases*")
+# azri_tests_sanitize takes the `sanitize*` cases (tests/ai_sanitize_test.cpp, SAN-1): four
+# of them build C++ programs with the default toolchain, two under AddressSanitizer or
+# UBSan, so they stay out of the shards above. Its time is not measured yet; it is
+# measured at review.
+add_test(NAME azri_tests COMMAND azri_tests
+  "--test-case-exclude=validate*,multifile*,gen-cases*,sanitize*")
 add_test(NAME azri_tests_multifile COMMAND azri_tests "--test-case=multifile*")
 add_test(NAME azri_tests_gen_cases COMMAND azri_tests "--test-case=gen-cases*")
+add_test(NAME azri_tests_sanitize COMMAND azri_tests "--test-case=sanitize*")
 add_test(NAME azri_tests_validate_1 COMMAND azri_tests
   "--test-case=validate reports each chain gate failure*")
 add_test(NAME azri_tests_validate_2 COMMAND azri_tests

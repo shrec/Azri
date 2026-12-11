@@ -17,6 +17,7 @@
 #include "report_chains.hpp"
 #include "report_size.hpp"
 #include "report_format.hpp"
+#include "sanitize.hpp"
 
 namespace azri::ai {
 
@@ -197,7 +198,7 @@ bool read_run(const Json& record, Run& run, std::string& error) {
         return false;
     }
     read_round1(record, run);
-    return read_chain(record, run, error);
+    return read_chain(record, run, error) && read_sanitize_fields(record, error);
 }
 
 struct Collected {
@@ -774,6 +775,7 @@ std::string render_report(const std::vector<Json>& records, const TranscriptRead
     out += render_size(records, transcripts);     // "" without an azri-inferred record
     out += render_chains(chain_runs(data.runs));  // "" without chain records
     out += render_stages(records, transcripts);   // "" without --transcripts
+    out += render_sanitizer(records);             // "" without a record with `sanitize`
     out += render_gate(models);
     return out;
 }

@@ -203,6 +203,9 @@ struct RoundRecord {
     std::vector<std::string> failed;  // every hidden case name when the build failed
     std::int64_t self_tests = 0;      // tool_use blocks that ran the visible tests
     std::int64_t denials = 0;         // permission_denied system events
+    // With sanitizers: the hidden cases that failed by a sanitizer report (reason
+    // `sanitizer: ...`, sanitize.hpp), in hidden order; written only for a sanitized run.
+    std::vector<std::string> sanitizer_failed{};
 };
 
 // The fields a chain step adds to its record (Docs/measurements/2026-12-07-p3.md,
@@ -232,9 +235,12 @@ struct RunRecord {
     double seconds = 0;
     std::optional<ChainFields> chain;  // a chain step only; written after `diagnostics`
     // The lines over every file the last round evaluated (`program_lines`, the last
-    // field; absent when no round found a program file): main.<ext> in the one-file
-    // form, every program file in the directory form (Evaluation::program_lines).
+    // field record_json writes; absent when no round found a program file): main.<ext> in
+    // the one-file form, every program file in the directory form (Evaluation::program_lines).
     std::optional<std::size_t> program_lines{};
+    // The run's `--sanitize` list (sanitize_list_text); empty without sanitizers. Not empty:
+    // sanitized_record_json writes `sanitize` after every other field.
+    std::string sanitize{};
 };
 
 // The derived fields of a run record.
@@ -249,8 +255,13 @@ struct RunTotals {
 };
 RunTotals run_totals(const RunRecord& record);
 
-// The compact one-line JSON of a record (no LF), fields in the plan's order.
+// The compact one-line JSON of a record (no LF), fields in the plan's order. It never
+// writes the sanitizer fields; `run` writes sanitized_record_json (sanitize.hpp).
 std::string record_json(const RunRecord& record);
+
+// The progress line `run` prints for a finished record:
+// `<order> <key> <status> first_pass=<b> green=<b> rounds=<r> tokens=<n> <seconds>s` and LF.
+std::string progress_line(const RunRecord& record);
 
 struct RunSettings {
     std::filesystem::path claude;  // an executable path, never a shell shim

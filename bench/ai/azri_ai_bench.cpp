@@ -37,6 +37,7 @@
 #include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
+#include "sanitize.hpp"
 #include "tasks.hpp"
 
 // bench/ai/CMakeLists.txt compiles in the source tree and this executable's own path.
@@ -61,9 +62,11 @@ constexpr std::string_view usage =
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
     "       azri_ai_bench gen-cases --chain <id> --count <n> --commands <m> --seed <s> [--root <dir>]\n"
-    "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n";
+    "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n"
+    "                                    [--sanitize address|undefined|address,undefined]\n";
 
-constexpr std::array<std::string_view, 3> toolchain_options{"--azri", "--cxx", "--python"};
+constexpr std::array<std::string_view, 4> toolchain_options{"--azri", "--cxx", "--python",
+                                                            "--sanitize"};
 
 int usage_error(const std::string& reason) {
     std::cerr << "azri_ai_bench: " << reason << '\n' << usage;
@@ -90,7 +93,8 @@ std::optional<std::string> parse_options(std::span<const std::string_view> args,
             return "option '" + name + "' is given twice";
         }
     }
-    return std::nullopt;
+    const auto sanitize = options.find("--sanitize");  // a bad list names its bad value
+    return sanitize == options.end() ? std::nullopt : azri::ai::sanitize_list_error(sanitize->second);
 }
 
 std::optional<std::string> option(const Options& options, std::string_view name) {
@@ -112,6 +116,7 @@ azri::ai::Toolchain toolchain(const Options& options) {
     if (const std::optional<std::string> path = option(options, "--python")) {
         tools.python = azri::ai::utf8_path(*path);
     }
+    tools.sanitizers = azri::ai::parse_sanitize_list(option(options, "--sanitize").value_or(""));
     return tools;
 }
 
@@ -507,18 +512,6 @@ std::optional<azri::ai::RecordedRuns> read_results(const std::filesystem::path& 
     return recorded;
 }
 
-std::string progress_line(const azri::ai::RunRecord& record) {
-    const azri::ai::RunTotals totals = azri::ai::run_totals(record);
-    std::array<char, 64> seconds{};
-    const int length = std::snprintf(seconds.data(), seconds.size(), "%.1f", record.seconds);
-    const auto flag = [](bool value) { return std::string(value ? "true" : "false"); };
-    return std::to_string(record.order) + " " + record.key + " " + record.status +
-           " first_pass=" + flag(totals.first_pass) + " green=" + flag(totals.green) +
-           " rounds=" + std::to_string(totals.repair_rounds) +
-           " tokens=" + std::to_string(totals.tokens_total) + " " +
-           std::string(seconds.data(), length > 0 ? static_cast<std::size_t>(length) : 0U) + "s\n";
-}
-
 // Every record a unit finishes goes to `emit`: appended to runs.jsonl at once and
 // announced by its progress line, so a unit with several steps is recorded step by step.
 using Emit = std::function<void(const azri::ai::RunRecord&)>;
@@ -538,7 +531,7 @@ bool run_all(std::size_t count, const std::filesystem::path& results, std::size_
     bool ok = true;
     std::atomic<std::size_t> next{0};
     const Emit emit = [&](const azri::ai::RunRecord& record) {
-        const std::string line = azri::ai::record_json(record) + "\n";
+        const std::string line = azri::ai::sanitized_record_json(record) + "\n";
         const std::lock_guard<std::mutex> lock(mutex);
         file.write(line.data(), static_cast<std::streamsize>(line.size()));
         file.flush();
@@ -547,7 +540,7 @@ bool run_all(std::size_t count, const std::filesystem::path& results, std::size_
             std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot append "
                       << record.key << '\n';
         }
-        std::cout << progress_line(record) << std::flush;
+        std::cout << azri::ai::progress_line(record) << std::flush;
     };
     const auto work = [&] {
         for (std::size_t index = next.fetch_add(1); index < count; index = next.fetch_add(1)) {

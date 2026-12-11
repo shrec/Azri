@@ -39,6 +39,10 @@ struct Toolchain {
     // Set in every build and case process of this Toolchain only; empty: they inherit the
     // environment of the bench.
     Environment environment{};
+    // `--sanitize <list>` (sanitize.hpp): `address` and/or `undefined`, in the given order.
+    // Not empty: cpp builds add the sanitizer flags and a cpp case fails on a sanitizer
+    // report. Empty (the default): every build and run is unchanged.
+    std::vector<std::string> sanitizers{};
 };
 
 // Compiled-in defaults: $<TARGET_FILE:azri>, CMAKE_CXX_COMPILER, the
@@ -53,6 +57,11 @@ struct BuildResult {
 
 BuildResult build(Lang lang, const std::filesystem::path& dir, const Toolchain& tools);
 
+// The argv of build: for cpp `<cxx> <cxx_flags> [sanitizer_flags] <files> -o main.exe`, the
+// sanitizer flags only when `tools.sanitizers` is not empty (sanitize.hpp).
+std::vector<std::string> build_argv(Lang lang, const std::filesystem::path& dir,
+                                    const Toolchain& tools);
+
 struct CaseResult {
     std::string name;
     bool passed = false;
@@ -61,9 +70,13 @@ struct CaseResult {
     bool timed_out = false;
     bool start_failed = false;  // the process could not start (exit -1, no timeout)
     // Why a failed case failed, empty when it passed: "timeout", "could not
-    // start", "cannot write input file", "exit <got>, want <want>" or
-    // "stdout differs" (an exit mismatch is reported before a stdout mismatch).
+    // start", "cannot write input file", "sanitizer: <summary>" (sanitize.hpp),
+    // "exit <got>, want <want>" or "stdout differs" (an exit mismatch is reported
+    // before a stdout mismatch).
     std::string reason;
+    // A cpp run with sanitizers whose stderr has a sanitizer SUMMARY line: that stderr,
+    // \r\n replaced by \n, cut to 2000 bytes. Empty otherwise.
+    std::string sanitizer{};
 };
 
 // Runs every case on the built program in `dir`. Case k runs in the fresh

@@ -89,6 +89,15 @@ add_test(NAME azri_ai_gen_cases_usage
 set_tests_properties(azri_ai_gen_cases_usage PROPERTIES
   PASS_REGULAR_EXPRESSION "gen-cases needs --chain, --count, --commands and --seed[^$]*usage: azri_ai_bench validate")
 
+# `--sanitize` (sanitize.hpp, compiled into azri_ai by the glob above with
+# report_sanitize.cpp) takes distinct `address` and `undefined`; a bad list is a usage
+# error (exit 2) that names the bad value. tests/ai_sanitize_test.cpp checks every form of
+# the list; this checks that the command line reaches that check.
+add_test(NAME azri_ai_sanitize_usage
+  COMMAND azri_ai_bench validate --sanitize address,leak)
+set_tests_properties(azri_ai_sanitize_usage PROPERTIES
+  PASS_REGULAR_EXPRESSION "unknown sanitizer 'leak'[^$]*usage: azri_ai_bench validate")
+
 # A stand-in for the claude CLI (fake_claude/fake_claude.cpp): for its k-th stdin
 # message it copies $AZRI_AI_FAKE_DIR/round<k>/* into its cwd and prints one
 # fixed `result` event. It is outside the library's (non-recursive) glob.

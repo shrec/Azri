@@ -9,6 +9,7 @@
 #include "files.hpp"
 #include "process.hpp"
 #include "program.hpp"
+#include "sanitize.hpp"
 
 // bench/ai/CMakeLists.txt compiles the toolchain defaults in.
 #if !defined(AZRI_AI_DEFAULT_AZRI) || !defined(AZRI_AI_DEFAULT_CXX) || \
@@ -39,6 +40,8 @@ std::vector<std::string> compiled_files(Lang lang, const fs::path& dir) {
     return files;
 }
 
+}  // namespace
+
 std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolchain& tools) {
     if (lang == Lang::azri) {
         return {path_utf8(tools.azri), "check", "main.azr"};
@@ -49,6 +52,8 @@ std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolch
     } else {
         argv = {path_utf8(tools.cxx)};
         argv.insert(argv.end(), tools.cxx_flags.begin(), tools.cxx_flags.end());
+        const std::vector<std::string> sanitize = sanitizer_flags(tools.sanitizers);
+        argv.insert(argv.end(), sanitize.begin(), sanitize.end());
     }
     const std::vector<std::string> files = compiled_files(lang, dir);
     argv.insert(argv.end(), files.begin(), files.end());
@@ -58,6 +63,8 @@ std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolch
     }
     return argv;
 }
+
+namespace {
 
 std::vector<std::string> run_argv(Lang lang, const fs::path& dir, const Toolchain& tools,
                                   const std::vector<std::string>& args) {
@@ -98,6 +105,18 @@ CaseResult run_case(Lang lang, const fs::path& dir, const Case& item, const Tool
     result.stdout_text = normalize_newlines(run.out);
     result.passed = !run.timed_out && run.exit_code == item.exit_code &&
                     result.stdout_text == item.stdout_text;
+    // Rule 3 of --sanitize (sanitize.hpp): a cpp run that exited by itself with a sanitizer
+    // SUMMARY line on stderr fails, whatever its exit code and stdout. -fno-sanitize-recover
+    // ends the program at the first report, so its exit and stdout rarely match anyway.
+    if (lang == Lang::cpp && !tools.sanitizers.empty() && !run.timed_out) {
+        if (const std::optional<std::string> summary = sanitizer_summary(run.err)) {
+            result.passed = false;
+            result.start_failed = false;  // it ran: it wrote the report
+            result.sanitizer = cut(normalize_newlines(run.err), sanitizer_report_limit);
+            result.reason = "sanitizer: " + *summary;
+            return result;
+        }
+    }
     if (result.passed) {
         result.start_failed = false;  // a program that really exits with -1 ran fine
         return result;
