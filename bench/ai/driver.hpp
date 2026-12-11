@@ -28,27 +28,37 @@
 
 namespace azri::ai {
 
-enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel, azri_compact };
+enum class Arm { python, cpp, azri_text, azri_mcp, azri_skel, azri_compact, azri_inferred };
 
-// The default arm list of `run`: the four arms of the first measurement. azri-skel and
-// azri-compact are opt-in (`--arms <arm>`), so they are not here.
+// The default arm list of `run`: the four arms of the first measurement. azri-skel,
+// azri-compact and azri-inferred are opt-in (`--arms <arm>`), so they are not here.
 inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
 // Every arm that `--arms` accepts.
-inline constexpr std::array<Arm, 6> known_arms{Arm::python,    Arm::cpp,       Arm::azri_text,
-                                               Arm::azri_mcp, Arm::azri_skel, Arm::azri_compact};
+inline constexpr std::array<Arm, 7> known_arms{Arm::python,       Arm::cpp,          Arm::azri_text,
+                                               Arm::azri_mcp,    Arm::azri_skel,    Arm::azri_compact,
+                                               Arm::azri_inferred};
 inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
                                                                 "claude-sonnet-5-5"};
 inline constexpr std::size_t max_rounds = 4;
 inline constexpr std::chrono::seconds round_limit{900};
 inline constexpr std::chrono::seconds exit_limit{30};
 
-// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact (bench/ai/arm.cpp)
+// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact | azri-inferred
+// (bench/ai/arm.cpp)
 std::string_view arm_name(Arm arm);
 std::optional<Arm> parse_arm(std::string_view name);  // over known_arms
 Lang arm_lang(Arm arm);
-// Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact.
+// Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact, azri-inferred.
 bool is_azri_arm(Arm arm);
 bool is_mcp_arm(Arm arm);  // runs through `azri mcp`: azri-mcp, azri-skel
+// The variables set in the child processes of `arm` only: the model, the azri tools it calls
+// and the grading of its programs (Docs/specs/2026-12-11-azri-inferred-c2.md §4). azri-inferred
+// gets AZRI_INFER=on; every other arm gets none. The environment of the bench itself is never
+// changed.
+Environment arm_environment(Arm arm);
+// `base` with the variables of `arm` (arm_environment) added to every build and case process:
+// the toolchain that grades the programs of `arm`.
+Toolchain graded_toolchain(const Toolchain& base, Arm arm);
 
 // <claude> -p --input-format stream-json --output-format stream-json --verbose
 //   --model <m> --restricted --strict-mcp-config --permission-prompts none
@@ -237,12 +247,16 @@ struct RunSettings {
     std::string reference;
     // Docs/reference/azri-compact.md: the reference of azri-compact, whatever `reference` is.
     std::string compact_reference;
+    // Docs/reference/azri-compact-inferred.md: the reference of azri-inferred, whatever
+    // `reference` is. Read only when that arm is scheduled.
+    std::string inferred_reference;
     bool keep = false;      // keep the workspace after the run
     std::chrono::milliseconds round_timeout = round_limit;
 };
 
-// The reference an AZRI arm reads: azri-compact its own (compact_reference), every other
-// AZRI arm `reference`. The text first_message and the record's reference_bytes use.
+// The reference an AZRI arm reads: azri-compact its own (compact_reference), azri-inferred its
+// own (inferred_reference), every other AZRI arm `reference`. The text first_message and the
+// record's reference_bytes use.
 const std::string& reference_text(Arm arm, const RunSettings& settings);
 
 // One run: workspace, claude, up to 4 rounds judged on the hidden cases, then

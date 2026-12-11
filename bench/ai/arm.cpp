@@ -1,6 +1,9 @@
 // The arms of the AI benchmark (driver.hpp): their names, languages and which of
 // them read the AZRI reference. Split from driver.cpp to keep both files small.
 
+#include <string>
+#include <utility>
+
 #include "driver.hpp"
 
 namespace azri::ai {
@@ -18,9 +21,11 @@ std::string_view arm_name(Arm arm) {
     case Arm::azri_skel:
         return "azri-skel";
     case Arm::azri_compact:
+        return "azri-compact";
+    case Arm::azri_inferred:
         break;
     }
-    return "azri-compact";
+    return "azri-inferred";
 }
 
 std::optional<Arm> parse_arm(std::string_view name) {
@@ -44,14 +49,33 @@ bool is_mcp_arm(Arm arm) {
 }
 
 bool is_azri_arm(Arm arm) {
-    return arm == Arm::azri_text || arm == Arm::azri_compact || is_mcp_arm(arm);
+    return arm == Arm::azri_text || arm == Arm::azri_compact || arm == Arm::azri_inferred ||
+           is_mcp_arm(arm);
 }
 
 const std::string& reference_text(Arm arm, const RunSettings& settings) {
     if (arm == Arm::azri_compact) {
         return settings.compact_reference;
     }
+    if (arm == Arm::azri_inferred) {
+        return settings.inferred_reference;
+    }
     return settings.reference;
+}
+
+Environment arm_environment(Arm arm) {
+    if (arm == Arm::azri_inferred) {
+        return {{"AZRI_INFER", "on"}};
+    }
+    return {};
+}
+
+Toolchain graded_toolchain(const Toolchain& base, Arm arm) {
+    Toolchain tools = base;
+    for (std::pair<std::string, std::string>& entry : arm_environment(arm)) {
+        tools.environment.push_back(std::move(entry));
+    }
+    return tools;
 }
 
 }  // namespace azri::ai

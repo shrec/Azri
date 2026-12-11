@@ -197,7 +197,7 @@ TEST_CASE("azri-skel is a known arm but not a default arm") {
     for (const Arm arm : azri::ai::all_arms) {
         CHECK(arm != Arm::azri_skel);
     }
-    CHECK((azri::ai::known_arms.size() == 6U));
+    CHECK((azri::ai::known_arms.size() == 7U));
     for (const Arm arm : azri::ai::known_arms) {
         CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
     }

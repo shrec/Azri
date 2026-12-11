@@ -14,6 +14,7 @@
 
 #include "azri/json.hpp"
 #include "files.hpp"
+#include "final_program.hpp"
 #include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
@@ -323,18 +324,19 @@ private:
     DiagnosticCounts& diagnostics_;
 };
 
-// The CLI of the run; nullptr with `reason` when claude does not start.
+// The CLI of the run; nullptr with `reason` when claude does not start. The model's process
+// carries the arm's variables, so the azri tools it calls (`azri mcp`, `bash test.sh`) see them.
 std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, const Planned& planned,
                                                 const fs::path& workspace, std::ostream& transcript,
                                                 DiagnosticCounts& diagnostics,
                                                 std::string& reason) {
     if (!settings.opencode.empty()) {
         return opencode_conversation(settings.opencode, planned.model, workspace, transcript,
-                                     diagnostics);
+                                     diagnostics, arm_environment(planned.arm));
     }
     std::optional<Child> child = Child::start(
         claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri), workspace,
-        &reason);
+        &reason, arm_environment(planned.arm));
     if (!child) {
         reason = "claude did not start: " + reason;
         return nullptr;
@@ -360,7 +362,7 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         return;
     }
     const Lang lang = arm_lang(planned.arm);
-    const Toolchain& tools = settings.tools;  // build and grading
+    const Toolchain tools = graded_toolchain(settings.tools, planned.arm);  // build and grading
     std::optional<std::string> failure;
     for (std::size_t round = 1; round <= max_rounds; ++round) {
         const RoundRead read =
@@ -754,7 +756,8 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
         std::optional<std::string> failure = prepare_workspace(
             corpus, task, lang, form, paths.workspace, settings, unit_workspace != nullptr);
         if (!failure && !settings.opencode.empty()) {
-            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri);
+            failure = prepare_opencode_workspace(paths.workspace, planned.arm, settings.tools.azri,
+                                                 arm_environment(planned.arm));
         }
         if (failure) {
             fail_run(record, std::move(*failure));
@@ -767,6 +770,9 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
                      first_message(planned.arm, task, description_of(corpus, task),
                                    reference_text(planned.arm, settings), &files),
                      record);
+            if (unit_workspace == nullptr) {  // a chain step saves its own program
+                save_final_program(settings, planned, form, paths.workspace, record);
+            }
         }
     } catch (const std::exception& exception) {
         // A failure inside one run becomes that run's `error` record.

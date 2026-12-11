@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "report_chains.hpp"
+#include "report_size.hpp"
 #include "report_format.hpp"
 
 namespace azri::ai {
@@ -28,13 +29,14 @@ using report_text::min_reported;
 using report_text::number;
 using report_text::rate_cell;
 
-constexpr std::array<std::string_view, 6> arm_names{
-    "python", "cpp", "azri-text", "azri-mcp", "azri-skel", "azri-compact"};
+constexpr std::array<std::string_view, 7> arm_names{
+    "python", "cpp", "azri-text", "azri-mcp", "azri-skel", "azri-compact", "azri-inferred"};
 constexpr std::size_t python_arm = 0;
 constexpr std::size_t text_arm = 2;
 constexpr std::size_t mcp_arm = 3;
 constexpr std::size_t skel_arm = 4;
 constexpr std::size_t compact_arm = 5;
+constexpr std::size_t inferred_arm = 6;
 
 std::size_t arm_index(std::string_view arm) {
     for (std::size_t index = 0; index < arm_names.size(); ++index) {
@@ -431,9 +433,9 @@ std::string pair_row(const ArmRuns& arms, const Pair& pair) {
            " | " + count_text(neither) + " |\n";
 }
 
-// True when some model has a record of the opt-in arm `arm` (azri-skel, azri-compact).
-// Without such a record the Pairs and Diagnostics sections are exactly what they were
-// before the arm.
+// True when some model has a record of the opt-in arm `arm` (azri-skel, azri-compact,
+// azri-inferred). Without such a record the Pairs and Diagnostics sections are exactly what
+// they were before the arm.
 bool has_records(const Models& models, std::size_t arm) {
     for (const auto& [model, arms] : models) {
         if (!arms[arm].empty()) {
@@ -446,6 +448,7 @@ bool has_records(const Models& models, std::size_t arm) {
 std::string render_pairs(const Models& models) {
     const bool skel = has_records(models, skel_arm);
     const bool compact = has_records(models, compact_arm);
+    const bool inferred = has_records(models, inferred_arm);
     std::string out = "## Pairs\n\n"
                       "First-pass counts on the tasks both arms ran. `azri-mcp vs azri-text` is the "
                       "tool effect and `azri-text vs python` the language effect.";
@@ -454,6 +457,9 @@ std::string render_pairs(const Models& models) {
     }
     if (compact) {
         out += " `azri-compact vs azri-text` is the reference effect.";
+    }
+    if (inferred) {
+        out += " `azri-inferred vs azri-compact` is the inference effect.";
     }
     out += "\n\n";
     for (const auto& [model, arms] : models) {
@@ -468,6 +474,9 @@ std::string render_pairs(const Models& models) {
         }
         if (compact) {
             out += pair_row(arms, Pair{compact_arm, text_arm});
+        }
+        if (inferred) {
+            out += pair_row(arms, Pair{inferred_arm, compact_arm});
         }
         out += "\n";
     }
@@ -510,7 +519,7 @@ std::vector<DiagnosticCount> count_diagnostics(const std::vector<const Run*>& ru
 std::string render_diagnostics(const Models& models) {
     std::string out = "## Diagnostics\n\n";
     std::vector<std::size_t> shown{text_arm, mcp_arm};
-    for (const std::size_t optional_arm : {skel_arm, compact_arm}) {
+    for (const std::size_t optional_arm : {skel_arm, compact_arm, inferred_arm}) {
         if (has_records(models, optional_arm)) {
             shown.push_back(optional_arm);
         }
@@ -759,6 +768,7 @@ std::string render_report(const std::vector<Json>& records, const TranscriptRead
     out += render_table("Greenfield tasks", Scope::greenfield, models);
     out += render_pairs(models);
     out += render_diagnostics(models);
+    out += render_size(records, transcripts);     // "" without an azri-inferred record
     out += render_chains(chain_runs(data.runs));  // "" without chain records
     out += render_stages(records, transcripts);   // "" without --transcripts
     out += render_gate(models);

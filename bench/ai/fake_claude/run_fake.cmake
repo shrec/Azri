@@ -28,10 +28,20 @@ file(REMOVE_RECURSE "${OUT}")
 set(ENV{AZRI_AI_FAKE_DIR} "${FIXTURES}/fake")
 # The fake writes the first message of the run here (the workspace is removed after the run).
 set(ENV{AZRI_AI_FAKE_FIRST_MESSAGE} "${OUT}/first_message.jsonl")
-# -DARM=<arm> picks the arm under test: azri-text by default, azri-skel or azri-compact
-# for an opt-in arm (`--arms <arm>` must run that arm and no other).
+# -DARM=<arm> picks the arm under test: azri-text by default, azri-skel, azri-compact or
+# azri-inferred for an opt-in arm (`--arms <arm>` must run that arm and no other).
 if(NOT DEFINED ARM)
   set(ARM azri-text)
+endif()
+# AZRI_INFER is the bench's to set per child, never the caller's: this script's own environment,
+# which the bench inherits, has none. The model (the fake) then sees AZRI_INFER=on for
+# azri-inferred and no AZRI_INFER for every other arm, and exits 1 (the run ends as an error)
+# when it sees otherwise.
+unset(ENV{AZRI_INFER})
+if(ARM STREQUAL "azri-inferred")
+  set(ENV{AZRI_AI_FAKE_EXPECT_INFER} on)
+else()
+  set(ENV{AZRI_AI_FAKE_EXPECT_INFER} absent)
 endif()
 set(key "claude-sonnet-5-5/${ARM}/green-reverse")
 set(key_dir "claude-sonnet-5-5_${ARM}_green-reverse")
@@ -68,10 +78,18 @@ endfunction()
 expect("${key}" key)
 expect("${ARM}" arm)
 expect(ok status)
-# Every AZRI arm (azri-text, azri-skel, azri-compact) loads a reference. Without
-# --reference that is Docs/reference/azri-compact.md for all three: reference_bytes is
-# its size without CR bytes, and the first message carries that text, not azri-mvp.md.
-file(READ "${REFERENCE_DIR}/azri-compact.md" compact)
+# Every AZRI arm (azri-text, azri-skel, azri-compact, azri-inferred) loads a reference. Without
+# --reference that is Docs/reference/azri-compact.md for all of them but azri-inferred, which
+# loads its variant azri-compact-inferred.md: reference_bytes is its size without CR bytes, and
+# the first message carries that text, not azri-mvp.md.
+if(ARM STREQUAL "azri-inferred")
+  set(reference_file azri-compact-inferred.md)
+  set(reference_heading "# AZRI compact reference, inferred variant")
+else()
+  set(reference_file azri-compact.md)
+  set(reference_heading "# AZRI compact reference")
+endif()
+file(READ "${REFERENCE_DIR}/${reference_file}" compact)
 string(REPLACE "\r\n" "\n" compact "${compact}")
 string(LENGTH "${compact}" compact_size)
 file(READ "${REFERENCE_DIR}/azri-mvp.md" full)
@@ -88,10 +106,17 @@ expect("${compact_size}" reference_bytes)
 # starts with its heading, the full one with another.
 file(READ "${OUT}/first_message.jsonl" first_message)
 string(LENGTH "${first_message}" first_message_size)
-string(FIND "${first_message}" "BEGIN REFERENCE\\n# AZRI compact reference\\n" compact_at)
+string(FIND "${first_message}" "BEGIN REFERENCE\\n${reference_heading}\\n" compact_at)
 string(FIND "${first_message}" "# AZRI MVP Language Reference" full_at)
 if(compact_at EQUAL -1 OR NOT full_at EQUAL -1)
   fail("the first message must carry the compact reference and not the full one (compact at ${compact_at}, full at ${full_at})")
+endif()
+if(ARM STREQUAL "azri-inferred")
+  # The variant replaces the compact reference: azri-compact's text is not in the message.
+  string(FIND "${first_message}" "BEGIN REFERENCE\\n# AZRI compact reference\\n" plain_at)
+  if(NOT plain_at EQUAL -1)
+    fail("the first message of azri-inferred carries the plain compact reference (at ${plain_at})")
+  endif()
 endif()
 if(first_message_size LESS compact_size OR NOT first_message_size LESS full_size)
   fail("the first message has ${first_message_size} bytes; the compact reference has ${compact_size} and the full one ${full_size}")

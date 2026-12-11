@@ -80,6 +80,21 @@ int main() {
     const char* const fake_dir = std::getenv("AZRI_AI_FAKE_DIR");
     const char* const steps = std::getenv("AZRI_AI_FAKE_STEPS");
     const char* const first_message = std::getenv("AZRI_AI_FAKE_FIRST_MESSAGE");
+    // With AZRI_AI_FAKE_EXPECT_INFER set, the fake checks the environment of its own process, the
+    // model's: `on` needs AZRI_INFER=on, `absent` needs AZRI_INFER unset. It exits 1 without
+    // reading a message otherwise, so the run ends as an error and the test fails.
+    const char* const expect_infer = std::getenv("AZRI_AI_FAKE_EXPECT_INFER");
+    if (expect_infer != nullptr && *expect_infer != '\0') {
+        const char* const infer = std::getenv("AZRI_INFER");
+        const bool wanted_on = std::string_view(expect_infer) == "on";
+        const bool ok = wanted_on ? infer != nullptr && std::string_view(infer) == "on"
+                                  : infer == nullptr;
+        if (!ok) {
+            std::cerr << "azri_ai_fake_claude: expected AZRI_INFER " << (wanted_on ? "on" : "unset")
+                      << ", got " << (infer == nullptr ? "unset" : infer) << '\n';
+            return 1;
+        }
+    }
     fs::path base = fake_dir == nullptr ? fs::path() : fs::path(fake_dir);
     if (!base.empty() && steps != nullptr && *steps != '\0') {
         base /= "step" + std::to_string(process_number());

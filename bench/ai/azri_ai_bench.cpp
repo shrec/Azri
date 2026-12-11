@@ -23,6 +23,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -310,6 +311,7 @@ struct RunRequest {
     std::filesystem::path results;
     std::filesystem::path reference;          // azri-text, azri-mcp, azri-skel (--reference)
     std::filesystem::path compact_reference;  // azri-compact; only read when it is scheduled
+    std::filesystem::path inferred_reference;  // azri-inferred; only read when it is scheduled
     std::vector<std::string> models;  // empty: both models
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
@@ -447,6 +449,8 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     request.reference =
         azri::ai::utf8_path(reference.value_or(source + "/Docs/reference/azri-compact.md"));
     request.compact_reference = azri::ai::utf8_path(source + "/Docs/reference/azri-compact.md");
+    request.inferred_reference =
+        azri::ai::utf8_path(source + "/Docs/reference/azri-compact-inferred.md");
     return std::nullopt;
 }
 
@@ -689,10 +693,11 @@ int run(std::span<const std::string_view> args) {
         models.assign(azri::ai::default_models.begin(), azri::ai::default_models.end());
     }
     azri::ai::RunSettings& settings = request.settings;
-    // azri-compact reads its own reference file; --reference is the reference of every other
-    // AZRI arm.
+    // azri-compact and azri-inferred read their own reference files; --reference is the
+    // reference of every other AZRI arm.
     const auto uses_reference = [](azri::ai::Arm arm) {
-        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact;
+        return azri::ai::is_azri_arm(arm) && arm != azri::ai::Arm::azri_compact &&
+               arm != azri::ai::Arm::azri_inferred;
     };
     if (std::any_of(arms.begin(), arms.end(), uses_reference)) {
         const std::optional<std::string> reference = azri::ai::read_corpus_text(request.reference);
@@ -702,15 +707,23 @@ int run(std::span<const std::string_view> args) {
         }
         settings.reference = *reference;
     }
-    if (std::find(arms.begin(), arms.end(), azri::ai::Arm::azri_compact) != arms.end()) {
-        // Read only when the arm is requested.
-        const std::optional<std::string> text =
-            azri::ai::read_corpus_text(request.compact_reference);
-        if (!text) {
-            return usage_error("cannot read " + azri::ai::display_path(request.compact_reference) +
-                               ", the reference of the azri-compact arm");
+    // Each own reference is read only when its arm is requested.
+    const std::array<std::tuple<azri::ai::Arm, const std::filesystem::path*, std::string*>, 2>
+        own_references{{{azri::ai::Arm::azri_compact, &request.compact_reference,
+                         &settings.compact_reference},
+                        {azri::ai::Arm::azri_inferred, &request.inferred_reference,
+                         &settings.inferred_reference}}};
+    for (const auto& [arm, path, text] : own_references) {
+        if (std::find(arms.begin(), arms.end(), arm) == arms.end()) {
+            continue;
         }
-        settings.compact_reference = *text;
+        const std::optional<std::string> read = azri::ai::read_corpus_text(*path);
+        if (!read) {
+            return usage_error("cannot read " + azri::ai::display_path(*path) +
+                               ", the reference of the " + std::string(azri::ai::arm_name(arm)) +
+                               " arm");
+        }
+        *text = *read;
     }
     for (std::filesystem::path* path :
          {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,
