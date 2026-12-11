@@ -182,6 +182,16 @@ The language track and the bench track run in parallel and join at S2-4.
 1. S2-4: the AZRI state 0, written on the larger state 0, and the AZRI reference of every step. It needs M1-3 and COL1-3.
 2. The runs `exch-1a`, `exch-1b` and `exch-1c` (seeds 1–3): python, cpp and azri-compact arms on Sonnet and Haiku.
 
+**S2-4 lands in parts.** The AZRI references are too large for one card: state 0 alone is about 56 KB in Python, and 12 steps of edits come on top.
+- S2-4a adds the optional key `refs_through` to `chain.json` (`bench/ai/chains.hpp`). `{"azri": k}` says that the chain's AZRI references exist for steps 1..k only, with 0 ≤ k < 12.
+- A step after k must have no AZRI reference, so a gap is always declared, never an accident.
+- Gate 9 checks the AZRI states through step k only.
+- `azri_ai_bench run` refuses an AZRI arm on the chain while the key stands.
+- `gen-cases` compares Python and C++ as before.
+- S2-4b is the AZRI state 0 of `exchange`, with `azri` in its `languages.json` and `refs_through {"azri": 0}` in `exchange-chain`.
+- S2-4c and the cards after it add the steps in groups. Each card raises k to its last step.
+- The card that adds step 12 removes the key. Then every step has its AZRI reference and the runs of item 2 can start.
+
 Each card declares `git diff --check` as its validation.
 
 ## 7. Measurement and decision

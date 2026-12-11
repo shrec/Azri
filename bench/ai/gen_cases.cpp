@@ -709,22 +709,22 @@ bool write_all(const std::vector<Write>& writes, std::ostream& out) {
     return ok;
 }
 
-// state_1..state_m of the chain in both references; nullopt after a printed reason.
+// state_1..state_m of both references, each through every step; nullopt after a printed reason.
 std::optional<std::array<std::vector<Program>, 2>> read_states(const Chain& chain,
                                                                std::ostream& out) {
     std::array<std::vector<Program>, 2> states;
     for (std::size_t which = 0; which < reference_langs.size(); ++which) {
         std::vector<std::string> errors;
         std::optional<ApplyFailure> apply_error;
-        std::optional<std::vector<Program>> read =
-            chain_states(chain, reference_langs[which], errors, apply_error);
+        auto read = chain_states(chain, reference_langs[which], errors, apply_error);
         if (!read) {
             out << "invalid " << (errors.empty() ? "cannot read the project" : errors.front())
                 << '\n';
             return std::nullopt;
         }
-        if (apply_error) {
-            refuse(out, apply_error->path, apply_error->reason);
+        if (apply_error || chain.partial(reference_langs[which])) {  // refs_through: one left
+            refuse(out, apply_error ? apply_error->path : chain.dir / "chain.json",
+                   apply_error ? apply_error->reason : refs_end(chain, reference_langs[which]));
             return std::nullopt;
         }
         states[which] = std::move(*read);

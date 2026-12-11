@@ -646,9 +646,9 @@ int load_chain_selection(const azri::ai::Corpus& corpus, const RunRequest& reque
 }
 
 // `run`: exit 0 when every scheduled run has a record; 1 when the corpus or runs.jsonl is
-// unusable or an append failed; 2 for a usage error, which includes a reference file
-// that cannot be read. With `--chains` the scheduled runs are chain units
-// (bench/ai/chain_run.hpp).
+// unusable, a chain arm is refused (refs_through, lang_plan.hpp) or an append failed; 2
+// for a usage error, which includes a reference file that cannot be read. With
+// `--chains` the scheduled runs are chain units (bench/ai/chain_run.hpp).
 int run(std::span<const std::string_view> args) {
     RunRequest request;
     if (const std::optional<std::string> reason = parse_run(args, request)) {
@@ -722,8 +722,8 @@ int run(std::span<const std::string_view> args) {
     // A unit whose project lacks its arm's language is skipped; the others keep their order.
     const azri::ai::LanguagePlan plan = azri::ai::plan_languages(
         azri::ai::schedule(models, arms, names, settings.seed), *corpus, chains);
-    for (const std::string& line : plan.skipped) {
-        std::cout << line << '\n';
+    if (azri::ai::announce_plan(plan, std::cout, std::cerr) != 0) {
+        return 1;  // a chain arm whose language refs_through ends early: no run
     }
     const std::vector<azri::ai::Planned>& planned = plan.kept;
     const std::optional<azri::ai::RecordedRuns> recorded = read_results(request.results);

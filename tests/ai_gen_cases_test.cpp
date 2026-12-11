@@ -21,9 +21,11 @@
 
 #include "ai/cases.hpp"
 #include "ai/chains.hpp"
+#include "ai/commands.hpp"
 #include "ai/files.hpp"
 #include "ai/gen_cases.hpp"
 #include "ai/lang.hpp"
+#include "ai/lang_plan.hpp"
 #include "ai/process.hpp"
 #include "ai/tasks.hpp"
 #include "azri/json.hpp"
@@ -579,6 +581,25 @@ std::vector<std::string> project_names() {
     return names;
 }
 
+// carry_corpus of three steps with "refs_through": <refs> (S2-4a) in chain.json, the azri
+// references after step k removed, and an azri reference of step 1 that applies.
+fs::path partial_corpus(const azri_test::ScratchDir& scratch, const std::string& folder,
+                        const std::string& refs, std::size_t k) {
+    const fs::path root =
+        carry_corpus(scratch, folder, {plain_step(1), plain_step(2), plain_step(3)});
+    std::string json = text_of(root / "chains/carry/chain.json");
+    json.insert(json.rfind('}'), ", \"refs_through\": " + refs);
+    REQUIRE(azri::ai::write_file(root / "chains/carry/chain.json", json));
+    const std::string program = text_of(root / "projects/sum/main.azr");  // kept as it is
+    REQUIRE(azri::ai::write_file(root / "chains/carry/carry-1/ref/main.azr.edits",
+                                 "<<<<<<< FIND\n" + program + "=======\n" + program +
+                                     ">>>>>>> REPLACE\n"));
+    for (std::size_t step = k + 1; step <= 3; ++step) {
+        fs::remove(root / "chains/carry" / ("carry-" + std::to_string(step)) / "ref/main.azr.edits");
+    }
+    return root;
+}
+
 }  // namespace
 
 TEST_CASE("load_chains: a step whose hidden.json lists only its own cases carries the rest implicitly") {
@@ -699,4 +720,81 @@ TEST_CASE("load_chains takes 11 and 12 steps and refuses 13") {
         REQUIRE(loaded.chains.front().steps.size() == count);
         CHECK(loaded.chains.front().steps.back().task.hidden.size() == base + 3 * count);
     }
+}
+
+TEST_CASE("load_chains: refs_through {\"azri\": k} loads, gate 9 gets state_1..k, run refuses it") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    using azri::ai::Arm, azri::ai::Lang;
+    for (const std::size_t k : {0U, 1U}) {
+        const std::string at = std::to_string(k);
+        const fs::path root = partial_corpus(scratch, "refs-" + at, "{\"azri\": " + at + "}", k);
+        const Loaded loaded = load_carry(root);
+        REQUIRE((loaded.errors.empty() && loaded.chains.size() == 1));
+        const azri::ai::Chain& chain = loaded.chains.front();
+        CHECK((chain.refs(Lang::azri) == k && chain.refs(Lang::cpp) == 3));
+        std::vector<std::string> errors;
+        std::optional<azri::ai::ApplyFailure> failure;  // none: step k + 1 is never tried
+        CHECK(azri::ai::chain_states(chain, Lang::azri, errors, failure).value().size() == k);
+        CHECK_FALSE(failure.has_value());
+        const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+        REQUIRE(corpus.has_value());
+        std::ostringstream out, err;
+        const auto announce = [&](const std::vector<Arm>& arms) {
+            return azri::ai::announce_plan(azri::ai::plan_languages(
+                azri::ai::schedule({"m"}, arms, {"carry"}, 1), *corpus, loaded.chains), out, err);
+        };
+        CHECK(announce({Arm::python, Arm::cpp}) == 0);
+        CHECK((announce({Arm::python, Arm::azri_text}) == 1 && out.str().empty()));
+        CHECK(err.str() == "refuse m/azri-text/carry: the azri references of chain carry " +
+                               ("end at step " + at + " of 3 (refs_through)\n"));
+    }
+}
+
+TEST_CASE("load_chains reports refs_through out of range or unlisted, and a reference after k") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    const std::string range = "refs_through 'azri' must be an integer from 0 to 2";
+    const std::string unlisted = "refs_through names 'azri', not a language of the project 'sum'";
+    const std::vector<std::vector<std::string>> bad{
+        {"{\"azri\": 3}", range}, {"{\"azri\": -1}", range}, {"{\"azri\": true}", range},
+        {"[1]", "refs_through must be an object {\"<lang>\": k}"},
+        {"{\"go\": 1}", "refs_through names 'go', not a language of the project 'sum'"},
+        {"{\"azri\": 1}", unlisted}};  // with languages.json ["python", "cpp"]
+    for (std::size_t at = 0; at < bad.size(); ++at) {
+        const fs::path root = partial_corpus(scratch, "bad-" + std::to_string(at), bad[at][0], 0);
+        if (bad[at][1] == unlisted) {
+            REQUIRE(azri::ai::write_file(root / "projects/sum/languages.json",
+                                         "[\"python\", \"cpp\"]\n"));
+            fs::remove(root / "projects/sum/main.azr");
+        }
+        CHECK(load_carry(root).errors ==
+              std::vector<std::string>{azri::ai::display_path(root / "chains/carry/chain.json") +
+                                       ": " + bad[at][1]});
+    }
+    const fs::path chain = partial_corpus(scratch, "late", "{\"azri\": 1}", 1) / "chains/carry";
+    fs::create_directories(chain / "carry-2/ref/azri");  // a reference after k, in either form
+    REQUIRE(azri::ai::write_file(chain / "carry-3/ref/main.azr.edits", "x\n"));
+    const Loaded loaded = load_carry(chain.parent_path().parent_path());
+    const std::string reason = ": azri has no reference after step 1 (refs_through)";
+    const std::string step = azri::ai::display_path(chain) + "/carry-";
+    CHECK(loaded.chains.empty());
+    CHECK(loaded.errors == std::vector<std::string>{step + "2/ref/azri" + reason,
+                                                    step + "3/ref/main.azr.edits" + reason});
+}
+
+TEST_CASE("gen-cases refuses a chain whose cpp references end early, before any build or write") {
+    const azri_test::ScratchDir scratch("ai_gen_cases_test");
+    const fs::path root = copy_fixture(scratch, "partial");
+    const fs::path chain_json = root / "chains/gen-chain/chain.json";
+    std::string json = text_of(chain_json);
+    json.insert(json.rfind('}'), ", \"refs_through\": {\"cpp\": 1}");
+    REQUIRE(azri::ai::write_file(chain_json, json));
+    REQUIRE(fs::remove(step_dir(root, 2) / "ref/main.cpp.edits"));
+    REQUIRE(fs::remove(step_dir(root, 3) / "ref/main.cpp.edits"));
+    const std::string before = snapshot(root);
+    const Outcome outcome = generate(root, scratch.path() / "partial-build", 1);
+    CHECK(outcome.code == 1);  // the chain loads, but python is alone at steps 2 and 3
+    CHECK(outcome.out == "invalid " + azri::ai::display_path(chain_json) + ": the cpp references" +
+                             " of chain gen-chain end at step 1 of 3 (refs_through)\n");
+    CHECK(snapshot(root) == before);
+    CHECK_FALSE(fs::exists(scratch.path() / "partial-build"));
 }

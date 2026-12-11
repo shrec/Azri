@@ -12,8 +12,9 @@
 //
 // A project without languages.json has all three languages. With it, the project
 // has programs in exactly the listed languages; its tasks and chain steps have
-// references in exactly those, validate checks only those, and `run` schedules no
-// unit of another language (Docs/measurements/2026-12-07-p3.md, "Corpus").
+// references in exactly those (a chain's refs_through may end the references of one
+// language before its last step, chains.hpp), validate checks only those, and `run`
+// schedules no unit of another language (Docs/measurements/2026-12-07-p3.md, "Corpus").
 //
 // Every text file of the corpus is read with each \r\n replaced by \n, so a
 // checkout that converted line endings is read the same as the LF original.
@@ -125,11 +126,14 @@ std::optional<std::vector<Case>> load_case_file(const std::filesystem::path& pat
 // Name, args, files (in any order), stdout and exit code are all equal.
 bool same_case_content(const Case& left, const Case& right);
 // One step directory of a chain as a task: the checks of a task of bench/ai/tasks
-// (gates 2 and 3, reference files present), and it must be a brownfield task of
-// `chain_project`. A failure is appended to `errors` as "<path>: <reason>".
+// (gates 2 and 3, reference files present in the listed languages that `ref_langs`
+// marks, indexed by Lang: a language after the chain's refs_through is not required),
+// and it must be a brownfield task of `chain_project`. A failure is appended to
+// `errors` as "<path>: <reason>".
 std::optional<Task> load_chain_step_task(const std::filesystem::path& dir,
                                          const std::vector<Project>& projects,
                                          const std::string& chain_project,
+                                         const std::array<bool, 3>& ref_langs,
                                          std::vector<std::string>& errors);
 
 }  // namespace azri::ai

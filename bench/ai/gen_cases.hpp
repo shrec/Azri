@@ -117,6 +117,10 @@ struct GenOptions {
 // `step <k>: ...` per step. Returns 0 (also after disagreements), 1 when the chain,
 // its grammar, a build or a write fails (`invalid <path>: <reason>`), 2 for a count or
 // a number of commands out of range. Without Python it prints `python3 not found`.
+// refs_through (chains.hpp): a step compares only the languages whose references reach
+// it, and needs two. The compared languages are Python and C++ and AZRI never is, so a
+// partial AZRI changes nothing, and a chain whose Python or C++ references end before
+// its last step is refused before any build (`invalid <c>/chain.json: ` + refs_end).
 int gen_cases_command(const GenOptions& options, std::ostream& out);
 
 }  // namespace azri::ai

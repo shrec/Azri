@@ -132,7 +132,8 @@ inline std::filesystem::path validate_scratch(const ValidateOptions& options) {
 // in shard 1, and on success `shard K/N: <n> projects, <m> tasks valid` over the
 // projects and tasks it owns.
 // Gates 7 and 8 (chains.hpp) are static and load the chains of <root>/chains (an
-// absent directory means zero chains); gate 9 builds each chain's states.
+// absent directory means zero chains); gate 9 builds each chain's states, in a
+// language with refs_through k only state_1..state_k (chain_states).
 // The units (one per project and language, then one per task and language) run
 // on `jobs` threads. Gate 9 computes the state texts of a chain and language in
 // order, then builds every state and runs every step's no-op and reference
@@ -141,7 +142,9 @@ inline std::filesystem::path validate_scratch(const ValidateOptions& options) {
 int validate_command(const ValidateOptions& options, std::ostream& out);
 
 // The states state_1..state_m of `chain` in `lang`, in order: the project's program with
-// each step's reference applied to the result of the step before (apply_step). The step
+// each step's reference applied to the result of the step before (apply_step). The list
+// stops after step chain.refs(lang): a language with refs_through k gets state_1..state_k
+// at most, so gate 9 checks only those. The step
 // whose reference does not apply ends the list and is stored in `apply_error`. nullopt
 // when the project's program cannot be read; the reasons are appended to `errors`.
 std::optional<std::vector<Program>> chain_states(const Chain& chain, Lang lang,

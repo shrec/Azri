@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -50,11 +51,43 @@ const Case* find_case(const std::vector<Case>& cases, std::string_view name) {
     return nullptr;
 }
 
-// What chain.json says: the project and the step ids, already checked.
+// What chain.json says: the project, the step ids and refs_through, already checked.
 struct ChainSpec {
     std::string project;
     std::vector<std::string> steps;
+    std::array<std::optional<std::size_t>, 3> refs_through{};  // indexed by Lang
 };
+
+// Gate 7, the optional refs_through: an object of distinct languages that `project`
+// lists, each with an integer k, 0 <= k < n (n = the step count, already in `spec`).
+std::optional<std::string> read_refs_through(const Json* value, const Project& project,
+                                             ChainSpec& spec) {
+    if (value == nullptr) {
+        return std::nullopt;
+    }
+    if (!value->is_object()) {
+        return std::string("refs_through must be an object {\"<lang>\": k}");
+    }
+    const std::size_t count = spec.steps.size();
+    for (const Json::Member& member : value->members()) {
+        const std::optional<Lang> lang = parse_lang(member.first);
+        if (!lang || !project.has(*lang)) {
+            return "refs_through names '" + member.first + "', not a language of the project '" +
+                   project.name + "'";
+        }
+        std::optional<std::size_t>& slot = spec.refs_through[static_cast<std::size_t>(*lang)];
+        if (slot) {
+            return "refs_through names '" + member.first + "' twice";
+        }
+        const std::optional<std::int64_t> k = member.second.as_int64();
+        if (!k || *k < 0 || static_cast<std::size_t>(*k) >= count) {
+            return "refs_through '" + member.first + "' must be an integer from 0 to " +
+                   std::to_string(count - 1);
+        }
+        slot = static_cast<std::size_t>(*k);
+    }
+    return std::nullopt;
+}
 
 // Gate 7, chain.json: returns why it is invalid, or fills `spec`.
 std::optional<std::string> read_chain_json(const Json& value, const std::string& id,
@@ -63,7 +96,8 @@ std::optional<std::string> read_chain_json(const Json& value, const std::string&
         return std::string("chain.json must be an object");
     }
     for (const Json::Member& member : value.members()) {
-        if (member.first != "id" && member.first != "project" && member.first != "steps") {
+        if (member.first != "id" && member.first != "project" && member.first != "steps" &&
+            member.first != "refs_through") {
             return "unknown key '" + member.first + "'";
         }
     }
@@ -72,12 +106,11 @@ std::optional<std::string> read_chain_json(const Json& value, const std::string&
         return "id must be the directory name '" + id + "'";
     }
     const Json* project = value.find("project");
-    const bool known =
-        project != nullptr && project->as_string() &&
-        std::any_of(corpus.projects.begin(), corpus.projects.end(), [&](const Project& item) {
-            return item.name == *project->as_string();
+    const auto known =
+        std::find_if(corpus.projects.begin(), corpus.projects.end(), [&](const Project& item) {
+            return project != nullptr && project->as_string() && item.name == *project->as_string();
         });
-    if (!known) {
+    if (known == corpus.projects.end()) {
         return std::string("project must name an existing valid project");
     }
     const Json* steps = value.find("steps");
@@ -97,8 +130,8 @@ std::optional<std::string> read_chain_json(const Json& value, const std::string&
         }
         spec.steps.push_back(expected);
     }
-    spec.project = std::string(*project->as_string());
-    return std::nullopt;
+    spec.project = known->name;
+    return read_refs_through(value.find("refs_through"), *known, spec);
 }
 
 // retire.json is optional: a JSON array of distinct, non-empty case names.
@@ -197,16 +230,53 @@ std::vector<Case> full_hidden(const std::vector<Case>& carried, std::vector<Case
     return full;
 }
 
+// The languages step `number` has references in: the project's languages whose
+// refs_through, when chain.json gives one, reaches the step.
+std::array<bool, 3> step_ref_langs(const Chain& chain, std::size_t number) {
+    std::array<bool, 3> langs = chain.langs;
+    for (std::size_t index = 0; index < langs.size(); ++index) {
+        langs[index] = langs[index] && number <= chain.refs_through[index].value_or(number);
+    }
+    return langs;
+}
+
+// Gate 8, refs_through: a step after k has no reference of that language in either form
+// (ref/main.<ext>.edits, ref/<lang>); each one found is reported.
+void check_no_late_reference(const fs::path& dir, const Chain& chain, std::size_t number,
+                             Errors& errors) {
+    for (const Lang lang : langs_of(chain.langs)) {
+        const std::optional<std::size_t> k = chain.refs_through[static_cast<std::size_t>(lang)];
+        if (!k || number <= *k) {
+            continue;
+        }
+        const std::string name(lang_name(lang));
+        const std::array<fs::path, 2> paths{
+            dir / "ref" / (std::string(source_name(lang)) + ".edits"), dir / "ref" / name};
+        for (const fs::path& path : paths) {
+            std::error_code error;
+            if (fs::exists(path, error)) {
+                report(errors, path,
+                       name + " has no reference after step " + std::to_string(*k) +
+                           " (refs_through)");
+            }
+        }
+    }
+}
+
 // One step directory, step `number` (from 1). `carried` is carried_k, unknown (nullopt)
 // when the step before it could not be read. Violations are appended to `errors`; the step
 // is returned whenever its task could be read, so the next step still has its carried set.
 // Its task.hidden is the full hidden set (carried_k minus retired, then the own cases).
 // The chain's project forms per language say which reference files the step has
-// (ref/main.<ext>.edits or ref/<lang>/), and its languages which languages have one.
+// (ref/main.<ext>.edits or ref/<lang>/), and its languages up to refs_through which
+// languages have one.
 std::optional<ChainStep> load_step(const fs::path& dir, const Chain& chain, const Corpus& corpus,
                                    const std::optional<std::vector<Case>>& carried,
                                    std::size_t number, Errors& errors) {
-    std::optional<Task> task = load_chain_step_task(dir, corpus.projects, chain.project, errors);
+    check_no_late_reference(dir, chain, number, errors);
+    const std::array<bool, 3> ref_langs = step_ref_langs(chain, number);
+    std::optional<Task> task =
+        load_chain_step_task(dir, corpus.projects, chain.project, ref_langs, errors);
     if (!task) {
         return std::nullopt;
     }
@@ -224,7 +294,7 @@ std::optional<ChainStep> load_step(const fs::path& dir, const Chain& chain, cons
         }
         step.task.hidden = full_hidden(*carried, step.task.hidden, step.retire);
     }
-    for (const Lang lang : langs_of(chain.langs)) {
+    for (const Lang lang : langs_of(ref_langs)) {
         const std::size_t index = static_cast<std::size_t>(lang);
         if (chain.forms[index] == ProgramForm::directory) {
             if (std::optional<std::vector<FileChange>> changes = read_changes(dir / "ref", lang, errors)) {
@@ -268,6 +338,7 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
     chain.id = id;
     chain.project = spec.project;
     chain.dir = dir;
+    chain.refs_through = spec.refs_through;  // before the steps: load_step reads it
     for (const Project& project : corpus.projects) {
         if (project.name == spec.project) {
             chain.project_dir = project.dir;
@@ -300,6 +371,12 @@ std::optional<Chain> load_chain(const fs::path& dir, const Corpus& corpus, Error
 }
 
 }  // namespace
+
+std::string refs_end(const Chain& chain, Lang lang) {
+    return "the " + std::string(lang_name(lang)) + " references of chain " + chain.id +
+           " end at step " + std::to_string(chain.refs(lang)) + " of " +
+           std::to_string(chain.steps.size()) + " (refs_through)";
+}
 
 std::vector<Chain> load_chains(const fs::path& root, const Corpus& corpus,
                                std::vector<std::string>* errors) {

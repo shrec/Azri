@@ -255,9 +255,12 @@ std::optional<std::string> check_visible(const Task& task) {
 }
 
 // `chain_project` is null for a task of bench/ai/tasks; for a chain step it names
-// the chain's project, which the task must belong to (gate 7).
+// the chain's project, which the task must belong to (gate 7). `ref_langs` are the
+// listed languages whose reference must be present: all of them for a task, those
+// refs_through reaches for a chain step (chains.cpp checks the others have none).
 std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& projects,
                               const std::string* chain_project,
+                              const std::array<bool, 3>& ref_langs,
                               std::vector<std::string>& errors) {
     const auto report = [&errors](const fs::path& path, const std::string& reason) {
         errors.push_back(display_path(path) + ": " + reason);
@@ -316,6 +319,9 @@ std::optional<Task> load_task(const fs::path& dir, const std::vector<Project>& p
         if (project != nullptr && !project->has(lang)) {
             continue;  // checked above
         }
+        if (!ref_langs[static_cast<std::size_t>(lang)]) {
+            continue;  // a chain step after refs_through: chains.cpp checks there is none
+        }
         if (project != nullptr && project->form(lang) == ProgramForm::directory) {
             if (!read_changes(dir / "ref", lang, errors)) {
                 return std::nullopt;  // read_changes reported every problem
@@ -347,8 +353,9 @@ bool same_case_content(const Case& left, const Case& right) {
 
 std::optional<Task> load_chain_step_task(const fs::path& dir, const std::vector<Project>& projects,
                                          const std::string& chain_project,
+                                         const std::array<bool, 3>& ref_langs,
                                          std::vector<std::string>& errors) {
-    return load_task(dir, projects, &chain_project, errors);
+    return load_task(dir, projects, &chain_project, ref_langs, errors);
 }
 
 std::optional<std::string> read_corpus_text(const fs::path& path) {
@@ -381,7 +388,8 @@ std::optional<Corpus> load_corpus(const fs::path& root, std::vector<std::string>
         }
     }
     for (const fs::path& dir : *task_dirs) {
-        if (std::optional<Task> task = load_task(dir, corpus.projects, nullptr, sink)) {
+        constexpr std::array<bool, 3> every{true, true, true};  // a task has every reference
+        if (std::optional<Task> task = load_task(dir, corpus.projects, nullptr, every, sink)) {
             corpus.tasks.push_back(std::move(*task));
         }
     }

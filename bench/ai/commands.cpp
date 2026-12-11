@@ -676,7 +676,8 @@ std::optional<std::vector<Program>> chain_states(const Chain& chain, Lang lang,
         return std::nullopt;
     }
     std::vector<Program> states;
-    for (const ChainStep& step : chain.steps) {
+    for (std::size_t at = 0; at < chain.refs(lang); ++at) {  // refs_through: steps 1..k only
+        const ChainStep& step = chain.steps[at];
         ApplyFailure failure;
         std::optional<Program> next = apply_step(*source, step, lang, &failure);
         if (!next) {
