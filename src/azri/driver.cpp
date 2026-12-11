@@ -142,18 +142,25 @@ bool is_reused(Reused reused, std::size_t index) {
 }
 
 // `modules` false: one file on its own (check_source), whose `use` lines are
-// never followed; true: a module of a program (check_program).
-void resolve_stage(Program& program, bool modules, Reused reused) {
+// never followed; true: a module of a program (check_program). `context` marks
+// the modules of the module graph cache whose verdict is cached: they are
+// resolved and typed for their dependents but get no later stage (`stats` counts
+// them apart from the modules checked in full).
+void resolve_stage(Program& program, bool modules, Reused reused, Reused context,
+                   CheckStats* stats) {
     for (const std::size_t index : program.order) {
         if (is_reused(reused, index)) {
             continue;
         }
+        if (stats != nullptr) {
+            ++(is_reused(context, index) ? stats->context : stats->checked);
+        }
         ProgramModule& module = program.modules[index];
         DiagnosticSink sink;
         if (modules) {
-            const ModuleContext context = context_of(program, index);
+            const ModuleContext module_context = context_of(program, index);
             module.resolved = std::make_unique<ResolvedProgram>(
-                resolve_module(*module.source, *module.file, context, sink));
+                resolve_module(*module.source, *module.file, module_context, sink));
         } else {
             module.resolved =
                 std::make_unique<ResolvedProgram>(resolve(*module.source, *module.file, sink));
@@ -237,13 +244,14 @@ void late_stages(Program& program, CheckMode mode, Reused reused) {
 }
 
 // Stage 1 (lex and parse, and loading) already ran. Every later stage runs over
-// every module, dependencies first, and only when no module had an error.
+// every module, dependencies first, and only when no module had an error. A
+// `context` module gets the resolve and type stages only (see resolve_stage).
 void run_stages(Program& program, CheckMode mode, const CheckOptions& options, bool modules,
-                Reused reused = nullptr) {
+                Reused reused = nullptr, Reused context = nullptr, CheckStats* stats = nullptr) {
     if (program.has_errors()) {
         return;
     }
-    resolve_stage(program, modules, reused);
+    resolve_stage(program, modules, reused, context, stats);
     if (program.has_errors()) {
         return;
     }
@@ -251,7 +259,11 @@ void run_stages(Program& program, CheckMode mode, const CheckOptions& options, b
     if (program.has_errors()) {
         return;
     }
-    late_stages(program, mode, reused);
+    std::vector<bool> later(program.modules.size(), false);
+    for (std::size_t index = 0; index < later.size(); ++index) {
+        later[index] = is_reused(reused, index) || is_reused(context, index);
+    }
+    late_stages(program, mode, &later);
 }
 
 CheckResult check_one_file(const SourceFile& source, CheckMode mode, const CheckOptions& options) {
@@ -298,6 +310,12 @@ void check_loaded_program(Program& program, CheckMode mode, const std::vector<bo
                           const CheckOptions& options) {
     run_stages(program, mode, options, true, reused.size() == program.modules.size() ? &reused
                                                                                        : nullptr);
+}
+
+void check_program_cached(Program& program, CheckMode mode, const std::vector<bool>& context,
+                          CheckStats& stats, const CheckOptions& options) {
+    run_stages(program, mode, options, true, nullptr,
+               context.size() == program.modules.size() ? &context : nullptr, &stats);
 }
 
 }  // namespace azri

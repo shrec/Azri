@@ -86,6 +86,15 @@ std::string module_file_name(std::string_view module);
 // are parsed and kept, never followed (`check_source`, reference §8.1).
 Program single_file_program(const SourceFile& source);
 
+// Everything up to and including the last separator of `path`, as written: the
+// prefix every module file of the program is read under.
+std::string module_directory_prefix(const std::string& path);
+
+// The regular file names of the directory `prefix` as the loader lists them (up to
+// 4096 entries), or nothing when that directory cannot be listed to its end. The
+// module graph cache repeats the loader's file-name checks with it.
+std::optional<std::vector<std::string>> list_module_directory(const std::string& prefix);
+
 // Reads the whole file `path` as bytes into `text`; returns the reason when it
 // cannot (reference §8.3), for example `no such file`.
 std::optional<std::string> read_source_file(const std::string& path, std::string& text);

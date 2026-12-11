@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include "azri/graph_cache.hpp"
 #include "azri/source.hpp"
 #include "azri/typecheck.hpp"
 #include "azri/vm.hpp"
@@ -25,9 +26,16 @@ namespace azri {
 // type and a non-`pub` function its `effects:` clause; any other value is a usage
 // error (exit 2). The first overload reads the process environment; the second takes
 // the value (null: unset), so a test needs no environment.
+//
+// The third overload also takes the module graph cache (graph_cache.hpp, toolchain
+// reference §8.6): `azri` itself passes an enabled one, every other overload runs with
+// none. The cache is used only for the default check options (AZRI_INFER unset or
+// `off`); under `on` the run is exactly the run without a cache.
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err);
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
             const char* infer_value);
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
+            const char* infer_value, const CacheConfig& cache);
 
 // The options AZRI_INFER asks for; `value` is its text, null when unset. nullopt for an
 // unknown value, with the reason (one line, no usage) in `reason`. `azri mcp` uses the

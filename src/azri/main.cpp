@@ -92,5 +92,9 @@ int main(int argc, char** argv) {
     if (!args.empty() && args.front() == "mcp") {
         return serve(std::span<const std::string_view>(args).subspan(1));
     }
-    return azri::run_cli(args, std::cout, std::cerr);
+    // The command line keeps the module graph cache (toolchain reference §8.6) and reads
+    // AZRI_INFER (experiment C2); the cache is used only when that is unset or `off`.
+    azri::CacheConfig cache;
+    cache.enabled = true;
+    return azri::run_cli(args, std::cout, std::cerr, std::getenv("AZRI_INFER"), cache);
 }

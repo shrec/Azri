@@ -123,6 +123,9 @@ std::vector<Diagnostic> with_receipt_warning(const std::filesystem::path& receip
     return diagnostics;
 }
 
+// The module graph cache every entry point but the command line runs with: none.
+const CacheConfig no_cache{};
+
 // One check, run or test of a source that was already read.
 struct Job {
     const SourceFile& source;
@@ -131,6 +134,7 @@ struct Job {
     std::ostream& out;
     std::ostream& err;
     const CheckOptions& options;
+    const CacheConfig& cache;
 };
 
 // Every diagnostic of a program goes to stderr, one rendering per file (each
@@ -149,24 +153,38 @@ void emit_program(const Job& job, const Program& program) {
     }
 }
 
+// What a build reports. After a cache hit nothing was loaded and no module has a
+// diagnostic (a cache is written only for a program without one), so only the
+// receipt warning of the root, which depends on the file system and not on the
+// program, is left to render.
+void emit_build(const Job& job, const Build& build) {
+    if (build.program) {
+        emit_program(job, *build.program);
+        return;
+    }
+    emit_diagnostics(job.source, with_receipt_warning(job.receipt_file, {}), job.json, job.err);
+}
+
 // The static check, then lowering: every module of the program is linked into
-// one ir::Module (lower_program, modules M1-3). After an error nothing is
-// lowered: the diagnostics are printed and the result is empty.
+// one ir::Module (lower_program, modules M1-3), both through the module graph cache
+// when the job has one (graph_cache.hpp). After an error nothing is lowered: the
+// diagnostics are printed and the result is empty.
 std::optional<ir::Module> compile(const Job& job, bool for_run) {
     // Both refuse a program with a hole (AZ-E0111); `check` alone lists it.
-    const Program program =
-        check_program(job.source, for_run ? CheckMode::run : CheckMode::test, job.options);
-    emit_program(job, program);
-    if (program.has_errors()) {
+    Build build = build_program(job.source, for_run ? CheckMode::run : CheckMode::test,
+                                job.options, job.cache, true);
+    emit_build(job, build);
+    if (build.program && build.program->has_errors()) {
         return std::nullopt;
     }
-    return lower_program(program);
+    return std::move(build.module);
 }
 
 int command_check(const Job& job) {
-    const Program program = check_program(job.source, CheckMode::check, job.options);
-    emit_program(job, program);
-    return program.has_errors() ? exit_diagnostics : exit_ok;
+    const Build build =
+        build_program(job.source, CheckMode::check, job.options, job.cache, false);
+    emit_build(job, build);
+    return build.program && build.program->has_errors() ? exit_diagnostics : exit_ok;
 }
 
 // The VM prints a panic report to `err` (one JSON line under --json) and returns
@@ -405,16 +423,32 @@ int command_skeleton(std::span<const std::string_view> args, std::ostream& out,
     return exit_ok;
 }
 
+int run_job(Command command, const Job& job, std::span<const std::string_view> program_args,
+            const RunHooks& hooks) {
+    RunHooks run_hooks = hooks;
+    run_hooks.json_panic = job.json;
+    switch (command) {
+        case Command::check:
+            return command_check(job);
+        case Command::run:
+            return command_run(job, program_args, run_hooks);
+        case Command::test:
+            return command_test(job, run_hooks);
+    }
+    return exit_usage;  // not reached: every Command is handled above
+}
+
 int dispatch(const Invocation& invocation, const SourceFile& source, std::ostream& out,
-             std::ostream& err, const CheckOptions& options) {
+             std::ostream& err, const CheckOptions& options, const CacheConfig& cache) {
     if (invocation.command == "fmt") {
         return command_fmt(invocation, source, err);
     }
     const Command command = invocation.command == "check" ? Command::check
                             : invocation.command == "run" ? Command::run
                                                           : Command::test;
-    return run_command(command, source, invocation.program_args, invocation.json, out, err, {},
-                       options);
+    const std::filesystem::path receipt_file(source.path());
+    const Job job{source, receipt_file, invocation.json, out, err, options, cache};
+    return run_job(command, job, invocation.program_args, {});
 }
 
 }  // namespace
@@ -446,6 +480,11 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
 
 int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
             const char* infer_value) {
+    return run_cli(args, out, err, infer_value, no_cache);
+}
+
+int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostream& err,
+            const char* infer_value, const CacheConfig& cache) {
     if (args.empty()) {
         err << usage;
         return exit_usage;
@@ -475,7 +514,7 @@ int run_cli(std::span<const std::string_view> args, std::ostream& out, std::ostr
         return usage_error(err, "cannot read '" + invocation.path + "': " + *reason);
     }
     const SourceFile source(invocation.path, std::move(text));
-    return dispatch(invocation, source, out, err, options);
+    return dispatch(invocation, source, out, err, options, cache);
 }
 
 int run_command(Command command, const SourceFile& source,
@@ -490,18 +529,8 @@ int run_command_with_receipt(Command command, const SourceFile& source,
                              std::span<const std::string_view> program_args, bool json,
                              std::ostream& out, std::ostream& err, const RunHooks& hooks,
                              const CheckOptions& options) {
-    const Job job{source, receipt_file, json, out, err, options};
-    RunHooks run_hooks = hooks;
-    run_hooks.json_panic = json;
-    switch (command) {
-        case Command::check:
-            return command_check(job);
-        case Command::run:
-            return command_run(job, program_args, run_hooks);
-        case Command::test:
-            return command_test(job, run_hooks);
-    }
-    return exit_usage;  // not reached: every Command is handled above
+    const Job job{source, receipt_file, json, out, err, options, no_cache};
+    return run_job(command, job, program_args, hooks);
 }
 
 }  // namespace azri

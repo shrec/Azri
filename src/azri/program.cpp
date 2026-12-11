@@ -308,6 +308,16 @@ std::string module_file_name(std::string_view module) {
     return out + ".azr";
 }
 
+std::string module_directory_prefix(const std::string& path) { return directory_prefix(path); }
+
+std::optional<std::vector<std::string>> list_module_directory(const std::string& prefix) {
+    Listing listing = list_directory(prefix);
+    if (!listing.complete) {
+        return std::nullopt;
+    }
+    return std::move(listing.files);
+}
+
 Program single_file_program(const SourceFile& source) {
     Program program;
     program.modules.push_back(root_module(source));

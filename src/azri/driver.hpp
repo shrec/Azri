@@ -83,4 +83,21 @@ Program check_program(const SourceFile& root, CheckMode mode, const CheckOptions
 void check_loaded_program(Program& program, CheckMode mode, const std::vector<bool>& reused,
                           const CheckOptions& options = {});
 
+// What check_program_cached ran, in modules: `checked` went through every stage,
+// `context` only through the resolve and type stages.
+struct CheckStats {
+    std::size_t checked = 0;
+    std::size_t context = 0;
+};
+
+// The stages of check_program over `program`, already loaded, for the module graph
+// cache (M1-6, toolchain reference §8.6). A module whose `context` flag is set has
+// a cached verdict: its text and everything it reaches are unchanged since a
+// check of this build found it without a diagnostic, so it is resolved and typed
+// (its dependents and the lowering need its types) and gets no ownership, layout
+// or hole stage and no diagnostic of its own. `context` of another size than
+// `program.modules` flags nothing. `stats` counts the modules per kind.
+void check_program_cached(Program& program, CheckMode mode, const std::vector<bool>& context,
+                          CheckStats& stats, const CheckOptions& options = {});
+
 }  // namespace azri

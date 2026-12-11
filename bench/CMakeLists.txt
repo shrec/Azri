@@ -15,3 +15,7 @@ set_tests_properties(azri_bench_smoke azri_bench_modules_smoke PROPERTIES
 
 # azri_ai_bench: the AI benchmark harness (method: Docs/measurements/2026-12-07-p3.md).
 add_subdirectory(ai)
+
+# azri_startup_bench: the start-up benchmark of the module graph cache (D12, M1-6). It
+# uses the harness's process runner, so it follows azri_ai.
+add_subdirectory(startup)
