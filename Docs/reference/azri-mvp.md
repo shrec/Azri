@@ -33,7 +33,7 @@ if else while for in match return try requires ensures effects true false hole p
 - Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
-- Exactly the 20 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`, `exit`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
+- Exactly the 21 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
 - No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
@@ -350,6 +350,7 @@ effects: none
 | `read_text_file(path: String)` | `Result<String, IoError>` | `io.fs`; reads the whole file |
 | `write_text_file(path: String, text: String)` | `Result<Unit, IoError>` | `io.fs`; creates or truncates the file |
 | `args()` | `List<String>` | `process`; the program arguments, without the program name (§8.1) |
+| `read_stdin()` | `Result<String, IoError>` | `process`; the whole standard input to its end, bytes unchanged (Windows reads it in binary mode: CRLF stays CRLF, Ctrl-Z is data); `Ok("")` when it is empty or closed, and on every later call; `Error(IoError.InvalidUtf8)` when it is not UTF-8, `Error(IoError.Other)` when reading fails. `azri run` reads its own stdin, `azri mcp`'s `run` tool its `stdin` argument, `azri test` none |
 | `panic(message: String)` | `Unit` | panics AZ-P0006; ends control flow for AZ-E0312 and AZ-E0313 |
 | `exit(code: Int32)` | `Unit` | `process`; flushes stdout and stderr, then ends the program with exit code `code` (§6.1); panics AZ-P0014 unless 0 <= code <= 255; ends control flow for AZ-E0312 and AZ-E0313 |
 

@@ -58,7 +58,7 @@ const std::vector<std::string_view>& builtin_names() {
         "checked_add", "checked_sub", "checked_mul", "checked_div", "checked_rem", "checked_neg",
         "wrapping_add", "wrapping_sub", "wrapping_mul", "wrapping_neg", "print", "print_error",
         "read_text_file", "write_text_file", "args", "panic", "is_ascii_digit", "is_ascii_letter",
-        "is_ascii_space", "exit",
+        "is_ascii_space", "exit", "read_stdin",
         // methods
         "to_string", "length", "slice", "byte_at", "concat", "clone", "to_int32", "to_int64",
         "to_uint64", "to_float64", "pop", "is_some", "is_none", "is_ok", "is_error",

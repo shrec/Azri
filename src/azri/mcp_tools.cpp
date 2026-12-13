@@ -25,7 +25,7 @@ constexpr std::string_view kCheckSchema =
 constexpr std::string_view kTestSchema =
     R"({"type":"object","properties":{"file":{"type":"string"}},"required":["file"],"additionalProperties":false})";
 constexpr std::string_view kRunSchema =
-    R"({"type":"object","properties":{"file":{"type":"string"},"args":{"type":"array","items":{"type":"string"}}},"required":["file"],"additionalProperties":false})";
+    R"({"type":"object","properties":{"file":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"stdin":{"type":"string"}},"required":["file"],"additionalProperties":false})";
 constexpr std::string_view kExplainSchema =
     R"({"type":"object","properties":{"file":{"type":"string"},"symbol":{"type":"string"}},"required":["file","symbol"],"additionalProperties":false})";
 constexpr std::string_view kSkeletonSchema =
@@ -53,9 +53,10 @@ constexpr const char* kTestDescription =
     "Run every test case of a file like `azri test`. Replies `exit <code>`, the stdout, then "
     "`--- stderr` and the stderr when not empty; each cut at 16384 bytes.";
 constexpr const char* kRunDescription =
-    "Run entry main of a file like `azri run` with args. Replies `exit <code>`, the stdout, "
-    "then `--- stderr` and the stderr when not empty; each cut at 16384 bytes. Over "
-    "100000000 VM steps panics AZ-P0010.";
+    "Run entry main of a file like `azri run` with args; stdin is the text read_stdin() "
+    "reads (default empty). Replies `exit <code>`, the stdout, then `--- stderr` and the "
+    "stderr when not empty; each cut at 16384 bytes. Over 100000000 VM steps panics "
+    "AZ-P0010.";
 constexpr const char* kExplainDescription =
     "Explain an item of an error-free file: signature, effects, requires, ensures, calls, "
     "called by, used by, owns, borrows; in a program, `used: <file>:<line>` per use of a pub "
@@ -118,7 +119,8 @@ ToolResult run(Workspace& workspace, const Json& arguments) {
             args.push_back(item.as_string().value_or(std::string_view{}));
         }
     }
-    return result(workspace.run(text_of(arguments, "file"), args));
+    // An absent `stdin` is an empty standard input.
+    return result(workspace.run(text_of(arguments, "file"), args, text_of(arguments, "stdin")));
 }
 
 }  // namespace

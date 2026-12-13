@@ -124,10 +124,12 @@ public:
     // Reply: `exit <code>`, the stdout, then `--- stderr` and the stderr when
     // that is not empty; reports name the workspace path. Each stream keeps at
     // most kMaxRunOutputBytes, then `... <n> more bytes not shown` (BoundedOutput).
-    Reply run(std::string_view file, std::span<const std::string_view> args) {
-        return execute(Command::run, file, args);
+    // `stdin_text` is the whole standard input `read_stdin()` reads (empty: none).
+    Reply run(std::string_view file, std::span<const std::string_view> args,
+              std::string_view stdin_text = {}) {
+        return execute(Command::run, file, args, stdin_text);
     }
-    Reply test(std::string_view file) { return execute(Command::test, file, {}); }
+    Reply test(std::string_view file) { return execute(Command::test, file, {}, {}); }
 
 private:
     struct Entry;  // one cached file version, defined in workspace.cpp
@@ -163,7 +165,8 @@ private:
                 const std::shared_ptr<Entry>& entry, bool gated = false);
     std::optional<std::string> write_files(const Transaction& transaction);
     Reply check_all();
-    Reply execute(Command command, std::string_view file, std::span<const std::string_view> args);
+    Reply execute(Command command, std::string_view file, std::span<const std::string_view> args,
+                  std::string_view stdin_text);
 
     // workspace_modules.cpp (M1-4).
     // The overlay version of `file`, else the current one after `sync`.

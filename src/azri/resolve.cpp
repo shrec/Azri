@@ -24,12 +24,13 @@ constexpr std::array<std::string_view, 3> reserved_type_names{"Weak", "Raw", "Mu
 
 constexpr std::array<std::string_view, 4> constructor_names{"Some", "None", "Ok", "Error"};
 
-constexpr std::array<std::string_view, 20> builtin_functions{
+constexpr std::array<std::string_view, 21> builtin_functions{
     "checked_add",   "checked_sub",    "checked_mul",     "checked_div",
     "checked_rem",   "checked_neg",    "wrapping_add",    "wrapping_sub",
     "wrapping_mul",  "wrapping_neg",   "print",           "print_error",
     "read_text_file", "write_text_file", "args",          "panic",
-    "is_ascii_digit", "is_ascii_letter", "is_ascii_space", "exit"};
+    "is_ascii_digit", "is_ascii_letter", "is_ascii_space", "exit",
+    "read_stdin"};
 
 constexpr std::array<std::string_view, 29> keywords{
     "module", "fn",    "entry",    "struct",  "enum",  "type",   "semantic",

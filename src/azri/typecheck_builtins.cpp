@@ -306,6 +306,9 @@ std::optional<BuiltinFunction> builtin_function(std::string_view name) {
     if (name == "args") {
         return make(BuiltinOp::args, {}, bit(Effect::process), false);
     }
+    if (name == "read_stdin") {
+        return make(BuiltinOp::read_stdin, {}, bit(Effect::process), false);
+    }
     if (name == "panic") {
         return make(BuiltinOp::panic, {"message"}, 0, false);
     }
@@ -479,6 +482,7 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
     signature.effects = builtin->effects;
     switch (builtin->op) {
     case BuiltinOp::read_text_file:
+    case BuiltinOp::read_stdin:
         signature.result = result_of(make_type(TypeTag::string), make_type(TypeTag::io_error));
         break;
     case BuiltinOp::write_text_file:

@@ -35,7 +35,7 @@ Every input schema is `"type":"object"` with `"additionalProperties":false`; eve
 | `transaction` | **`op`** (`begin`, `commit`, `rollback`), `author`, `task` | `begun`, `committed r<N>`, `rolled back`, or a refusal (§6) |
 | `check` | `file` | one file: its diagnostics, or `ok`; a file with `use` lines is a root, and the reply holds the diagnostics of every module of its program (§9.1); no file: every `.azr` file under the root outside dot-directories with its diagnostics, then `<n> files, <e> errors, <w> warnings` |
 | `test` | **`file`** | `exit <code>`, the stdout of `azri test`, then `--- stderr` and the stderr when it is not empty; each stream keeps at most 16,384 bytes, then `... <n> more bytes not shown` (§8) |
-| `run` | **`file`**, `args` | as `test`, for `azri run` with `args` as the program arguments, with the same 16,384-byte bound per stream (§8) |
+| `run` | **`file`**, `args`, `stdin` | as `test`, for `azri run` with `args` as the program arguments and `stdin` as the program's whole standard input (absent: empty), with the same 16,384-byte bound per stream (§8) |
 | `explain` | **`file`**, **`symbol`** | §7, §9.4 |
 | `skeleton` | **`file`**, **`function`**, `template` | the bullet `skeleton` below |
 
@@ -78,6 +78,7 @@ Every input schema is `"type":"object"` with `"additionalProperties":false`; eve
 ## 8. Run and test
 
 - `run` and `test` execute the file on disk exactly like `azri run <file> [args...]` and `azri test <file>` (reference §8): the full check first, then the VM; the same stdout, stderr and exit code, with the workspace-relative path in every report.
+- Standard input: the server's own stdin carries the protocol, so a program never reads it. Under `run`, `read_stdin()` (reference §4.6) reads exactly the bytes of the `stdin` argument, and an empty input when it is absent; under `test` no case may call it (reference §5.3).
 - Run limits [proposal]: through `azri mcp` the VM executes at most 100,000,000 instructions per `run`, and per test case under `test`; the next one panics with AZ-P0010 `step limit exceeded`, exit code 4 like every panic (reference §7.5). The command line has no limit.
 - Output bound [proposal]: through `azri mcp` each of stdout and stderr keeps at most 16,384 bytes. Bytes beyond that are counted but not stored; the program keeps running and its exit code is unchanged. The kept prefix is cut back to a UTF-8 sequence boundary, so it never ends inside a multi-byte sequence. A stream that overflowed is followed by the line `... <n> more bytes not shown`, where `n` counts every byte of that stream not shown (a cut partial sequence included); when the kept prefix does not end in LF, an LF (not counted in `n`) precedes that line. The command line is not bounded.
 - Reply: `exit <code>`, then the stdout, then `--- stderr` and the stderr when it is not empty, each bounded as above. A panic report and the diagnostics (AZ-W0002 included) are on stderr:

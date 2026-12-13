@@ -35,16 +35,26 @@ struct DestroyEvent {
     std::string_view local;
 };
 
-// Observation points and limits for tools and tests; the program cannot see them.
+// Observation points and limits for tools and tests, and the standard input.
 // json_panic: write the panic report as one JSON object on one line (`--json`,
 // reference §6.3) instead of the text report.
 // step_limit: 0 is unlimited (the CLI); otherwise executing more than this many
 // VM instructions panics with AZ-P0010 `step limit exceeded` (reference §7.5).
+// read_stdin: what the program's first `read_stdin()` reads (reference §4.6): the
+// whole standard input, or nullopt when reading it failed. Empty, the default, is an
+// empty standard input. `azri run` installs read_process_stdin, the `azri mcp` run
+// tool its `stdin` text; the VM calls it at most once per run.
 struct RunHooks {
     std::function<void(const DestroyEvent&)> on_destroy;
     bool json_panic = false;
     std::uint64_t step_limit = 0;
+    std::function<std::optional<std::string>()> read_stdin;
 };
+
+// This process's whole standard input, its bytes unchanged: on Windows stdin is put
+// in binary mode first, so CRLF stays CRLF and Ctrl-Z is data. A missing or closed
+// standard input reads as empty; nullopt when reading fails. In vm_files.cpp.
+std::optional<std::string> read_process_stdin();
 
 // Executes `entry main` (reference §6). Program output goes to `out` (print) and
 // `err` (print_error, panic report). A panic flushes `out`, writes the §6.3
@@ -232,6 +242,10 @@ Value& dictionary_entry(Value& dictionary, const Value& key, Span span);
 // writing `text` to it. Paths are UTF-8 on every platform.
 Value read_text_file(const std::string& path);
 Value write_text_file(const std::string& path, const std::string& text);
+
+// The Result<String, IoError> of `read_stdin()` for the bytes read: Ok when they
+// are UTF-8, Error(InvalidUtf8) when not, Error(Other) for nullopt (a read failure).
+Value stdin_result(std::optional<std::string> bytes);
 
 // `==` on dictionaries: the same keys with equal values, in any order.
 bool dictionaries_equal(const Value& left, const Value& right);

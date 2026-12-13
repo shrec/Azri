@@ -2,18 +2,26 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "azri/vm.hpp"
 
-// The host file built-ins of reference §4.6: read_text_file and write_text_file.
+// The host input built-ins of reference §4.6: read_text_file, write_text_file and
+// read_stdin.
 namespace azri::vm_detail {
 
 namespace {
@@ -128,4 +136,47 @@ Value write_text_file(const std::string& path, const std::string& text) {
     return ok_value(make_unit());
 }
 
+Value stdin_result(std::optional<std::string> bytes) {
+    if (!bytes) {
+        return io_error(ir::kIoOtherTag);
+    }
+    if (!is_valid_utf8(*bytes)) {
+        return io_error(ir::kIoInvalidUtf8Tag);
+    }
+    return ok_value(make_string(std::move(*bytes)));
+}
+
 }  // namespace azri::vm_detail
+
+namespace azri {
+
+std::optional<std::string> read_process_stdin() {
+#ifdef _WIN32
+    const int descriptor = _fileno(stdin);
+    if (descriptor < 0) {
+        return std::string();  // a process started without a standard input
+    }
+    // Binary mode, as read_text_file opens a file: the C runtime neither turns CRLF
+    // into LF nor ends the input at Ctrl-Z.
+    if (_setmode(descriptor, _O_BINARY) == -1) {
+        return errno == EBADF ? std::optional<std::string>(std::string()) : std::nullopt;
+    }
+#endif
+    std::string bytes;
+    std::array<char, 65536> buffer{};
+    errno = 0;
+    for (;;) {
+        const std::size_t count = std::fread(buffer.data(), 1, buffer.size(), stdin);
+        bytes.append(buffer.data(), count);
+        if (count < buffer.size()) {
+            break;  // fread fills the whole buffer unless the input ended or failed
+        }
+    }
+    if (std::ferror(stdin) != 0) {
+        // A closed descriptor is an empty standard input; any other failure is reported.
+        return errno == EBADF ? std::optional<std::string>(std::string()) : std::nullopt;
+    }
+    return bytes;
+}
+
+}  // namespace azri

@@ -7,7 +7,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 - UTF-8, no BOM E0001. Only ASCII outside strings and comments, and no `;` `$` `@` `#` `?` `'` backtick `\` E0002.
 - TypeName `[A-Z][A-Za-z0-9]*` (modules, structs, enums, variants, semantic and built-in types); ValueName `[a-z][a-z0-9_]*` (all else); other shapes E0204.
 - Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
-- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 20 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
+- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 21 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
 - An INT takes the expected type (§5.2), only `Int32` `Int64` `UInt64`: `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative `UInt64`, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
@@ -85,7 +85,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `create` | `Own<T>.create(f: e, ..)`, `Shared<T>.create(..)`; named fields |
 | `print` `print_error` | `(text: String) -> Unit`; `io.stdout`, `io.stderr`; LF |
 | `read_text_file` `write_text_file` | `(path: String) -> Result<String, IoError>`, `(path: String, text: String) -> Result<Unit, IoError>`; `io.fs` |
-| `args` | `() -> List<String>`; `process` |
+| `args` `read_stdin` | `() -> List<String>`; `() -> Result<String, IoError>`: all stdin bytes unchanged, later calls `Ok("")`; `process` |
 | `panic` | `(message: String) -> Unit`; P0006, ends control flow |
 | `exit` | `(code: Int32) -> Unit`; `process`; flushes stdout and stderr, exits with `code`; outside 0..255 P0014; ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |

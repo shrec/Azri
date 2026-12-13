@@ -446,7 +446,11 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
                                                           : Command::test;
     const std::filesystem::path receipt_file(source.path());
     const Job job{source, receipt_file, invocation.json, out, err, cache};
-    return run_job(command, job, invocation.program_args, {});
+    RunHooks hooks;
+    if (command == Command::run) {
+        hooks.read_stdin = read_process_stdin;  // `read_stdin()` reads this process's stdin
+    }
+    return run_job(command, job, invocation.program_args, hooks);
 }
 
 }  // namespace

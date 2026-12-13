@@ -251,7 +251,7 @@ TEST_CASE("mcp tools: eight tools with the exact input schemas of the reference"
         {"transaction", {"op", "author", "task"}, {"op"}, {"begin", "commit", "rollback"}},
         {"check", {"file"}, {}, {}},
         {"test", {"file"}, {"file"}, {}},
-        {"run", {"file", "args"}, {"file"}, {}},
+        {"run", {"file", "args", "stdin"}, {"file"}, {}},
         {"explain", {"file", "symbol"}, {"file", "symbol"}, {}},
         {"skeleton", {"file", "function", "template"}, {"file", "function"}, {}},
     };

@@ -174,6 +174,7 @@ enum class BuiltinOp : std::uint8_t {
     args,
     panic,
     exit,
+    read_stdin,
 };
 
 // §5.5: the built-ins that only read their arguments, never keep them: the

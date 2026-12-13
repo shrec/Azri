@@ -734,7 +734,7 @@ Reply Workspace::explain(std::string_view file, std::string_view symbol) {
 // "Run limits": run and test use the disk text, so a transaction refuses them.
 // AZ-W0002 reads the file under the root; every report names the workspace path.
 Reply Workspace::execute(Command command, std::string_view file,
-                         std::span<const std::string_view> args) {
+                         std::span<const std::string_view> args, std::string_view stdin_text) {
     const Loaded loaded =
         transaction_ ? Loaded{{}, "commit or roll back first", nullptr} : load(file, true);
     if (loaded.refusal) {
@@ -742,6 +742,9 @@ Reply Workspace::execute(Command command, std::string_view file,
     }
     RunHooks hooks;
     hooks.step_limit = step_limit_;
+    // The run tool's `stdin` text is the program's whole standard input, never the
+    // server's own stdin, which carries the protocol.
+    hooks.read_stdin = [text = std::string(stdin_text)] { return std::optional<std::string>(text); };
     BoundedOutput out;  // kMaxRunOutputBytes each, so a print loop cannot flood a reply
     BoundedOutput err;
     const int code = run_command_with_receipt(command, *loaded.entry->source, native(root_, file),

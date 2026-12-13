@@ -221,6 +221,8 @@ enum class Builtin : std::uint8_t {
     panic,               // [message] -> AZ-P0006 with that message
     exit,                // [Int32 code] -> ends the run with exit code `code` after
                          // flushing stdout and stderr; AZ-P0014 unless 0 <= code <= 255
+    read_stdin,          // [] -> [Result<String, IoError>], the whole standard input with
+                         // its bytes unchanged (RunHooks::read_stdin); Ok("") after the first call
 };
 
 struct Instruction {

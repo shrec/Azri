@@ -194,6 +194,7 @@ private:
     std::optional<Value> finished_;
     std::optional<Span> failed_expect_;
     std::uint64_t steps_ = 0;  // instructions executed, for RunHooks::step_limit
+    bool stdin_read_ = false;  // a `read_stdin()` already ran
 };
 
 Value Machine::execute(std::uint32_t function) {
@@ -571,6 +572,15 @@ void Machine::host_builtin(const ir::Instruction& in) {
                 vm_detail::raise_panic("AZ-P0014", in.span);
             }
             throw vm_detail::Exit{static_cast<int>(code.integer)};
+        }
+        case Builtin::read_stdin: {
+            // Only the first call reads the input; a later one, or a run without a
+            // reader (a test case, an embedding), reads an empty one (§4.6).
+            std::optional<std::string> bytes = std::string();
+            if (!std::exchange(stdin_read_, true) && hooks_.read_stdin) {
+                bytes = hooks_.read_stdin();
+            }
+            return push(vm_detail::stdin_result(std::move(bytes)));
         }
         default:
             fault("not a host built-in");
