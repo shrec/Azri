@@ -2,7 +2,9 @@
 
 The judge (bench/ai/suites.hpp) runs test_checkpoint_1.py .. test_checkpoint_<k>.py with
 --entrypoint "<the program's argv, POSIX-quoted>" and --checkpoint checkpoint_<k>. Tests
-without a marker are core tests; the others are marked `functionality` or `error`.
+without a marker are core tests; the others are marked `functionality`, `error` or `scale`.
+A `scale` test runs a script of over 10,000 lines (checkpoint 6). It measures speed, which
+is read apart from correctness: its failure is in practice a timeout at RUN_LIMIT.
 """
 
 import shlex
@@ -23,6 +25,7 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     config.addinivalue_line("markers", "functionality: a test beyond the core behaviour")
     config.addinivalue_line("markers", "error: a test of a failing command or a bad script")
+    config.addinivalue_line("markers", "scale: a script of over 10,000 lines, judged as speed")
 
 
 @pytest.fixture

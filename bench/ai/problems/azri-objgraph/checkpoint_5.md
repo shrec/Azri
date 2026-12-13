@@ -28,9 +28,12 @@ snapshot, with their ids and commands.
 A node changes when:
 
 - `set` gives one of its fields a value (also the value it already had);
-- `add` changes one of its fields;
+- `add` changes one of its fields (also when it adds 0);
 - one of its ref fields becomes `null` because `del` or `prune` deleted the node it pointed
   at.
+
+When one deletion makes ref fields of several nodes `null`, those nodes change in increasing
+id order. The deletions of one `prune` happen in the order of its walk.
 
 Nothing else is a change: creating, moving or deleting children, deleting the node itself,
 and `restore` are not.

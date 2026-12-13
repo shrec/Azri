@@ -1,7 +1,7 @@
 # azri-objgraph: an object-graph engine that forces ownership and lifetime work, laid out
 # like a SlopCodeBench problem and judged by `azri_ai_bench judge` from this directory (the
-# local suite bench/ai/suites/azri-objgraph). The tests of checkpoints 4-6 and their
-# reference solutions come with card OWN-2.
+# local suite bench/ai/suites/azri-objgraph). Every checkpoint has its tests and its
+# reference solution (checkpoints 4-6 since card OWN-2).
 name: azri-objgraph
 entry_file: objgraph
 input: stdin

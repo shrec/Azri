@@ -89,9 +89,16 @@ command `objgraph`, 6 steps, `"stdin": true`). `objgraph` reads a command script
 writes deterministic text, and each step forces one ownership or lifetime case: stale handles
 with id reuse, non-owning references with cycles, deletion during traversal and subtree
 moves, snapshots of cyclic graphs, watchers that delete nodes, and 200,000-command scripts.
-All six specs are written. Steps 1-3 have their tests and Python reference (standard library
-only); steps 4-6 get theirs with card OWN-2. The rationale is in
+All six specs are written, and since card OWN-2 all six steps have their tests and Python
+reference (standard library only), so all six are judged. The rationale is in
 `Docs/measurements/2026-12-07-p3.md`, section "Suite units".
+
+Step 6 runs scripts of up to 200,000 lines. Every test whose script is over 10,000 lines
+carries the marker `scale` (registered in the suite's `tests/conftest.py`). By the owner's
+decision speed is not a current target, so `scale` tests count as speed, separately from
+correctness. They have a marker, so they are never core tests, and the per-test record keeps
+the marker, so a failed `scale` test (in practice a timeout at the 10 s case limit) can be
+told apart from a wrong output. Strict green still needs them.
 
 ### The data directory
 
@@ -187,7 +194,8 @@ it is a per-test record with the checkpoint j, the markers, pytest's outcome and
 - **passed**: pytest passed or skipped the test, and no sanitizer report appeared while it
   ran.
 - **core**: the tests without a marker. SCB calls them core; its other tests are marked
-  `functionality` or `error`.
+  `functionality` or `error`. `azri-objgraph` also marks its long-script tests `scale`
+  (see "Local suites").
 - **carried**: the tests of earlier steps (j < k), the regression part of step k.
   `carried_failed` lists the carried tests that failed.
 - **skipped**: pytest skipped them. They count as passed, with reason `skipped`.
