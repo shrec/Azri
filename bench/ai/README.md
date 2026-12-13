@@ -3,7 +3,46 @@
 `azri_ai_bench` (built from this directory) validates the task corpus, tests a program on
 its cases, runs the model arms and reports on them. The plan is
 `Docs/plans/2026-12-07-azri-p3.md` and the method is `Docs/measurements/2026-12-07-p3.md`.
-This file documents the external suites.
+This file documents the model's session and the external suites.
+
+## The model's session
+
+Every claude process of a task, a chain step or a suite step is started by `claude_argv`
+(`bench/ai/driver.cpp`) as `claude -p --input-format stream-json --output-format stream-json
+--verbose --model <m> --restricted --strict-mcp-config --permission-prompts none
+--no-session-persistence --max-turns <n> --tools <tools> --allowedTools <rules>`, plus
+`--mcp-config` with the azri server in the mcp and skel arms. Its cwd is the unit's workspace
+under `--work` (by default under `.scratch/ai-bench/<label>/`).
+
+The workspace is its own empty git repository (card HARN-2). Before the first conversation of
+every task run and suite or chain step opens, `open_conversation` gives the workspace a
+`.git` unless one is already there (an existing one is kept). The same happens for every arm
+and for opencode. It is the minimal repository git recognizes, written without a git
+executable: `HEAD` holding `ref: refs/heads/main`, `objects/`, `refs/heads/`, `refs/tags/`
+and a `config` with `repositoryformatversion = 0`. When it cannot be written, the run fails
+with `the workspace is not its own git repository: <reason>`.
+
+Why: the workspace lies inside the AZRI repository, and Claude Code puts the git status and
+the recent commit subjects of the repository around its cwd into the model's system prompt.
+The manager measured this on 2026-12-14 with the bench's own flags in a workspace under
+`.scratch/ai-bench`:
+
+- Without a repository of its own, the model quoted the AZRI repository's untracked and
+  modified files, among them `bench/ai/results/...`, and its commit subjects. Those subjects
+  describe suites, checkpoints and harness rules.
+- `GIT_CEILING_DIRECTORIES` on the claude process did not help: git then said "not a git
+  repository", but Claude Code still reported the outer status.
+- After `git init` in the workspace, the model saw only branch `master`, `?? main.py` and no
+  commits.
+
+`--restricted` loads no CLAUDE.md, no hooks and no MCP server but the azri one in the mcp
+arms, so the git context was the only thing that leaked. Runs before HARN-2 gave the model a
+different system prompt (the outer status and subjects) from runs after it.
+
+The `.git` is never part of a program. A session program is the regular files of the
+language directly in the workspace (`program.hpp`). So a saved step program
+(`out/ai-bench/<label>/transcripts/<unit>-<k>/`), the copy that is judged or evaluated, and
+`program_lines` never hold or count it.
 
 ## Suites
 
@@ -418,13 +457,22 @@ fake claude over the same kind of problem. It checks four cases:
 - a resume from the saved program;
 - the `## Suites` section of the report.
 
-It also checks the limits and the `run.sh` rule of the argv (a chain step's argv unchanged),
-the messages (with and without the stdin sentence), the refusals, and `run.sh`: `exec` and
+In the first case it also checks that the kept workspace the fake claude ran in is its own
+repository (see "The model's session"). Its `.git/HEAD` holds `ref: refs/heads/main`, and
+`git -C <workspace> rev-parse --show-toplevel` names the workspace itself. The git is found at
+configure time (`AZRI_TEST_GIT`); without one, that git check is skipped with a message. Neither
+saved step program holds a `.git`, and neither does a judge copy of the session program, and
+`program_lines` is 7, the lines of `main.py` alone.
+
+It also checks the messages (with and without the stdin sentence), the refusals, and
+`run.sh`: `exec` and
 `bash run.sh` run a fixture python program with exact args, stdout, stderr and exit code, and
 report a failed build. A second fixture program prints its stdin as hex: through `exec` and
 through `bash run.sh`, a piped stdin with CR LF and a Ctrl-Z (0x1A) byte followed by more bytes
 arrives unchanged, and `exec` with an empty stdin gives the program an empty one. The bash is
-found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows).
+found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows). The limits and
+the `run.sh` rule of the argv (a chain step's argv unchanged) are checked in azri_tests
+(`tests/ai_claude_argv_test.cpp`).
 
 When `<python> -c "import pytest"` fails, each of the two prints why and exits 77, which
 ctest reports as skipped.

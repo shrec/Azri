@@ -218,12 +218,45 @@ private:
     DiagnosticCounts& diagnostics_;
 };
 
+// Makes `workspace` its own empty git repository (HARN-2), so the nearest repository the
+// model's tools find is the workspace and not the AZRI repository around it: Claude Code puts
+// the git status and recent commit subjects of that repository into the system prompt. An
+// existing <workspace>/.git is kept. The repository is the minimal one git recognizes (HEAD,
+// objects/, refs/), written without a git executable. It is never a program file
+// (program.hpp lists regular files of the language only), so no step program, judge copy or
+// program_lines sees it. The reason on failure.
+std::optional<std::string> own_repository(const fs::path& workspace) {
+    const fs::path git = workspace / ".git";
+    std::error_code error;
+    if (fs::exists(git, error)) {
+        return std::nullopt;
+    }
+    for (const fs::path& directory :
+         {git / "objects", git / "refs" / "heads", git / "refs" / "tags"}) {
+        fs::create_directories(directory, error);
+        if (error) {
+            return "cannot create " + path_utf8(directory) + ": " + error.message();
+        }
+    }
+    if (!write_file(git / "HEAD", "ref: refs/heads/main\n") ||
+        !write_file(git / "config",
+                    "[core]\n\trepositoryformatversion = 0\n\tbare = false\n")) {
+        return "cannot write " + path_utf8(git / "HEAD") + " or config";
+    }
+    return std::nullopt;
+}
+
 // The CLI of the run; nullptr with `reason` when claude does not start. The model's process
 // carries the arm's variables, so the azri tools it calls (`azri mcp`, `bash test.sh`) see them.
+// Every conversation, of every arm and CLI, opens in a workspace that is its own repository.
 std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, const Planned& planned,
                                                 const fs::path& workspace, std::ostream& transcript,
                                                 DiagnosticCounts& diagnostics,
                                                 std::string& reason) {
+    if (const std::optional<std::string> failure = own_repository(workspace)) {
+        reason = "the workspace is not its own git repository: " + *failure;
+        return nullptr;
+    }
     if (!settings.opencode.empty()) {
         return opencode_conversation(settings.opencode, planned.model, workspace, transcript,
                                      diagnostics, arm_environment(planned.arm));

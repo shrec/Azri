@@ -1,11 +1,12 @@
-// Tests of `run --suites` (bench/ai/suite_run.hpp, card SCB-2): the suite limits and the
-// run.sh rule of the claude argv, the first and repair messages, the refusals before any run,
-// run.sh and `exec` with stdin, and `azri_ai_bench run --suites` end to end with the fake claude
+// Tests of `run --suites` (bench/ai/suite_run.hpp, card SCB-2): the first and repair messages,
+// the refusals before any run, run.sh and `exec` with stdin, and `azri_ai_bench run --suites`
+// end to end with the fake claude (the argv is in tests/ai_claude_argv_test.cpp)
 // (azri_ai_fake_claude with AZRI_AI_FAKE_STEPS) over a fake fetched 2-checkpoint problem
 // "echo" in the shape of tests/ai_suites_test.cpp:
 //   (a) fake-a: step 1 is green in round 1; step 2 breaks a checkpoint-1 test in round 1 and
 //       is green in round 2. With --keep the one workspace of both steps holds run.sh, no
-//       test.sh and no visible.json;
+//       test.sh and no visible.json, and is its own git repository whose .git no saved
+//       program or judge copy holds (HARN-2; the git check needs AZRI_TEST_GIT);
 //   (c) runs.jsonl cut back to step 1: the resumed step 2 starts from step 1's saved program;
 //   (b) fake-b: step 1 never turns green; step 2 starts from the model's own program, is
 //       after_reset and ends with a carried failure;
@@ -29,6 +30,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "ai/cases.hpp"
@@ -45,8 +47,9 @@
 #include "azri/json.hpp"
 #include "scratch_dir.hpp"
 
-#if !defined(AZRI_AI_BENCH_EXE) || !defined(AZRI_AI_FAKE_CLAUDE) || !defined(AZRI_TEST_BASH)
-#error "tests/CMakeLists.txt must define AZRI_AI_BENCH_EXE, AZRI_AI_FAKE_CLAUDE and AZRI_TEST_BASH"
+#if !defined(AZRI_AI_BENCH_EXE) || !defined(AZRI_AI_FAKE_CLAUDE) || !defined(AZRI_TEST_BASH) || \
+    !defined(AZRI_TEST_GIT)
+#error "tests/CMakeLists.txt must define AZRI_AI_BENCH_EXE, AZRI_AI_FAKE_CLAUDE, AZRI_TEST_BASH and AZRI_TEST_GIT"
 #endif
 
 namespace {
@@ -358,59 +361,35 @@ std::optional<std::string> pytest_missing() {
            "): " + azri::ai::cut(probe.err, 500);
 }
 
+// `git -C <workspace> rev-parse --show-toplevel` names the workspace itself, not the AZRI
+// repository around it (HARN-2). Without git (AZRI_TEST_GIT empty) it says why and checks
+// nothing.
+void check_own_repository(const fs::path& workspace) {
+    const std::string git = AZRI_TEST_GIT;
+    if (git.empty()) {
+        MESSAGE("no git was found at configure time (tests/CMakeLists.txt, AZRI_TEST_GIT), so "
+                "the workspace's repository is not checked with git");
+        return;
+    }
+    const azri::ai::ProcessResult top = azri::ai::run_process(
+        {git, "-C", azri::ai::path_utf8(workspace), "rev-parse", "--show-toplevel"}, {}, {},
+        std::chrono::minutes(1));
+    INFO(top.err);
+    REQUIRE(top.exit_code == 0);
+    std::string shown = azri::ai::normalize_newlines(top.out);
+    while (!shown.empty() && shown.back() == '\n') {
+        shown.pop_back();
+    }
+    INFO(shown);
+    std::error_code error;
+    CHECK(fs::equivalent(azri::ai::utf8_path(shown), workspace, error));
+    CHECK_FALSE(error);
+}
+
 }  // namespace
 
-TEST_CASE("suite limits and run.sh rule for every arm; tasks and chains keep their argv") {
-    const azri::ai::RunSettings settings{};
-    CHECK(settings.round_timeout == std::chrono::seconds(900));
-    CHECK(settings.max_turns == 40);
-    CHECK_FALSE(settings.run_script);
-    const azri::ai::RunSettings limited = azri::ai::suite_settings(settings);
-    CHECK(limited.round_timeout == std::chrono::seconds(3600));
-    CHECK(limited.max_turns == 200);
-    CHECK(limited.run_script);
-    const auto position = [](const std::vector<std::string>& argv, std::string_view name) {
-        const auto found = std::find(argv.begin(), argv.end(), name);
-        REQUIRE(found != argv.end());
-        return static_cast<std::size_t>(found - argv.begin()) + 1;  // the option's value
-    };
-    for (const Arm arm : azri::ai::known_arms) {
-        INFO(azri::ai::arm_name(arm));
-        const std::vector<std::string> argv = azri::ai::claude_argv("claude", "m", arm, "azri");
-        const std::vector<std::string> suite_argv = azri::ai::claude_argv(
-            "claude", "m", arm, "azri", limited.max_turns, limited.run_script);
-        REQUIRE(argv.size() == suite_argv.size());
-        const std::size_t value = position(argv, "--max-turns");
-        const std::size_t allowed = position(argv, "--allowedTools");
-        CHECK(argv[value] == "40");
-        CHECK(suite_argv[value] == "200");
-        // A suite step's rule replaces test.sh's; every other allowed tool stays.
-        std::string expected = argv[allowed];
-        const std::size_t rule = expected.find("Bash(bash test.sh)");
-        REQUIRE(rule != std::string::npos);
-        CHECK(suite_argv[allowed] ==
-              expected.replace(rule, std::string_view("Bash(bash test.sh)").size(),
-                               "Bash(bash run.sh:*)"));
-        for (std::size_t index = 0; index < argv.size(); ++index) {
-            if (index != value && index != allowed) {
-                CHECK(argv[index] == suite_argv[index]);
-            }
-        }
-    }
-    const auto suite_allowed = [&](Arm arm) {
-        const std::vector<std::string> argv = azri::ai::claude_argv(
-            "claude", "m", arm, "azri", limited.max_turns, limited.run_script);
-        return argv[position(argv, "--allowedTools")];
-    };
-    CHECK(suite_allowed(Arm::python) == "Read,Edit,Write,Bash(bash run.sh:*)");
-    CHECK(suite_allowed(Arm::azri_mcp) ==
-          "Bash(bash run.sh:*),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
-          "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain");
-    // A task's and a chain step's argv: test.sh's rule, as always.
-    const std::vector<std::string> chain_argv =
-        azri::ai::claude_argv("claude", "m", Arm::python, "azri");
-    CHECK(chain_argv[position(chain_argv, "--allowedTools")] == "Read,Edit,Write,Bash(bash test.sh)");
-}
+// The claude argv of a suite step (limits and the run.sh rule) is tested in
+// tests/ai_claude_argv_test.cpp.
 
 TEST_CASE("suite messages put the fixed part after checkpoint_k.md and keep the arm's parts") {
     const Fixture fixture;
@@ -621,6 +600,25 @@ TEST_CASE("suite run end to end: carried failure and repair, resume, a never-gre
     CHECK(run_sh.ends_with(" -- \"$@\"\n"));
     CHECK_FALSE(fs::exists(workspace / "test.sh"));
     CHECK_FALSE(fs::exists(workspace / "visible.json"));
+    // HARN-2: the workspace the fake claude ran in is its own git repository, and its .git is
+    // never part of a program: not in a saved step program, not in a judge copy, not counted
+    // in program_lines (7, checked above, the lines of main.py alone).
+    CHECK(read(workspace / ".git" / "HEAD") == "ref: refs/heads/main\n");
+    CHECK(fs::is_directory(workspace / ".git" / "objects"));
+    CHECK(fs::is_directory(workspace / ".git" / "refs" / "heads"));
+    check_own_repository(workspace);
+    for (const std::string_view step : {"fake-a_python_echo-suite-1", "fake-a_python_echo-suite-2"}) {
+        CHECK_FALSE(fs::exists(fixture.transcripts / std::string(step) / ".git"));
+    }
+    const std::optional<azri::ai::ProgramFiles> program = azri::ai::read_session_program(
+        workspace, Lang::python, azri::ai::ProgramForm::directory);
+    REQUIRE(program.has_value());
+    const fs::path judge_copy = fixture.root / "judge copy";
+    fs::create_directories(judge_copy);
+    CHECK_FALSE(azri::ai::write_program_files(*program, judge_copy).has_value());
+    CHECK(azri::ai::list_program_files(judge_copy, Lang::python) == Names{"main.py"});
+    CHECK_FALSE(fs::exists(judge_copy / ".git"));
+    CHECK(azri::ai::program_lines(*program) == 7);
     // Step 2's first message: checkpoint_2.md verbatim, the fixed part, the tool line.
     const std::optional<Json> line = azri::parse_json(read(first_message));
     REQUIRE(line.has_value());

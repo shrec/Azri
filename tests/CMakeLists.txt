@@ -77,9 +77,15 @@ set_tests_properties(azri_tests_probe PROPERTIES SKIP_RETURN_CODE 77)
 # AZRI_TEST_BASH is the bash of that `bash run.sh` check: on Windows the bash of Git for Windows
 # next to git (never System32's WSL launcher, which cannot run a Windows path), elsewhere bash on
 # PATH. Not found: it is empty and that check fails with the reason.
+# AZRI_TEST_GIT is git on PATH, for the check that a model's workspace is its own repository
+# (HARN-2). Not found: it is empty and the test skips that git check with a message.
 set(AZRI_TEST_BASH_PATH "")
+set(AZRI_TEST_GIT_PATH "")
+find_program(AZRI_TEST_GIT git)
+if(AZRI_TEST_GIT)
+  set(AZRI_TEST_GIT_PATH "${AZRI_TEST_GIT}")
+endif()
 if(WIN32)
-  find_program(AZRI_TEST_GIT git)
   if(AZRI_TEST_GIT)
     get_filename_component(AZRI_TEST_GIT_DIR "${AZRI_TEST_GIT}" DIRECTORY)
     find_program(AZRI_TEST_BASH bash
@@ -99,7 +105,8 @@ target_compile_definitions(azri_suite_run_tests PRIVATE
   AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
   AZRI_AI_BENCH_EXE="$<TARGET_FILE:azri_ai_bench>"
   AZRI_AI_FAKE_CLAUDE="$<TARGET_FILE:azri_ai_fake_claude>"
-  AZRI_TEST_BASH="${AZRI_TEST_BASH_PATH}")
+  AZRI_TEST_BASH="${AZRI_TEST_BASH_PATH}"
+  AZRI_TEST_GIT="${AZRI_TEST_GIT_PATH}")
 add_dependencies(azri_suite_run_tests azri_ai_bench azri_ai_fake_claude)
 target_include_directories(azri_suite_run_tests SYSTEM PRIVATE
   "${PROJECT_SOURCE_DIR}/third_party/doctest")
