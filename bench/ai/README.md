@@ -255,15 +255,37 @@ section "Suite units" of `Docs/measurements/2026-12-07-p3.md`; the code is `suit
   permissions are unchanged and allow only `bash test.sh`.
 - Step k's first message is `checkpoint_k.md` verbatim, then a fixed part that names the
   program, its run command, its flat directory, the rule that earlier parts must keep
-  working, and `bash run.sh <args>`. When the suite has `"stdin": true` the fixed part ends
-  with one more sentence: ``The program reads standard input: feed it with `bash run.sh <args>
-  < <file>`.`` Without it the message is byte for byte what it was. AZRI arms get their
-  reference first and every arm its tool line, as in a chain step.
+  working, and the shell rule of the session (HARN-1), the same for every arm: ``Run the
+  program only with `bash run.sh <args>` as a whole command on its own: it builds the program
+  first and prints the build errors when the build fails. A command that joins commands
+  (`;`, `&&`, `|`), changes directory, uses a variable or `$?`, or starts another program
+  (the compiler, an interpreter, sed) is denied, and a denial never takes `bash run.sh` away:
+  build and run the program with it after each change and before you finish. Create input
+  files with a file tool, not the shell.`` When the suite has `"stdin": true` the fixed part
+  ends with one more sentence after it: ``The program reads standard input: feed it with
+  `bash run.sh <args> < <file>`.`` AZRI arms get their reference first and every arm its
+  tool line, as in a chain step.
 - After each round the program files of the workspace are judged by `judge_suite` on the
   tests of checkpoints 1..k. A round is green when every test passed (strict). A step has up
   to 4 rounds.
 - The repair message lists at most 3 failing tests (name, `core` or markers, reason, and the
-  failure text cut to 1,500 bytes), then the count of the rest, or the build output.
+  failure text cut to 1,500 bytes), then the count of the rest, or the build output. Its last
+  part is two lines, in both forms: ``Build and run it with `bash run.sh <args>` (a command on
+  its own; an earlier denied command never blocks it) before you finish.`` and ``Fix the
+  program. The tests of every part so far are run again after this round.``
+- Why HARN-1 (manager, 2026-12-14, transcripts of `scb-circuit-1`, `scb-circuit-2` (Sonnet
+  5.5), `scb-circuit-haiku-1` (Haiku 5.5) and `scb-etl-1`): the old fixed part said only "Run
+  your program with `bash run.sh <args>` (it builds the program first)", so models tried
+  `azri check`, `python -`, `sed -i`, `cat >>` or compound commands. Claude Code denies them
+  with "... this action, and anything else that requires approval, will be denied the same
+  way for the rest of this session", and the model concluded that it could not build at all,
+  although a later plain `bash run.sh ...` is allowed. Every round in which an AZRI text arm
+  handed in a program that does not build had no build in it: `scb-circuit-2` azri-text step
+  4, `scb-circuit-haiku-1` azri-text step 5 and step 6 rounds 1 and 2, `scb-etl-1` azri-text
+  step 1 rounds 1 and 3 (that step ended 39/41 after 4 rounds). `azri-mcp`, whose check, run
+  and test tools are not shell commands, handed in no unbuildable program in these runs.
+  Since HARN-1 the fixed part and the repair message differ from those runs' for every suite,
+  so suite runs before and after it are not byte-comparable in these parts.
 - Nothing is reset: every step continues from the program the step before it left, which is
   saved next to its transcript. Resume restarts a unit from the saved program of its last
   recorded step.

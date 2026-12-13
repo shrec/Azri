@@ -172,10 +172,17 @@ const std::string fixed_part_2 =
     "main.py in the current directory, run as python main.py. Keep every file of the program "
     "directly in this directory (no subdirectories). Earlier parts are already in this "
     "directory. Keep them working: the tests of every earlier part are run again. Hidden tests "
-    "judge the program; there are none to run here. Run your program with `bash run.sh <args>` "
-    "(it builds the program first).\n";
+    "judge the program; there are none to run here. Run the program only with `bash run.sh "
+    "<args>` as a whole command on its own: it builds the program first and prints the build "
+    "errors when the build fails. A command that joins commands (`;`, `&&`, `|`), changes "
+    "directory, uses a variable or `$?`, or starts another program (the compiler, an "
+    "interpreter, sed) is denied, and a denial never takes `bash run.sh` away: build and run the "
+    "program with it after each change and before you finish. Create input files with a file "
+    "tool, not the shell.\n";
 const std::string text_tool_line = "Use the Read, Edit and Write tools for the source.\n";
 const std::string repair_end =
+    "Build and run it with `bash run.sh <args>` (a command on its own; an earlier denied command "
+    "never blocks it) before you finish.\n"
     "Fix the program. The tests of every part so far are run again after this round.\n";
 
 std::string slash(const fs::path& path) {
@@ -479,10 +486,13 @@ TEST_CASE("suite messages put the fixed part after checkpoint_k.md and keep the 
     CHECK(capped.starts_with("Hidden tests failed on your program:\n\n"
                              "- test_checkpoint_1.py::t0 [core]: failed: wrong\n  failure:\n" +
                              std::string(1500, 'e') + "\n- test_checkpoint_1.py::t1 [core]: "));
-    CHECK(capped.find("::t2 [core]") != std::string::npos);
-    CHECK(capped.find("::t3") == std::string::npos);
-    CHECK(capped.find(std::string(1501, 'e')) == std::string::npos);
-    CHECK(capped.ends_with("\n\n(2 more failing tests not shown)\n\n" + repair_end));
+    std::string shown;  // the failing-tests form, exactly: t0..t2, then the rest and the end
+    for (int index = 0; index < 3; ++index) {
+        shown += "- test_checkpoint_1.py::t" + std::to_string(index) +
+                 " [core]: failed: wrong\n  failure:\n" + std::string(1500, 'e') + "\n";
+    }
+    CHECK(capped == "Hidden tests failed on your program:\n\n" + shown +
+                        "\n(2 more failing tests not shown)\n\n" + repair_end);
 }
 
 TEST_CASE("suites are refused by run before any run: unknown, not fetched, wrong options") {

@@ -32,7 +32,8 @@ std::string_view run_text(Lang lang) {
 }
 
 // The fixed suite part of the first message of step k: one line, with the stdin sentence only
-// when the suite's program reads standard input (Suite::reads_stdin).
+// when the suite's program reads standard input (Suite::reads_stdin). It states the exact shell
+// rule of the session (HARN-1): a denied command made models stop building at all.
 std::string suite_part(Lang lang, const Suite& suite, std::size_t k) {
     std::string part =
         "This is part " + std::to_string(k) + " of " + std::to_string(suite.steps) +
@@ -42,7 +43,12 @@ std::string suite_part(Lang lang, const Suite& suite, std::size_t k) {
         ". Keep every file of the program directly in this directory (no subdirectories). "
         "Earlier parts are already in this directory. Keep them working: the tests of every "
         "earlier part are run again. Hidden tests judge the program; there are none to run "
-        "here. Run your program with `bash run.sh <args>` (it builds the program first).";
+        "here. Run the program only with `bash run.sh <args>` as a whole command on its own: it "
+        "builds the program first and prints the build errors when the build fails. A command "
+        "that joins commands (`;`, `&&`, `|`), changes directory, uses a variable or `$?`, or "
+        "starts another program (the compiler, an interpreter, sed) is denied, and a denial "
+        "never takes `bash run.sh` away: build and run the program with it after each change "
+        "and before you finish. Create input files with a file tool, not the shell.";
     if (suite.reads_stdin) {
         part += " The program reads standard input: feed it with `bash run.sh <args> < <file>`.";
     }
@@ -232,7 +238,10 @@ std::string suite_repair_message(const SuiteJudgement& judgement) {
                             " more failing tests not shown)\n");
         }
     }
+    // HARN-1: the run.sh rule again, since a model that had a command denied stopped building.
     parts.emplace_back(
+        "Build and run it with `bash run.sh <args>` (a command on its own; an earlier denied "
+        "command never blocks it) before you finish.\n"
         "Fix the program. The tests of every part so far are run again after this round.\n");
     return join_parts(parts);
 }
