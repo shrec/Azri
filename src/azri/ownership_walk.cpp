@@ -115,10 +115,10 @@ const ast::Expr* root_name(const ast::Expr& place) {
     return nullptr;
 }
 
-bool is_panic_call(const Context& ctx, const ast::Expr& expr) {
+bool is_terminating_call(const Context& ctx, const ast::Expr& expr) {
     const ast::Expr& inner = unparen(expr);
     const auto* call = std::get_if<ast::CallExpr>(&inner.node);
-    if (call == nullptr || call->callee.name != "panic") {
+    if (call == nullptr || (call->callee.name != "panic" && call->callee.name != "exit")) {
         return false;
     }
     const ValueBinding* binding = ctx.program.value(inner);
@@ -130,7 +130,7 @@ bool returns(const Context& ctx, const ast::Stmt& stmt) {
         return true;
     }
     if (const auto* plain = std::get_if<ast::ExprStmt>(&stmt.node)) {
-        return plain->expr && is_panic_call(ctx, *plain->expr);
+        return plain->expr && is_terminating_call(ctx, *plain->expr);
     }
     if (const auto* branch = std::get_if<ast::IfStmt>(&stmt.node)) {
         if (branch->else_if) {

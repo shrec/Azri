@@ -1,0 +1,8 @@
+// run-panic: AZ-P0014
+module P0014ExitRange
+
+entry main() -> ExitCode
+effects: process
+{
+    exit(code: 256)
+}

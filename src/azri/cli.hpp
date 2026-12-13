@@ -18,7 +18,8 @@ namespace azri {
 // `skeleton`; reference §8, toolchain §8.5). `args` excludes the program name. Program output and the test
 // report go to `out`; diagnostics, panic reports and usage errors go to `err`.
 // Returns the process exit code of reference §8.2: 0 success, 1 `ExitCode.Failure`
-// or a failed test, 2 usage error, 3 an error diagnostic, 4 a runtime panic.
+// or a failed test, 2 usage error, 3 an error diagnostic, 4 a runtime panic; under
+// `run` also the code 0..255 the program passed to `exit(code:)` (reference §6.1).
 // `azri mcp` is served by main, not here.
 //
 // The second overload also takes the module graph cache (graph_cache.hpp, toolchain

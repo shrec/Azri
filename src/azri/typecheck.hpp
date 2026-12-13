@@ -173,6 +173,7 @@ enum class BuiltinOp : std::uint8_t {
     write_text_file,
     args,
     panic,
+    exit,
 };
 
 // §5.5: the built-ins that only read their arguments, never keep them: the

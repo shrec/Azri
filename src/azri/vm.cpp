@@ -81,6 +81,7 @@ using ir::Op;
 
 constexpr std::size_t kMaxFrames = 10000;  // reference §6.1
 constexpr int kPanicExit = 4;              // reference §8.2
+constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
 
 // read_text_file and write_text_file are in vm_files.cpp.
 
@@ -561,6 +562,16 @@ void Machine::host_builtin(const ir::Instruction& in) {
             const Value message = pop();
             throw vm_detail::Panic{"AZ-P0006", vm_detail::view(message).text, in.span};
         }
+        case Builtin::exit: {
+            const Value& code = vm_detail::view(top());
+            if (code.kind != Kind::int32) {
+                fault("exit needs an Int32 code");
+            }
+            if (code.integer < 0 || code.integer > kMaxExitCode) {
+                vm_detail::raise_panic("AZ-P0014", in.span);
+            }
+            throw vm_detail::Exit{static_cast<int>(code.integer)};
+        }
         default:
             fault("not a host built-in");
     }
@@ -663,6 +674,11 @@ RunResult run_module(const ir::Module& module, std::span<const std::string_view>
         return RunResult{exit_code_of(code), std::nullopt};
     } catch (const vm_detail::Panic& panic) {
         return RunResult{kPanicExit, machine.report(panic)};
+    } catch (const vm_detail::Exit& stop) {
+        // §6.1: the program's own exit code, after everything it printed.
+        out.flush();
+        err.flush();
+        return RunResult{stop.code, std::nullopt};
     }
 }
 
@@ -677,6 +693,9 @@ TestCaseResult run_test_case(const ir::Module& module, std::size_t case_index,
         machine.execute(module.tests[case_index].function);
     } catch (const vm_detail::Panic& panic) {
         return TestCaseResult{TestStatus::panicked, std::nullopt, machine.report(panic)};
+    } catch (const vm_detail::Exit&) {
+        // `exit` needs `process`, which a test case may not use (§5.3, AZ-E0501).
+        throw std::logic_error("azri vm: exit inside a test case");
     }
     out.flush();
     if (machine.failed_expect()) {

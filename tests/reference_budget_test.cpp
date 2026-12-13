@@ -27,19 +27,20 @@ TEST_CASE("the full language reference azri-mvp.md stays within 60,000 bytes") {
 }
 
 // Docs/specs/2026-12-08-azri-compact-reference.md §2: the compact reference
-// states the same rules in at most 18,177 bytes, CR bytes not counted. It was 15,000 until
+// states the same rules in at most 18,445 bytes, CR bytes not counted. It was 15,000 until
 // R1-3 (Docs/plans/2026-12-09-azri-r1-3-named-all.md): the adopted named-all text is 15,538.
 // It was 15,600 until COL1-1/COL1-2 (Docs/specs/2026-12-09-azri-collections-col1.md), whose
 // Dictionary and list-method rows add 891 bytes: 15,538 to 16,429. It was 16,491 until M1-5
 // (Docs/specs/2026-12-08-azri-modules-m1.md §6): the module section (§5.7, with the two-file
 // example reference_compact_test.cpp checks as one program) and the `use` grammar line add
-// 1,748 bytes: 16,429 to 18,177.
-TEST_CASE("the compact language reference azri-compact.md fits its 18,177 byte budget") {
+// 1,748 bytes: 16,429 to 18,177. It was 18,177 until EXIT-1 (the built-in `exit(code:)`): its
+// §4 row and its §5.2 and §6 rules add 268 bytes, measured on the text at 18,145: to 18,413.
+TEST_CASE("the compact language reference azri-compact.md fits its 18,445 byte budget") {
     std::ifstream in(AZRI_SOURCE_DIR "/Docs/reference/azri-compact.md", std::ios::binary);
     REQUIRE(in.is_open());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 18177, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 18177"));
+    CHECK_MESSAGE(size <= 18445, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 18445"));
 }

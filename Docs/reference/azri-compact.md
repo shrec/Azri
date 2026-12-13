@@ -7,7 +7,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 - UTF-8, no BOM E0001. Only ASCII outside strings and comments, and no `;` `$` `@` `#` `?` `'` backtick `\` E0002.
 - TypeName `[A-Z][A-Za-z0-9]*` (modules, structs, enums, variants, semantic and built-in types); ValueName `[a-z][a-z0-9_]*` (all else); other shapes E0204.
 - Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
-- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 19 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
+- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 20 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
 - An INT takes the expected type (§5.2), only `Int32` `Int64` `UInt64`: `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative `UInt64`, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
@@ -87,6 +87,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `read_text_file` `write_text_file` | `(path: String) -> Result<String, IoError>`, `(path: String, text: String) -> Result<Unit, IoError>`; `io.fs` |
 | `args` | `() -> List<String>`; `process` |
 | `panic` | `(message: String) -> Unit`; P0006, ends control flow |
+| `exit` | `(code: Int32) -> Unit`; `process`; flushes stdout and stderr, exits with `code`; outside 0..255 P0014; ends control flow |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |
@@ -108,7 +109,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 - `if` `while` `requires` `ensures` `expect` conditions and `&&` `||` `!` operands are `Bool` E0302. Else E0303: arithmetic needs two operands of one integer type or `Float64`, `%` integers, unary `-` signed or `Float64`, bitwise and shift `UInt64` (shift amount too); `String` has no `+`.
 - Expected type of a literal or constructor: the `let` annotation, assigned place, parameter, return type, field, payload, `add` element, `Int64` for index (`K` for a dictionary), `slice`, `byte_at`; a binary operator's other operand, else the whole expression's; the first determinable argument of `checked_*` `wrapping_*`; never a method receiver.
 - `hole` takes its expected type; as a body's last statement it stands for the rest, elsewhere or in `requires`/`ensures` E0112; `check` lists it (H0001), `run` and `test` refuse it (E0111).
-- A non-`Unit` function returns on every path E0312 (`return`, `panic(..)`, a block containing one, an `if`/`else` or `match` whose branches all return; never a loop); a statement after one E0313. An expression statement is `Unit` E0314.
+- A non-`Unit` function returns on every path E0312 (`return`, `panic(..)`, `exit(..)`, a block containing one, an `if`/`else` or `match` whose branches all return; never a loop); a statement after one E0313. An expression statement is `Unit` E0314.
 - `match` on an enum, `Option` or `Result`; another enum's pattern, a binder on a payload-less variant, none on a payload one, or a `Ref`/`Mut` scrutinee E0311; every variant once, no wildcard (missing E0309, duplicate E0310); a non-copy scrutinee is a temporary, `move x` (binders own) or `ref x` (binders `Ref<P>`), else E0602.
 - `try e`: `Result<T, E>` in a function returning `Result<U, E>`, or `Option<T>` in one returning `Option<U>`; value `T`, else returns `Error(err)`/`None`. Other `E` E0315 (use `.map_error`); other operand or kind E0316.
 
@@ -175,8 +176,8 @@ effects: none
 
 ## 6. Dynamic semantics
 
-- `run` checks, then calls `main`: `Success` exits 0, `Failure` 1. Evaluation is left to right; `&&` `||` short-circuit; `/` truncates toward zero, `%` has the dividend's sign, `>>` is logical.
-- A panic aborts, exit code 4: P0001 integer `+ - *` overflow, `MIN / -1`, `MIN % -1`, `-MIN`; P0002 zero divisor; P0004, P0005 false `requires`, `ensures`; P0008 shift by 64 or more; P0009 call depth over 10,000; P0010 `azri mcp` limit.
+- `run` checks, then calls `main`: `Success` exits 0, `Failure` 1, `exit(code: c)` c at once, no destructors (2 and 3 coincide with the CLI's own codes). Evaluation is left to right; `&&` `||` short-circuit; `/` truncates toward zero, `%` has the dividend's sign, `>>` is logical.
+- A panic aborts, exit code 4: P0001 integer `+ - *` overflow, `MIN / -1`, `MIN % -1`, `-MIN`; P0002 zero divisor; P0004, P0005 false `requires`, `ensures`; P0008 shift by 64 or more; P0009 call depth over 10,000; P0010 `azri mcp` limit; P0014 `exit` code outside 0..255.
 
 ## 7. Diagnostics
 

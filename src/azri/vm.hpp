@@ -20,8 +20,9 @@
 // header, so the JIT and native phases can reuse it.
 namespace azri {
 
-// exit_code: 0 for ExitCode.Success, 1 for ExitCode.Failure, 4 after a panic
-// (reference §6.1, §8.2). `panic` is the structured panic diagnostic.
+// exit_code: 0 for ExitCode.Success, 1 for ExitCode.Failure, `c` after
+// `exit(code: c)`, 4 after a panic (reference §6.1, §8.2). `panic` is the
+// structured panic diagnostic.
 struct RunResult {
     int exit_code;
     std::optional<Diagnostic> panic;
@@ -176,6 +177,13 @@ struct Panic {
     std::string code;
     std::string message;
     Span span;
+};
+
+// `exit(code: c)` in flight (reference §6.1), c already in 0..255: run_module
+// flushes both streams and returns it as the exit code. Like a panic it skips
+// every destructor; it never leaves the VM, so the host process keeps running.
+struct Exit {
+    int code;
 };
 
 // The default message for a §7.5 code.

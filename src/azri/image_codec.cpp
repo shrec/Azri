@@ -213,7 +213,7 @@ ir::Instruction get_instruction(Reader& in) {
     ir::Instruction instruction;
     instruction.op = read_enum(in, ir::Op::expect);
     instruction.num = read_enum(in, ir::Num::float64);
-    instruction.builtin = read_enum(in, ir::Builtin::panic);
+    instruction.builtin = read_enum(in, ir::Builtin::exit);
     instruction.a = in.u32();
     instruction.b = in.u32();
     instruction.integer = static_cast<std::int64_t>(in.u64());

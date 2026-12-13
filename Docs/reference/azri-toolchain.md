@@ -110,6 +110,7 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 | AZ-P0011 | empty separator in `split` |
 | AZ-P0012 | `Dictionary.add` of a key that is present |
 | AZ-P0013 | `d[key]` read, `ref`, `mut` or field write of a key that is absent (`d[key] = v` inserts instead) |
+| AZ-P0014 | `exit(code: c)` with c outside 0..255 |
 
 All rows are [proposal]; panic as an abort is [spec].
 
@@ -154,6 +155,7 @@ azri mcp   [<dir>]
 | 2 | usage error: missing or unknown command, wrong arguments, a file that is missing or unreadable, or the wrong extension (P0's `exit_usage`); for mcp also a `<dir>` that is not a directory, or (Windows) stdin and stdout that cannot be put in binary mode; for skeleton also a template name that is not in the catalog | [proposal] |
 | 3 | at least one error diagnostic; nothing was executed | [proposal] |
 | 4 | runtime panic | [proposal] |
+| 0..255 | run: the program called `exit(code: c)` (reference §6.1) and exits with c, after its output; a c of 0 to 4 is indistinguishable from the rows above, as for any program. The `run` tool of `azri mcp` replies the same `exit <code>` | [proposal] |
 
 ### 8.3 Streams
 

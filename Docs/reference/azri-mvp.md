@@ -33,7 +33,7 @@ if else while for in match return try requires ensures effects true false hole p
 - Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
-- Exactly the 19 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
+- Exactly the 20 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `panic`, `exit`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
 - No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
@@ -351,6 +351,7 @@ effects: none
 | `write_text_file(path: String, text: String)` | `Result<Unit, IoError>` | `io.fs`; creates or truncates the file |
 | `args()` | `List<String>` | `process`; the program arguments, without the program name (§8.1) |
 | `panic(message: String)` | `Unit` | panics AZ-P0006; ends control flow for AZ-E0312 and AZ-E0313 |
+| `exit(code: Int32)` | `Unit` | `process`; flushes stdout and stderr, then ends the program with exit code `code` (§6.1); panics AZ-P0014 unless 0 <= code <= 255; ends control flow for AZ-E0312 and AZ-E0313 |
 
 ## 5. Static semantics
 
@@ -382,7 +383,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - Expected-type sources for literals (§1.4) and constructors: the `let` annotation; the assigned place's type; the callee's parameter type; the declared return type for `return`; the field type in struct literals and `create`; the payload type for variant constructors; the element type for `add`; `Int64` (a dictionary's `K`) for index, `slice` and `byte_at` arguments; for a binary operator, the other operand's type when determinable without context, else the whole arithmetic expression's expected type; for `checked_*`/`wrapping_*`, the first argument whose type is determinable. Never a method receiver (§1.4).
 - A call supplies exactly the declared parameters, else AZ-E0308.
 - A `hole` takes its expected type like a literal (§1.4), else AZ-E0306. As the last statement of a function body it stands for the rest: the return type is expected and control flow ends. In `requires:`/`ensures:`, or as any other statement, it is AZ-E0112. It uses no place and adds no effect. `check` lists each hole (AZ-H0001); `run` and `test` refuse it (AZ-E0111).
-- Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
+- Returns: a `Unit` function may use a bare `return` or fall off the end; a non-`Unit` function must end in a returning statement on every path, else AZ-E0312. Returning: `return`, `panic(...)`, `exit(...)`, a block containing a returning statement, an `if` with `else` whose every branch returns, a `match` whose every arm returns; never `while` or `for`. A statement after a returning one in its block is AZ-E0313 (fix: delete it).
 - An expression statement must have type `Unit`, else AZ-E0314 (fix: `let _: T = expr`, destroying the value at the statement's end).
 - `match` [spec: over enums, `Option` and `Result`]: the scrutinee must be an enum, `Option` or `Result`; a pattern naming another enum, a binder on a payload-less variant or none on a payload variant is AZ-E0311. Every variant appears exactly once, no wildcard arm: missing is AZ-E0309, duplicate AZ-E0310 (fix: delete the later arm). Binders of a copy scrutinee are copies; a non-copy scrutinee must be a temporary, `move x` (binders own) or `ref x` (binders are `Ref<P>`), else AZ-E0602. `match r` on a `Ref<E>`/`Mut<E>` is AZ-E0311 (fix: insert `ref `).
 - `try e` [spec: propagation only when error types match]: `e` is `Result<T, E>` in a function returning `Result<U, E>` with identical `E`, or `Option<T>` in one returning `Option<U>`; its value is `T`, else it returns `Error(err)` or `None` at once. A different `E` is AZ-E0315 (fix: append `.map_error(c: Enum.Variant)` when exactly one variant of the function's error enum has payload type `E`); a non-`Result`/`Option` operand, or a kind unlike the return type, AZ-E0316.
@@ -405,7 +406,7 @@ effects: none
 - Every function and `entry` declares `effects:` (`none`, `io.stdout`, `io.stderr`, `io.fs`, `process`) [spec], else AZ-E0102 (fix: insert the computed set).
 - A body's effects (those of every function it calls and built-in it uses, §4.6) must be declared [spec], else AZ-E0501 (fix: add in canonical order, replacing `none`); an unused declared one is AZ-E0502 (fix: remove it, or write `none` if nothing remains).
 - An unknown or duplicate effect, `none` with another, or a non-canonical order (§1.8 L11) is AZ-E0503 (fix: delete or reorder). Clause order is `requires:`, `ensures:`, `effects:`, else AZ-E0103 (fix: reorder).
-- Effects are compile-time only, without runtime handlers [spec §12.1]. A test case body may use `io.stdout`, `io.stderr`, `io.fs`, not `process` (AZ-E0501).
+- Effects are compile-time only, without runtime handlers [spec §12.1]. A test case body may use `io.stdout`, `io.stderr`, `io.fs`, not `process` (AZ-E0501), so it never calls `args()` or `exit(...)`.
 
 ### 5.4 Contracts
 
@@ -464,6 +465,7 @@ The P1 executor is a bytecode VM; later native and JIT modes must match this sec
 ### 6.1 Execution and evaluation order
 
 - `azri run` checks the program fully, then calls `main`; `ExitCode.Success` exits 0, `ExitCode.Failure` 1.
+- `exit(code: c)` (§4.6) ends the program at once from any function: stdout and stderr are flushed, so everything printed before it stays, and `azri run` exits with c; like a panic it runs no destructor (§6.5). A c outside 0..255 panics AZ-P0014 instead (exit code 4). Codes 2 and 3 coincide with the CLI's own usage-error and diagnostics codes (toolchain §8.2): as with any program, a caller cannot tell them apart.
 - Calls are strict, with fresh parameters and locals; recursion is allowed; call depth beyond 10,000 frames panics AZ-P0009.
 - Only `azri mcp` limits instructions: AZ-P0010 after 100,000,000 (§7.5).
 - Evaluation is strictly left to right: operands; call arguments as written (declaration order for named ones); a receiver before its arguments; struct literal fields as written; an index's base before the index. `&&` and `||` short-circuit.
@@ -500,7 +502,7 @@ panic[AZ-P0002]: calc.azr:12:20-12:25: division by zero
 - RAII covers every owned value: at each block exit its locals are destroyed in reverse declaration order [spec], skipping moved variables (a runtime moved flag covers conditional moves).
 - Temporaries are destroyed at the end of their statement in reverse creation order. `return` destroys the locals of every enclosing block, innermost first, after the return value and `ensures` checks. Struct fields go in reverse declaration order, list elements last to first.
 - `Own<T>` destroys its `T`, then frees it; `Shared<T>` decrements its count and destroys the `T` at zero [spec].
-- Destruction runs on normal and `Result` error exits, never on a panic [spec]. There are no user-defined destructors.
+- Destruction runs on normal and `Result` error exits, never on a panic [spec] or an `exit(...)` (§6.1). There are no user-defined destructors.
 
 ## 7. Diagnostics
 

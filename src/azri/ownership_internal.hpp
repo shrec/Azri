@@ -57,10 +57,11 @@ std::uint32_t declared_local(const Context& ctx, const Node& node) {
 const ast::Expr& unparen(const ast::Expr& expr);
 // The NameExpr that starts a place (§2 `place`); null for another expression.
 const ast::Expr* root_name(const ast::Expr& place);
-// An expression statement calling the built-in `panic` (§4.6).
-bool is_panic_call(const Context& ctx, const ast::Expr& expr);
-// §5.2 "returns": `return`, `panic(...)`, an `if` with `else` whose branches
-// all return, a `match` whose arms all return.
+// An expression statement calling a built-in that ends control flow (§4.6):
+// `panic` or `exit`.
+bool is_terminating_call(const Context& ctx, const ast::Expr& expr);
+// §5.2 "returns": `return`, `panic(...)`, `exit(...)`, an `if` with `else` whose
+// branches all return, a `match` whose arms all return.
 bool returns(const Context& ctx, const ast::Stmt& stmt);
 
 using ExprFn = std::function<void(const ast::Expr&)>;

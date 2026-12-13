@@ -219,6 +219,8 @@ enum class Builtin : std::uint8_t {
     write_text_file,     // [path, text] -> [Result<Unit, IoError>]
     args,                // [] -> [List<String>]
     panic,               // [message] -> AZ-P0006 with that message
+    exit,                // [Int32 code] -> ends the run with exit code `code` after
+                         // flushing stdout and stderr; AZ-P0014 unless 0 <= code <= 255
 };
 
 struct Instruction {

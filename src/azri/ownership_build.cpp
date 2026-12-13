@@ -268,7 +268,7 @@ void Builder::simple_stmt(const ast::Stmt& statement) {
     } else if (const auto* plain = std::get_if<ast::ExprStmt>(&statement.node)) {
         if (plain->expr) {
             expr(*plain->expr, Slot::read);
-            if (is_panic_call(ctx_, *plain->expr)) {
+            if (is_terminating_call(ctx_, *plain->expr)) {
                 current_ = new_block();
             }
         }

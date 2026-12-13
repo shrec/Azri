@@ -466,9 +466,9 @@ Type Checker::node(const ast::TryExpr& n, const ast::Expr& e, const Type*) {
 }
 
 // ---------------------------------------------------------------------------
-// Return paths (§5.2): a statement returns when it is `return` or a `panic`
-// call, an `if` with `else` whose every branch returns, or a `match` whose every
-// arm returns; `while` and `for` never do.
+// Return paths (§5.2): a statement returns when it is `return` or a `panic` or
+// `exit` call, an `if` with `else` whose every branch returns, or a `match` whose
+// every arm returns; `while` and `for` never do.
 
 bool Checker::returns(const ast::Stmt& s) const {
     if (std::holds_alternative<ast::ReturnStmt>(s.node)) {
@@ -484,7 +484,7 @@ bool Checker::returns(const ast::Stmt& s) const {
         }
         const ValueBinding* binding = program_.value(*node->expr);
         return binding != nullptr && binding->kind == ValueKind::builtin_function &&
-               binding->name == "panic";
+               (binding->name == "panic" || binding->name == "exit");
     }
     if (const auto* node = std::get_if<ast::IfStmt>(&s.node)) {
         if (!list_returns(node->then_block.stmts)) {

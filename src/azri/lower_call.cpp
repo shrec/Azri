@@ -75,6 +75,7 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::write_text_file: return Builtin::write_text_file;
         case BuiltinOp::args: return Builtin::args;
         case BuiltinOp::panic: return Builtin::panic;
+        case BuiltinOp::exit: return Builtin::exit;
         default: break;
     }
     internal_error("a built-in operation without a plain instruction");
