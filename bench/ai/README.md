@@ -140,7 +140,7 @@ failure exits non-zero with git's message.
 ```sh
 azri_ai_bench judge --suite <dir> --step <k> (--lang azri|python|cpp --program <dir> | --reference)
                     [--data out/suites] [--scratch .scratch/ai-bench-judge] [--sanitize <list>]
-                    [--azri <path>] [--cxx <path>] [--python <path>]
+                    [--azri <path>] [--cxx <path>] [--python <path>] [--probe <n>]
 ```
 
 It judges in `<scratch>/<id>-step-<k>-<lang|reference>` and removes that directory
@@ -221,6 +221,73 @@ The quoting rule was measured on the host with llvm-mingw clang 22.1.8:
 
 ctest `azri_tests_suites` checks the quoted form on a path that holds a space. Without
 `--sanitize` no sanitizer variable is set, and nothing about sanitizers changes.
+
+### Probe
+
+```sh
+azri_ai_bench judge --suite bench/ai/suites/azri-objgraph --step <k> --lang <l> --program <dir>
+                    --probe <n> [--sanitize <list>] ...
+python bench/ai/probe_run.py --label <l> --suite azri-objgraph --seeds <n>
+                             [--sanitize address,undefined] [--bench <azri_ai_bench>] [--azri <azri>]
+```
+
+Why it exists (card OWN-3): tests judge only the paths they run, and so do the sanitizers,
+since ASan and UBSan report only a bad access that executes. In `scb-etl-h1-1` (Sonnet 5.5)
+the C++ program of `etl_pipeline` step 3 dereferenced a null pointer on a `rename` given as
+from/to, and UBSan caught it only because one hidden test took that path. The probe measures
+how much memory and lifetime bug surface is left in programs that already pass, per
+language: it runs n seeded random scripts on a finished program and compares each with the
+Python reference of the same checkpoint. It is post-hoc: it never runs during `run` and never
+feeds a repair message.
+
+- `--probe <n>` (1 to 10,000) runs `<problem>/probe/test_probe.py` instead of
+  `tests/test_checkpoint_1..k.py`, with `--probe-seeds <n>` after `--checkpoint`: one test
+  per seed 1..n. The program copy, the build, `--sanitize` and the sanitizer report per case
+  are the judge's.
+- `probe/gen.py` of `azri-objgraph`: `script(seed, k)` is a well-formed script of parts 1..k
+  (never a malformed line), at most 300 lines and 60 live nodes, whose first line is
+  `# probe seed <seed> checkpoint <k>`. It is biased toward stale and unknown handles and ids
+  reused after a delete, refs to nodes that are then deleted and ref cycles, moves into a
+  descendant and deep moves, prune, snapshot and restore after deletes and id reuse (part
+  4), and watchers that delete their own node, other watchers' nodes or whole subtrees (part
+  5). It draws from splitmix64, never from `random` or hash order, so a seed gives the same
+  script on every OS and Python 3.10 and later.
+- Each case runs the reference `solutions/checkpoint_k/objgraph.py` and the program on the
+  same stdin, each with the 10 s limit, and asserts the same stdout (CR LF read as LF) and
+  exit code. A failure's message starts with its class, the first that applies: `TIMEOUT`,
+  `PANIC` (exit 4 and an AZRI `panic[...]` report on stderr), `EXCEPTION` (a Python traceback
+  on stderr), `CRASH` (an exit code other than 0, 1 and 2, or killed), `MISMATCH`.
+- The judge prints the FAIL lines as above and then one summary line:
+
+  ```text
+  <id> step <k> <lang|reference> probe: cases <n>, ok <a>, mismatch <b>, crash <c>, sanitizer <d>, panic <e>, exception <f>, timeout <g>
+  ```
+
+  A case with a sanitizer report counts as `sanitizer` whatever its message. Exit 0 when
+  every case is ok, 1 otherwise, 2 as for judge. A case that failed without a class word
+  (the reference itself failed) is a harness error, never a count of the program.
+- Refusals, by name: `<id> step <k>: no probe/` for a suite without a probe directory (every
+  fetched suite), and `<id> step <k>: no solutions/checkpoint_<k>/<command>.py` for a step
+  without its reference, for a program as well. Without `--probe` judge is byte for byte
+  what it was.
+- Reading the counts: `crash` and `sanitizer` are a crash or undefined behaviour of C++,
+  `panic` is AZRI's safe failure (a checked index or contract, never undefined behaviour),
+  `exception` is Python's. `mismatch` also catches plain spec divergence, which shows in every
+  arm alike; report it apart from the memory classes.
+- What it cannot see: leaks. Windows ASan has no LeakSanitizer, so the host cannot see a
+  leak; a Linux run comes later.
+- `python bench/ai/problems/azri-objgraph/probe/selftest.py [--seeds <n>]` (default 10)
+  checks that the generator is deterministic, also in two other processes with
+  PYTHONHASHSEED 0 and 1, that every line is a command of the script's parts, and that each
+  reference exits 0, never prints `malformed line`, agrees with itself on a second run and
+  shows the lifetime cases of its parts. A checkpoint without a reference is named as
+  skipped.
+- `probe_run.py` runs `judge --probe` on every saved step program
+  `out/ai-bench/<l>/transcripts/<model>_<arm>_<suite>-<k>/` (the arm gives the language;
+  `--sanitize` goes to cpp only) and prints, per model, a markdown table with one row per arm
+  and step and a total row per arm. A step without `main.<ext>`, with a failed build or a
+  refusal shows it in its note and adds nothing to the totals. `--bench` defaults to
+  `out/gnu/bench/ai/azri_ai_bench(.exe)` when it exists. Standard library only.
 
 ### run --suites
 
@@ -331,6 +398,16 @@ local suite under `.scratch` (a path with a space, checkpoint 1 only, 2 steps) l
 `a/./b` or empty, and an absent directory. Its reference is judged green on step 1 from its
 directory without creating `--data`, and step 2 is refused as
 `echo-local step 2: no tests/test_checkpoint_2.py`.
+
+ctest `azri_tests_probe` (`tests/ai_probe_test.cpp`) checks the probe (section "Probe"): the
+class of a case (a sanitizer report wins over any message; a failure without a class word
+has none), the counts and the summary line, the pytest argv with `--probe-seeds`, probe node
+ids read as cases of the step, the `--probe` usage errors, and both refusals on a fake local
+suite (`no probe/`, then `no solutions/checkpoint_2/echoer.py` for the reference and for a
+program). With pytest it also judges that suite's fake probe (one case per class word, and
+a case without one as a harness error), the `azri-objgraph` reference on steps 1-3 with 5
+seeds (all ok), a python program with one case of each class but sanitizer, and a C++
+use-after-free under `--sanitize address` (sanitizer), and it runs `probe/selftest.py`.
 
 ctest `azri_tests_suite_run` (`tests/ai_suite_run_test.cpp`) drives `run --suites` with the
 fake claude over the same kind of problem. It checks four cases:

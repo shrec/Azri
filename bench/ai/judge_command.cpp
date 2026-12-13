@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <optional>
+#include <string>
 #include <system_error>
+#include <utility>
 
 #include "commands.hpp"
 #include "files.hpp"
@@ -26,11 +29,16 @@ constexpr std::string_view judge_usage =
     "                           (--lang azri|python|cpp --program <dir> | --reference)\n"
     "                           [--data out/suites] [--scratch .scratch/ai-bench-judge]\n"
     "                           [--azri <path>] [--cxx <path>] [--python <path>]\n"
-    "                           [--sanitize address|undefined|address,undefined]\n";
+    "                           [--sanitize address|undefined|address,undefined]\n"
+    "                           [--probe <n>]\n";
 
-constexpr std::array<std::string_view, 10> value_options{
+constexpr std::array<std::string_view, 11> value_options{
     "--suite", "--step", "--lang", "--program", "--data",
-    "--scratch", "--azri", "--cxx", "--python", "--sanitize"};
+    "--scratch", "--azri", "--cxx", "--python", "--sanitize", "--probe"};
+
+// The most seeds of --probe. A ceiling, not a measurement: one pytest process runs every
+// case within judge_limit, which 10,000 cases fill at 0.36 s each.
+constexpr std::size_t max_probe_seeds = 10000;
 
 // The most bytes of the build output a failed build prints (as `test` does).
 constexpr std::size_t build_output_limit = 8000;
@@ -122,6 +130,13 @@ std::optional<std::string> judge_settings(const CommandOptions& values, bool ref
     options.scratch = utf8_path(
         value_of(values, "--scratch").value_or(AZRI_SOURCE_DIR "/.scratch/ai-bench-judge"));
     options.tools = command_toolchain(values);
+    if (const std::optional<std::string> probe = value_of(values, "--probe")) {
+        const std::optional<std::size_t> seeds = parse_step(*probe);
+        if (!seeds || *seeds > max_probe_seeds) {
+            return "--probe needs an integer in 1.." + std::to_string(max_probe_seeds);
+        }
+        options.probe = *seeds;
+    }
     return std::nullopt;
 }
 
@@ -129,8 +144,8 @@ std::string judge_label(const JudgeOptions& options) {
     return options.reference ? std::string("reference") : std::string(lang_name(options.lang));
 }
 
-void print_judgement(const Suite& suite, const JudgeOptions& options,
-                     const SuiteJudgement& judgement, std::ostream& out) {
+// `FAIL <name> [core|<markers>] <reason>` for every failing test, in pytest order.
+void print_failures(const SuiteJudgement& judgement, std::ostream& out) {
     const std::vector<CaseResult>& results = judgement.evaluation.results;
     for (std::size_t index = 0; index < results.size() && index < judgement.tests.size(); ++index) {
         if (!results[index].passed) {
@@ -138,12 +153,52 @@ void print_judgement(const Suite& suite, const JudgeOptions& options,
                 << "] " << results[index].reason << '\n';
         }
     }
+}
+
+void print_judgement(const Suite& suite, const JudgeOptions& options,
+                     const SuiteJudgement& judgement, std::ostream& out) {
+    print_failures(judgement, out);
     const SuiteCounts counts = count_suite(judgement, options.step);
     out << suite.id << " step " << options.step << ' ' << judge_label(options) << ": passed "
         << counts.passed << '/' << counts.total << ", core " << counts.core_passed << '/'
         << counts.core_total << ", carried " << counts.carried_passed << '/'
         << counts.carried_total << ", skipped " << counts.skipped << ", sanitizer "
         << counts.sanitizer << '\n';
+}
+
+// The FAIL lines, then probe_summary: 0 when every case is ok, else 1. A case without a class
+// is a harness error (exit 2, no summary): its failure is not the program's.
+int print_probe(const Suite& suite, const JudgeOptions& options, const SuiteJudgement& judgement,
+                std::ostream& out, std::ostream& err) {
+    std::string unclassified;
+    const std::optional<ProbeCounts> counts = count_probe(judgement, unclassified);
+    if (!counts) {
+        err << "harness error: a probe case failed without a class word: " << unclassified
+            << '\n';
+        return 2;
+    }
+    print_failures(judgement, out);
+    out << probe_summary(suite.id, options.step, judge_label(options), *counts) << '\n';
+    return counts->ok == counts->cases ? 0 : 1;
+}
+
+constexpr std::array<std::pair<std::string_view, ProbeClass>, 5> probe_words{{
+    {"MISMATCH", ProbeClass::mismatch},
+    {"CRASH", ProbeClass::crash},
+    {"PANIC", ProbeClass::panic},
+    {"EXCEPTION", ProbeClass::exception},
+    {"TIMEOUT", ProbeClass::timeout},
+}};
+
+// The class of the first word of `text` (up to a space or the end); nullopt for another word.
+std::optional<ProbeClass> probe_word(std::string_view text) {
+    const std::string_view word = text.substr(0, text.find(' '));
+    for (const auto& [name, kind] : probe_words) {
+        if (word == name) {
+            return kind;
+        }
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -162,6 +217,87 @@ std::string marker_label(const SuiteTest& test) {
     return label;
 }
 
+std::optional<ProbeClass> probe_class(const CaseResult& result) {
+    if (!result.sanitizer.empty()) {
+        return ProbeClass::sanitizer;
+    }
+    if (result.passed) {
+        return ProbeClass::ok;
+    }
+    constexpr std::string_view failed = "failed: ";
+    std::string_view text = result.reason;
+    if (!text.starts_with(failed)) {
+        return std::nullopt;
+    }
+    text.remove_prefix(failed.size());
+    if (const std::optional<ProbeClass> kind = probe_word(text)) {
+        return kind;
+    }
+    const std::size_t colon = text.find(": ");  // pytest's `Failed: ` before the message
+    constexpr auto npos = std::string_view::npos;
+    if (colon == npos || text.substr(0, colon).find(' ') != npos) {
+        return std::nullopt;
+    }
+    return probe_word(text.substr(colon + 2));
+}
+
+std::optional<ProbeCounts> count_probe(const SuiteJudgement& judgement, std::string& unclassified) {
+    ProbeCounts counts;
+    for (const CaseResult& result : judgement.evaluation.results) {
+        const std::optional<ProbeClass> kind = probe_class(result);
+        if (!kind) {
+            unclassified = result.name + ": " + result.reason;
+            return std::nullopt;
+        }
+        ++counts.cases;
+        switch (*kind) {
+        case ProbeClass::ok:
+            ++counts.ok;
+            break;
+        case ProbeClass::mismatch:
+            ++counts.mismatch;
+            break;
+        case ProbeClass::crash:
+            ++counts.crash;
+            break;
+        case ProbeClass::sanitizer:
+            ++counts.sanitizer;
+            break;
+        case ProbeClass::panic:
+            ++counts.panic;
+            break;
+        case ProbeClass::exception:
+            ++counts.exception;
+            break;
+        case ProbeClass::timeout:
+            ++counts.timeout;
+            break;
+        }
+    }
+    return counts;
+}
+
+std::string probe_summary(std::string_view id, std::size_t step, std::string_view label,
+                          const ProbeCounts& counts) {
+    const std::array<std::pair<std::string_view, std::size_t>, 8> parts{{
+        {"cases", counts.cases},
+        {"ok", counts.ok},
+        {"mismatch", counts.mismatch},
+        {"crash", counts.crash},
+        {"sanitizer", counts.sanitizer},
+        {"panic", counts.panic},
+        {"exception", counts.exception},
+        {"timeout", counts.timeout},
+    }};
+    std::string text = std::string(id) + " step " + std::to_string(step) + " " +
+                       std::string(label) + " probe: ";
+    for (std::size_t index = 0; index < parts.size(); ++index) {
+        text += (index == 0 ? "" : ", ") + std::string(parts[index].first) + " " +
+                std::to_string(parts[index].second);
+    }
+    return text;
+}
+
 int judge_command(const JudgeOptions& options, std::ostream& out, std::ostream& err) {
     std::string error;
     const std::optional<Suite> suite = load_suite(options.suite, error);
@@ -178,6 +314,7 @@ int judge_command(const JudgeOptions& options, std::ostream& out, std::ostream& 
     request.program = options.program;
     request.data = options.data;
     request.tools = options.tools;
+    request.probe = options.probe;
     request.eval_dir = options.scratch / utf8_path(suite->id + "-step-" +
                                                    std::to_string(options.step) + "-" + label);
     const SuiteJudgement judgement = judge_suite(request);
@@ -198,6 +335,9 @@ int judge_command(const JudgeOptions& options, std::ostream& out, std::ostream& 
             << output << suite->id << " step " << options.step << ' ' << label
             << ": build failed\n";
         return 1;
+    }
+    if (options.probe > 0) {
+        return print_probe(*suite, options, judgement, out, err);
     }
     print_judgement(*suite, options, judgement, out);
     return all_passed(judgement.evaluation) ? 0 : 1;

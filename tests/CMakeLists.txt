@@ -1,12 +1,14 @@
-# Every tests/*.cpp but ai_suites_test.cpp and ai_suite_run_test.cpp belongs to azri_tests
-# (globbed so parallel cards never collide on one source list). The call-rule experiment's
-# tests are gone (R1-3d); its process-environment tests of the runner live in
-# tests/ai_process_test.cpp. ai_suites_test.cpp and ai_suite_run_test.cpp are the executables
-# azri_suites_tests and azri_suite_run_tests (below): their own mains skip with
-# SKIP_RETURN_CODE when pytest is not importable, which doctest's main cannot do.
+# Every tests/*.cpp but ai_suites_test.cpp, ai_suite_run_test.cpp and ai_probe_test.cpp belongs
+# to azri_tests (globbed so parallel cards never collide on one source list). The call-rule
+# experiment's tests are gone (R1-3d); its process-environment tests of the runner live in
+# tests/ai_process_test.cpp. ai_suites_test.cpp, ai_suite_run_test.cpp and ai_probe_test.cpp
+# are the executables azri_suites_tests, azri_suite_run_tests and azri_probe_tests (below):
+# their own mains skip with SKIP_RETURN_CODE when pytest is not importable, which doctest's
+# main cannot do.
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suites_test\\.cpp$")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suite_run_test\\.cpp$")
+list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_probe_test\\.cpp$")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core azri_ai)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
@@ -47,6 +49,25 @@ if(AZRI_HAS_WC2Y_EXTENSIONS)
 endif()
 add_test(NAME azri_tests_suites COMMAND azri_suites_tests)
 set_tests_properties(azri_tests_suites PROPERTIES SKIP_RETURN_CODE 77)
+
+# azri_probe_tests: `judge --probe` (tests/ai_probe_test.cpp, OWN-3), with the same skipping
+# main: without an importable pytest it runs only the cases that need none (classification,
+# argv, command line, refusals) and exits 77. Its `probe judge*` cases run pytest five times
+# (one fake suite, the azri-objgraph reference on steps 1-3, a python program with one case
+# per class, ten seconds of them a timeout) and build one C++ program under
+# AddressSanitizer; `probe self-test` runs the probe's selftest.py once. Its time is not
+# measured yet; it is measured at review.
+add_executable(azri_probe_tests ai_probe_test.cpp)
+target_link_libraries(azri_probe_tests PRIVATE azri_core azri_ai)
+target_compile_options(azri_probe_tests PRIVATE ${AZRI_WARNING_OPTIONS})
+target_compile_definitions(azri_probe_tests PRIVATE AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_include_directories(azri_probe_tests SYSTEM PRIVATE
+  "${PROJECT_SOURCE_DIR}/third_party/doctest")
+if(AZRI_HAS_WC2Y_EXTENSIONS)
+  target_compile_options(azri_probe_tests PRIVATE -Wno-c2y-extensions)
+endif()
+add_test(NAME azri_tests_probe COMMAND azri_probe_tests)
+set_tests_properties(azri_tests_probe PROPERTIES SKIP_RETURN_CODE 77)
 
 # azri_suite_run_tests: `run --suites` (tests/ai_suite_run_test.cpp, SCB-2), with the same
 # skipping main. It starts azri_ai_bench with azri_ai_fake_claude in place of claude, so both

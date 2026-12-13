@@ -372,10 +372,15 @@ std::optional<std::string> read_judge_line(const Json& line, const JudgeRequest&
         test.markers.emplace_back(*name);
     }
     std::sort(test.markers.begin(), test.markers.end());
-    const std::optional<std::size_t> checkpoint = nodeid_checkpoint(*nodeid);
+    std::optional<std::size_t> checkpoint = nodeid_checkpoint(*nodeid);
+    const std::string probe_prefix = std::string(probe_test_file) + "::";
+    if (request.probe > 0) {  // every probe case is a case of the step judged
+        checkpoint = nodeid->starts_with(probe_prefix) ? std::optional(request.step) : std::nullopt;
+    }
     if (!checkpoint || *checkpoint < 1 || *checkpoint > request.step) {
-        return "test '" + std::string(*nodeid) + "' is not in test_checkpoint_1.." +
-               std::to_string(request.step) + ".py";
+        return "test '" + std::string(*nodeid) + "' is not in " +
+               (request.probe > 0 ? std::string(probe_test_file)
+                                  : "test_checkpoint_1.." + std::to_string(request.step) + ".py");
     }
     test.checkpoint = *checkpoint;
     test.outcome = std::string(*outcome);
@@ -390,25 +395,32 @@ std::optional<std::string> read_judge_line(const Json& line, const JudgeRequest&
     return std::nullopt;
 }
 
-// For a local suite, the first file that judging the step needs and that is missing, relative
-// and with `/`: tests/conftest.py, tests/test_checkpoint_1..k.py and, for the reference,
-// solutions/checkpoint_k/<command>.py. nullopt for a fetched suite: missing_suite_file covers
-// it.
-std::optional<std::string> missing_local_step_file(const JudgeRequest& request) {
+// The first file that judging the step needs and that is missing, relative and with `/`. With
+// probe (any suite): the directory probe/, probe/conftest.py, probe/test_probe.py and the
+// reference solutions/checkpoint_k/<command>.py. Otherwise, for a local suite only:
+// tests/conftest.py, tests/test_checkpoint_1..k.py and, for --reference, the reference.
+std::optional<std::string> missing_step_file(const JudgeRequest& request) {
     const Suite& suite = request.suite;
-    if (suite.local.empty()) {
-        return std::nullopt;
+    const bool probe = request.probe > 0;
+    if (suite.local.empty() && !probe) {
+        return std::nullopt;  // missing_suite_file covers a fetched suite
     }
-    std::vector<std::string> needed{"tests/conftest.py"};
-    for (std::size_t step = 1; step <= request.step; ++step) {
+    const fs::path dir = suite_problem_dir(suite, request.data);
+    std::error_code ignored;
+    if (probe && !fs::is_directory(dir / "probe", ignored)) {
+        return "probe/";
+    }
+    std::vector<std::string> needed{probe ? "probe/conftest.py" : "tests/conftest.py"};
+    if (probe) {
+        needed.push_back("probe/" + std::string(probe_test_file));
+    }
+    for (std::size_t step = 1; !probe && step <= request.step; ++step) {
         needed.push_back("tests/test_checkpoint_" + std::to_string(step) + ".py");
     }
-    if (request.reference) {
+    if (request.reference || probe) {
         needed.push_back("solutions/checkpoint_" + std::to_string(request.step) + "/" +
                          suite.command + ".py");
     }
-    const fs::path dir = local_problem_dir(suite.local);
-    std::error_code ignored;
     for (const std::string& name : needed) {
         if (!fs::is_regular_file(dir / utf8_path(name), ignored)) {
             return name;
@@ -431,7 +443,7 @@ bool refuse(const JudgeRequest& request, SuiteJudgement& judgement) {
         judgement.error = not_fetched_message(suite, request.data);
         return true;
     }
-    if (const std::optional<std::string> missing = missing_local_step_file(request)) {
+    if (const std::optional<std::string> missing = missing_step_file(request)) {
         judgement.failure = JudgeFailure::refused;
         judgement.error = suite.id + " step " + std::to_string(request.step) + ": no " + *missing;
         return true;
@@ -634,9 +646,13 @@ std::vector<std::string> judge_entry_argv(const JudgeRequest& request) {
 
 std::vector<std::string> judge_pytest_argv(const JudgeRequest& request) {
     const fs::path eval = absolute_path(request.eval_dir);
-    const fs::path tests = absolute_path(suite_problem_dir(request.suite, request.data)) / "tests";
+    const fs::path problem = absolute_path(suite_problem_dir(request.suite, request.data));
+    const fs::path tests = problem / "tests";
     std::vector<std::string> argv{path_utf8(request.tools.python), "-m", "pytest"};
-    for (std::size_t step = 1; step <= request.step; ++step) {
+    if (request.probe > 0) {
+        argv.push_back(slash_path(problem / "probe" / utf8_path(std::string(probe_test_file))));
+    }
+    for (std::size_t step = 1; request.probe == 0 && step <= request.step; ++step) {
         argv.push_back(slash_path(tests / ("test_checkpoint_" + std::to_string(step) + ".py")));
     }
     const std::vector<std::string> rest{"--entrypoint",
@@ -650,7 +666,13 @@ std::vector<std::string> judge_pytest_argv(const JudgeRequest& request) {
                                         "--basetemp",
                                         slash_path(eval / "pytest-tmp"),
                                         "-q"};
-    argv.insert(argv.end(), rest.begin(), rest.end());
+    constexpr std::ptrdiff_t before_seeds = 4;  // --probe-seeds follows checkpoint_<k>
+    argv.insert(argv.end(), rest.begin(), rest.begin() + before_seeds);
+    if (request.probe > 0) {
+        argv.push_back("--probe-seeds");
+        argv.push_back(std::to_string(request.probe));
+    }
+    argv.insert(argv.end(), rest.begin() + before_seeds, rest.end());
     return argv;
 }
 

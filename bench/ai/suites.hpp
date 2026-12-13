@@ -22,6 +22,11 @@
 // checkpoint_k.md, tests/test_checkpoint_k.py and solutions/checkpoint_k/<command>.py exist.
 // A local suite is judged from <source tree>/<local> and never fetched; judge_suite refuses a
 // step of it whose tests (or, for the reference, solution) are not there yet, by name.
+//
+// The probe (card OWN-3; bench/ai/README.md, section "Probe"): with JudgeRequest::probe n the
+// judge runs <problem>/probe/test_probe.py instead of the tests, with --probe-seeds n: n
+// seeded random scripts on which the program must match the reference of the step. It never
+// runs during `run`. A suite without probe/ and a step without its reference are refused.
 
 #include <chrono>
 #include <cstddef>
@@ -48,6 +53,8 @@ inline constexpr std::size_t judge_text_limit = 2000;
 inline constexpr std::size_t judge_tail_limit = 4000;
 // The most directory entries the copy of a program may have.
 inline constexpr std::size_t max_program_entries = 10000;
+// The probe's test file in <problem>/probe; its node ids are `test_probe.py::test_probe[<seed>]`.
+inline constexpr std::string_view probe_test_file = "test_probe.py";
 
 struct Suite {
     std::filesystem::path dir;  // the directory holding suite.json
@@ -98,6 +105,9 @@ struct JudgeRequest {
     std::filesystem::path eval_dir;
     Toolchain tools;
     std::filesystem::path plugin_dir = default_judge_plugin_dir();
+    // The probe: n > 0 runs probe/test_probe.py with --probe-seeds n instead of the tests
+    // (every case counts as a test of the step); 0, the default, judges as before.
+    std::size_t probe = 0;
 };
 
 // The per-test record next to Evaluation::results (same index, pytest order).
@@ -138,7 +148,8 @@ std::vector<std::string> judge_entry_argv(const JudgeRequest& request);
 
 // [tools.python, -m, pytest, <tests/test_checkpoint_1.py> ... <_k.py>, --entrypoint,
 //  entrypoint_text(judge_entry_argv), --checkpoint, checkpoint_<k>, -p, no:cacheprovider,
-//  -p, azri_judge, --basetemp, <eval>/pytest-tmp, -q], run with cwd <eval>.
+//  -p, azri_judge, --basetemp, <eval>/pytest-tmp, -q], run with cwd <eval>. With probe n the
+//  test files are <probe/test_probe.py> alone and `--probe-seeds, n` follows checkpoint_<k>.
 std::vector<std::string> judge_pytest_argv(const JudgeRequest& request);
 
 // tools.environment plus PYTHONPATH=<plugin_dir>, PYTHONDONTWRITEBYTECODE=1 and
@@ -169,6 +180,30 @@ SuiteCounts count_suite(const SuiteJudgement& judgement, std::size_t step);
 // message of `run --suites` shows.
 std::string marker_label(const SuiteTest& test);
 
+// The class of one probe case (bench/ai/README.md, section "Probe").
+enum class ProbeClass { ok, mismatch, crash, sanitizer, panic, exception, timeout };
+
+// A case with a sanitizer report is `sanitizer` whatever its message, and a passed (or
+// skipped) case `ok`. A failed case has the class of the word its message starts with:
+// MISMATCH, CRASH, PANIC, EXCEPTION or TIMEOUT, read from the reason after `failed: ` and at
+// most one `<Name>: ` prefix (pytest writes `Failed: `). nullopt when the word is none of
+// them: such a failure is not the program's (the reference failed, a fixture broke).
+std::optional<ProbeClass> probe_class(const CaseResult& result);
+
+struct ProbeCounts {
+    std::size_t cases = 0, ok = 0, mismatch = 0, crash = 0, sanitizer = 0, panic = 0,
+                exception = 0, timeout = 0;
+};
+
+// The counts of a probe judgement, one case per result; nullopt with `<name>: <reason>` of the
+// first case that has no class in `unclassified`.
+std::optional<ProbeCounts> count_probe(const SuiteJudgement& judgement, std::string& unclassified);
+
+// `<id> step <k> <label> probe: cases <n>, ok <a>, mismatch <b>, crash <c>, sanitizer <d>,
+// panic <e>, exception <f>, timeout <g>`, without a newline.
+std::string probe_summary(std::string_view id, std::size_t step, std::string_view label,
+                          const ProbeCounts& counts);
+
 // `azri_ai_bench judge` (bench/ai/judge_command.cpp).
 struct JudgeOptions {
     std::filesystem::path suite;  // the suite directory
@@ -179,6 +214,7 @@ struct JudgeOptions {
     std::filesystem::path data;     // default <source>/out/suites
     std::filesystem::path scratch;  // default <source>/.scratch/ai-bench-judge
     Toolchain tools;
+    std::size_t probe = 0;  // --probe <n>: the number of probe seeds; 0 without --probe
 };
 
 // Judges in <scratch>/<id>-step-<k>-<lang|reference>, removed afterwards (and <scratch> when
@@ -187,7 +223,8 @@ struct JudgeOptions {
 // carried <p>/<t>, skipped <n>, sanitizer <n>`; returns 0 when every test passed and 1
 // otherwise. A failed build prints `build failed`, the build output and `<id> step <k>
 // <label>: build failed` and returns 1. A load, refusal, not-fetched or harness error goes
-// to `err` and returns 2.
+// to `err` and returns 2. With --probe the FAIL lines are followed by probe_summary instead,
+// and it returns 0 when every case is ok; a case without a class is a harness error.
 int judge_command(const JudgeOptions& options, std::ostream& out, std::ostream& err);
 
 // The command line of `judge` (everything after the word judge); a usage error prints the
