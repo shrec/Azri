@@ -129,21 +129,6 @@ std::string judge_label(const JudgeOptions& options) {
     return options.reference ? std::string("reference") : std::string(lang_name(options.lang));
 }
 
-// `core`, or the markers joined by `,`.
-std::string marker_label(const SuiteTest& test) {
-    if (is_core(test)) {
-        return "core";
-    }
-    std::string label;
-    for (const std::string& marker : test.markers) {
-        if (!label.empty()) {
-            label += ',';
-        }
-        label += marker;
-    }
-    return label;
-}
-
 void print_judgement(const Suite& suite, const JudgeOptions& options,
                      const SuiteJudgement& judgement, std::ostream& out) {
     const std::vector<CaseResult>& results = judgement.evaluation.results;
@@ -162,6 +147,20 @@ void print_judgement(const Suite& suite, const JudgeOptions& options,
 }
 
 }  // namespace
+
+std::string marker_label(const SuiteTest& test) {
+    if (is_core(test)) {
+        return "core";
+    }
+    std::string label;
+    for (const std::string& marker : test.markers) {
+        if (!label.empty()) {
+            label += ',';
+        }
+        label += marker;
+    }
+    return label;
+}
 
 int judge_command(const JudgeOptions& options, std::ostream& out, std::ostream& err) {
     std::string error;

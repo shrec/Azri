@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -15,14 +14,12 @@
 #include <functional>
 #include <iostream>
 #include <map>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -37,7 +34,9 @@
 #include "opencode.hpp"
 #include "process.hpp"
 #include "report.hpp"
+#include "run_units.hpp"
 #include "sanitize.hpp"
+#include "suite_run.hpp"
 #include "suites.hpp"
 #include "tasks.hpp"
 
@@ -57,13 +56,15 @@ constexpr std::string_view usage =
     "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
     "                          [--form one-file|directory]\n"
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
-    "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all] [--seed 1]\n"
+    "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all |\n"
+    "                         --suites <s,...> [--data out/suites]] [--seed 1]\n"
     "                         [--jobs 1] [--results <file>] [--transcripts <dir>] [--work <dir>]\n"
     "                         [--reference <file>] [--keep] [--root bench/ai]\n"
     "                         (--opencode needs --models <provider/model,...>)\n"
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
     "       azri_ai_bench gen-cases --chain <id> --count <n> --commands <m> --seed <s> [--root <dir>]\n"
     "       azri_ai_bench judge --suite <dir> --step <k> (--lang <l> --program <dir> | --reference) ...\n"
+    "       azri_ai_bench exec --lang azri|python|cpp [--dir .] ... [-- <args>...]\n"
     "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n"
     "                                    [--sanitize address|undefined|address,undefined]\n";
 
@@ -311,6 +312,8 @@ struct RunRequest {
     std::vector<azri::ai::Arm> arms;  // empty: all four arms
     std::vector<std::string> tasks;   // empty: every task
     std::vector<std::string> chains;  // --chains: chain ids or `all`; empty: run tasks
+    std::vector<std::string> suites;  // --suites: suite ids; empty: no suite units
+    std::filesystem::path data;       // --data: the fetched data of the suites
     std::size_t jobs = 1;
     azri::ai::RunSettings settings;
 };
@@ -318,9 +321,10 @@ struct RunRequest {
 // `--keep` is a flag; every other option is a `--name value` pair.
 std::optional<std::string> run_options(std::span<const std::string_view> args,
                                        RunRequest& request, Options& options) {
-    constexpr std::array<std::string_view, 14> allowed{
-        "--label", "--claude",  "--opencode",    "--models", "--arms", "--tasks", "--seed",
-        "--jobs",  "--results", "--transcripts", "--work",   "--root", "--chains", "--reference"};
+    constexpr std::array<std::string_view, 16> allowed{
+        "--label",  "--claude", "--opencode", "--models",    "--arms",  "--tasks",
+        "--seed",   "--jobs",   "--results",  "--transcripts", "--work", "--root",
+        "--chains", "--suites", "--data",     "--reference"};
     std::vector<std::string_view> pairs;
     for (std::size_t index = 0; index < args.size(); ++index) {
         if (args[index] == "--keep") {
@@ -338,11 +342,12 @@ std::optional<std::string> run_options(std::span<const std::string_view> args,
     return parse_options(pairs, allowed, options);
 }
 
-// --models, --arms, --tasks, --seed and --jobs.
+// --models, --arms, --tasks, --chains, --suites, --seed and --jobs.
 std::optional<std::string> run_lists(const Options& options, RunRequest& request) {
     for (const auto& [name, list] : {std::pair{std::string_view("--models"), &request.models},
                                      std::pair{std::string_view("--tasks"), &request.tasks},
-                                     std::pair{std::string_view("--chains"), &request.chains}}) {
+                                     std::pair{std::string_view("--chains"), &request.chains},
+                                     std::pair{std::string_view("--suites"), &request.suites}}) {
         if (const std::optional<std::string> text = option(options, name)) {
             std::optional<std::vector<std::string>> items = split_list(*text);
             if (!items) {
@@ -415,6 +420,12 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     if (options.contains("--chains") && options.contains("--tasks")) {
         return "--chains and --tasks cannot be combined: chains run chain steps, not tasks";
     }
+    if (options.contains("--suites") && (options.contains("--tasks") || options.contains("--chains"))) {
+        return "--suites cannot be combined with --tasks or --chains: suites run suite steps";
+    }
+    if (options.contains("--data") && !options.contains("--suites")) {
+        return "--data needs --suites: it is the data directory of the suites";
+    }
     if (opencode && request.models.empty()) {  // the claude defaults are not opencode ids
         return "run --opencode needs --models <provider/model,...>";
     }
@@ -434,6 +445,7 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     settings.work = azri::ai::utf8_path(
         option(options, "--work").value_or(source + "/.scratch/ai-bench/" + *label));
     request.root = azri::ai::utf8_path(option(options, "--root").value_or(source + "/bench/ai"));
+    request.data = azri::ai::utf8_path(option(options, "--data").value_or(source + "/out/suites"));
     request.results = azri::ai::utf8_path(option(options, "--results")
                                               .value_or(source + "/bench/ai/results/" + *label +
                                                         "/runs.jsonl"));
@@ -465,104 +477,20 @@ std::optional<std::vector<std::string>> select_tasks(const azri::ai::Corpus& cor
     return ids;
 }
 
-// What runs.jsonl already records (the keys, and the steps of chain units). A torn
-// last line is cut off, so the next append starts on a fresh line; nullopt (with the
-// reason on stderr) when runs.jsonl is unusable.
-std::optional<azri::ai::RecordedRuns> read_results(const std::filesystem::path& results) {
-    const std::string shown = azri::ai::display_path(results);
-    std::error_code error;
-    std::string text;
-    if (std::filesystem::exists(results, error)) {
-        const std::optional<std::string> bytes = read_file(results);
-        if (!bytes) {
-            std::cerr << "invalid " << shown << ": cannot read the file\n";
-            return std::nullopt;
-        }
-        text = *bytes;
-    }
-    azri::ai::RecordedRuns recorded = azri::ai::read_recorded(text);
-    for (const std::string& line : recorded.errors) {
-        std::cerr << "invalid " << shown << ": " << line << '\n';
-    }
-    if (!recorded.errors.empty()) {
-        return std::nullopt;
-    }
-    if (recorded.torn_line) {
-        std::cerr << "note " << shown << ": line " << *recorded.torn_line
-                  << " has no final LF (an interrupted append) and is run again\n";
-        std::filesystem::resize_file(results, recorded.keep_bytes, error);
-        if (error) {
-            std::cerr << "invalid " << shown << ": cannot cut the torn line: " << error.message()
-                      << '\n';
-            return std::nullopt;
-        }
-    }
-    if (results.has_parent_path()) {
-        std::filesystem::create_directories(results.parent_path(), error);
-    }
-    return recorded;
-}
-
-// Every record a unit finishes goes to `emit`: appended to runs.jsonl at once and
-// announced by its progress line, so a unit with several steps is recorded step by step.
-using Emit = std::function<void(const azri::ai::RunRecord&)>;
-// Does unit `index`; the reason it stopped early (printed as an `invalid` line and
-// the exit code 1), or nullopt.
-using UnitWork = std::function<std::optional<std::string>(std::size_t index, const Emit& emit)>;
-
-// Runs `count` units on `jobs` threads; the appends and the progress lines are serialized.
-bool run_all(std::size_t count, const std::filesystem::path& results, std::size_t jobs,
-             const UnitWork& unit) {
-    std::ofstream file(results, std::ios::binary | std::ios::app);
-    if (!file) {
-        std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot open for appending\n";
-        return false;
-    }
-    std::mutex mutex;
-    bool ok = true;
-    std::atomic<std::size_t> next{0};
-    const Emit emit = [&](const azri::ai::RunRecord& record) {
-        const std::string line = azri::ai::sanitized_record_json(record) + "\n";
-        const std::lock_guard<std::mutex> lock(mutex);
-        file.write(line.data(), static_cast<std::streamsize>(line.size()));
-        file.flush();
-        if (!file) {
-            ok = false;
-            std::cerr << "invalid " << azri::ai::display_path(results) << ": cannot append "
-                      << record.key << '\n';
-        }
-        std::cout << azri::ai::progress_line(record) << std::flush;
-    };
-    const auto work = [&] {
-        for (std::size_t index = next.fetch_add(1); index < count; index = next.fetch_add(1)) {
-            if (const std::optional<std::string> reason = unit(index, emit)) {
-                const std::lock_guard<std::mutex> lock(mutex);
-                ok = false;
-                std::cerr << "invalid " << *reason << '\n';
-            }
-        }
-    };
-    {
-        const std::size_t threads = std::min(jobs, count);
-        std::vector<std::jthread> helpers;
-        for (std::size_t helper = 1; helper < threads; ++helper) {
-            helpers.emplace_back(work);
-        }
-        work();
-    }  // the helpers join here
-    return ok;
-}
+// read_run_results and run_units (bench/ai/run_units.hpp) read runs.jsonl and run the
+// pending units of every mode.
 
 // One run per pending (model, arm, task).
 bool run_tasks(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Planned>& pending,
                const RunRequest& request) {
-    return run_all(pending.size(), request.results, request.jobs,
-                   [&](std::size_t index, const Emit& emit) -> std::optional<std::string> {
-                       const azri::ai::Planned& run = pending[index];
-                       emit(azri::ai::run_one(corpus, *find_task(corpus, run.task), run,
-                                              request.settings));
-                       return std::nullopt;
-                   });
+    return azri::ai::run_units(
+        pending.size(), request.results, request.jobs,
+        [&](std::size_t index, const azri::ai::Emit& emit) -> std::optional<std::string> {
+            const azri::ai::Planned& run = pending[index];
+            emit(azri::ai::run_one(corpus, *find_task(corpus, run.task), run, request.settings));
+            return std::nullopt;
+        },
+        std::cout, std::cerr);
 }
 
 // One unit per pending (model, arm, chain): its steps run in order on one thread,
@@ -574,16 +502,35 @@ bool run_chains(const azri::ai::Corpus& corpus, const std::vector<azri::ai::Pend
                                               const std::filesystem::path& workspace) {
         return azri::ai::run_one(corpus, task, step, request.settings, &workspace);
     };
-    return run_all(pending.size(), request.results, request.jobs,
-                   [&](std::size_t index, const Emit& emit) -> std::optional<std::string> {
-                       const azri::ai::PendingChain& unit = pending[index];
-                       const std::optional<std::string> reason =
-                           azri::ai::run_chain_unit(unit, request.settings, run_step, emit);
-                       if (!reason) {
-                           return std::nullopt;
-                       }
-                       return unit.unit.key + ": " + *reason;
-                   });
+    return azri::ai::run_units(
+        pending.size(), request.results, request.jobs,
+        [&](std::size_t index, const azri::ai::Emit& emit) -> std::optional<std::string> {
+            const azri::ai::PendingChain& unit = pending[index];
+            const std::optional<std::string> reason =
+                azri::ai::run_chain_unit(unit, request.settings, run_step, emit);
+            if (!reason) {
+                return std::nullopt;
+            }
+            return unit.unit.key + ": " + *reason;
+        },
+        std::cout, std::cerr);
+}
+
+// One unit per pending (model, arm, suite): its steps run in order on one thread, each
+// through run_judged in the unit's workspace (bench/ai/suite_run.hpp).
+bool run_suites(const std::vector<azri::ai::PendingSuite>& pending, const RunRequest& request) {
+    return azri::ai::run_units(
+        pending.size(), request.results, request.jobs,
+        [&](std::size_t index, const azri::ai::Emit& emit) -> std::optional<std::string> {
+            const azri::ai::PendingSuite& unit = pending[index];
+            const std::optional<std::string> reason =
+                azri::ai::run_suite_unit(unit, request.settings, request.data, emit);
+            if (!reason) {
+                return std::nullopt;
+            }
+            return unit.unit.key + ": " + *reason;
+        },
+        std::cout, std::cerr);
 }
 
 // A path with a directory part becomes absolute (claude runs in the workspace);
@@ -593,6 +540,51 @@ void make_absolute(std::filesystem::path& path) {
     if (path.has_parent_path()) {
         path = std::filesystem::absolute(path, ignored);
     }
+}
+
+// The corpus of a task or chain run; nullopt after its `invalid` lines when it is unusable.
+std::optional<azri::ai::Corpus> load_run_corpus(const std::filesystem::path& root) {
+    std::vector<std::string> errors;
+    std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(root, &errors);
+    for (const std::string& error : errors) {
+        std::cerr << "invalid " << error << '\n';
+    }
+    if (!corpus) {
+        std::cerr << "invalid " << azri::ai::display_path(root)
+                  << ": needs the directories projects/ and tasks/\n";
+        return std::nullopt;
+    }
+    if (!errors.empty()) {
+        return std::nullopt;
+    }
+    return corpus;
+}
+
+// The suites of `--suites`: <root>/suites/<id>, each loaded (load_suite) and fetched under
+// --data; their ids go to `ids` in the given order, a repeated id once. 0 when ready, else 2
+// after the reason on stderr (the load refusal `<path>: <reason>` or the not-fetched message
+// of suites.hpp), before any run.
+int load_suite_selection(const RunRequest& request, std::vector<azri::ai::Suite>& suites,
+                         std::vector<std::string>& ids) {
+    for (const std::string& id : request.suites) {
+        if (std::find(ids.begin(), ids.end(), id) != ids.end()) {
+            continue;
+        }
+        std::string error;
+        std::optional<azri::ai::Suite> suite =
+            azri::ai::load_suite(request.root / "suites" / azri::ai::utf8_path(id), error);
+        if (!suite) {
+            std::cerr << error << '\n';
+            return 2;
+        }
+        if (azri::ai::missing_suite_file(*suite, request.data)) {
+            std::cerr << azri::ai::not_fetched_message(*suite, request.data) << '\n';
+            return 2;
+        }
+        ids.push_back(id);
+        suites.push_back(std::move(*suite));
+    }
+    return 0;
 }
 
 // The chains of `--chains` (`all`: every chain of the corpus), loaded and checked;
@@ -631,30 +623,28 @@ int load_chain_selection(const azri::ai::Corpus& corpus, const RunRequest& reque
 
 // `run`: exit 0 when every scheduled run has a record; 1 when the corpus or runs.jsonl is
 // unusable, a chain arm is refused (refs_through, lang_plan.hpp) or an append failed; 2
-// for a usage error, which includes a reference file that cannot be read. With
-// `--chains` the scheduled runs are chain units (bench/ai/chain_run.hpp).
+// for a usage error, which includes a reference file that cannot be read and, with
+// `--suites`, a suite that cannot be loaded or is not fetched. With `--chains` the scheduled
+// runs are chain units (bench/ai/chain_run.hpp), with `--suites` suite units
+// (bench/ai/suite_run.hpp), which need no corpus.
 int run(std::span<const std::string_view> args) {
     RunRequest request;
     if (const std::optional<std::string> reason = parse_run(args, request)) {
         return usage_error(*reason);
     }
-    std::vector<std::string> errors;
-    const std::optional<azri::ai::Corpus> corpus = azri::ai::load_corpus(request.root, &errors);
-    for (const std::string& error : errors) {
-        std::cerr << "invalid " << error << '\n';
-    }
-    if (!corpus) {
-        std::cerr << "invalid " << azri::ai::display_path(request.root)
-                  << ": needs the directories projects/ and tasks/\n";
-        return 1;
-    }
-    if (!errors.empty()) {
-        return 1;
-    }
+    const bool suite_mode = !request.suites.empty();
     const bool chain_mode = !request.chains.empty();
+    std::optional<azri::ai::Corpus> corpus;
     std::vector<azri::ai::Chain> chains;
-    std::vector<std::string> names;  // the task ids, or with --chains the chain ids
-    if (chain_mode) {
+    std::vector<azri::ai::Suite> suites;
+    std::vector<std::string> names;  // the task ids, or the chain or suite ids
+    if (suite_mode) {
+        if (const int code = load_suite_selection(request, suites, names); code != 0) {
+            return code;
+        }
+    } else if (corpus = load_run_corpus(request.root); !corpus) {
+        return 1;
+    } else if (chain_mode) {
         if (const int code = load_chain_selection(*corpus, request, chains, names); code != 0) {
             return code;
         }
@@ -700,17 +690,20 @@ int run(std::span<const std::string_view> args) {
     }
     for (std::filesystem::path* path :
          {&settings.claude, &settings.opencode, &settings.tools.azri, &settings.tools.cxx,
-          &settings.tools.python, &settings.work, &settings.transcripts}) {
+          &settings.tools.python, &settings.work, &settings.transcripts, &request.data}) {
         make_absolute(*path);
     }
-    // A unit whose project lacks its arm's language is skipped; the others keep their order.
-    const azri::ai::LanguagePlan plan = azri::ai::plan_languages(
-        azri::ai::schedule(models, arms, names, settings.seed), *corpus, chains);
-    if (azri::ai::announce_plan(plan, std::cout, std::cerr) != 0) {
-        return 1;  // a chain arm whose language refs_through ends early: no run
+    std::vector<azri::ai::Planned> planned = azri::ai::schedule(models, arms, names, settings.seed);
+    if (!suite_mode) {
+        // A unit whose project lacks its arm's language is skipped; the others keep their order.
+        const azri::ai::LanguagePlan plan = azri::ai::plan_languages(planned, *corpus, chains);
+        if (azri::ai::announce_plan(plan, std::cout, std::cerr) != 0) {
+            return 1;  // a chain arm whose language refs_through ends early: no run
+        }
+        planned = plan.kept;
     }
-    const std::vector<azri::ai::Planned>& planned = plan.kept;
-    const std::optional<azri::ai::RecordedRuns> recorded = read_results(request.results);
+    const std::optional<azri::ai::RecordedRuns> recorded =
+        azri::ai::read_run_results(request.results, std::cerr);
     if (!recorded) {
         return 1;
     }
@@ -725,6 +718,9 @@ int run(std::span<const std::string_view> args) {
                       << '\n';
             return 1;
         }
+    }
+    if (suite_mode) {
+        return run_suites(azri::ai::pending_suites(planned, suites, *recorded), request) ? 0 : 1;
     }
     if (chain_mode) {
         return run_chains(*corpus, azri::ai::pending_chains(planned, chains, *recorded), request)
@@ -782,6 +778,9 @@ int main(int argc, char** argv) {
     }
     if (command == "judge") {  // suites.hpp; it parses and prints its own usage
         return azri::ai::judge_main(rest, std::cout, std::cerr);
+    }
+    if (command == "exec") {  // commands.hpp, run.sh of a suite step; its own usage
+        return azri::ai::exec_main(rest, std::cout, std::cerr);
     }
     return usage_error("unknown command '" + std::string(command) + "'");
 }

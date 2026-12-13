@@ -64,8 +64,6 @@ std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolch
     return argv;
 }
 
-namespace {
-
 std::vector<std::string> run_argv(Lang lang, const fs::path& dir, const Toolchain& tools,
                                   const std::vector<std::string>& args) {
     std::vector<std::string> argv;
@@ -83,6 +81,8 @@ std::vector<std::string> run_argv(Lang lang, const fs::path& dir, const Toolchai
     argv.insert(argv.end(), args.begin(), args.end());
     return argv;
 }
+
+namespace {
 
 // Runs one case once in `case_dir`, which exists and is empty. The caller
 // decides about a retry (run_cases).

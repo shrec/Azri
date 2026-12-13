@@ -59,6 +59,8 @@ inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5
 inline constexpr std::size_t max_rounds = 4;
 inline constexpr std::chrono::seconds round_limit{900};
 inline constexpr std::chrono::seconds exit_limit{30};
+// claude's --max-turns of a task run and a chain step (a suite step: suite_max_turns).
+inline constexpr std::size_t default_max_turns = 40;
 
 // python | cpp | azri-text | azri-mcp | azri-skel | azri-compact (| azri-inferred, retired)
 // (bench/ai/arm.cpp)
@@ -82,11 +84,17 @@ Toolchain graded_toolchain(const Toolchain& base, Arm arm);
 
 // <claude> -p --input-format stream-json --output-format stream-json --verbose
 //   --model <m> --restricted --strict-mcp-config --permission-prompts none
-//   --no-session-persistence --max-turns 40 --tools <T> --allowedTools <A>
+//   --no-session-persistence --max-turns <max_turns> --tools <T> --allowedTools <A>
 //   [--mcp-config <J>]   (azri-mcp and azri-skel; J names `azri` as the server command;
 //                         azri-skel's A is azri-mcp's plus mcp__azri__skeleton)
+// <max_turns> is 40 for tasks and chains and 200 for a suite step (RunSettings::max_turns).
+// `run_script` (a suite step, RunSettings::run_script): A allows `Bash(bash run.sh:*)` in place
+// of `Bash(bash test.sh)`, so text arms get `Read,Edit,Write,Bash(bash run.sh:*)` and the mcp
+// arms keep their azri tools; without it the argv is what it always was.
 std::vector<std::string> claude_argv(const std::filesystem::path& claude, std::string_view model,
-                                     Arm arm, const std::filesystem::path& azri);
+                                     Arm arm, const std::filesystem::path& azri,
+                                     std::size_t max_turns = default_max_turns,
+                                     bool run_script = false);
 
 // The first message: the parts of the plan in order, each ending in LF and
 // separated by one empty line. `description` is used for a brownfield task and
@@ -193,6 +201,16 @@ public:
     virtual std::string stderr_tail(std::size_t max_bytes) const = 0;
 };
 
+// The counts of one judgement of a suite step (count_suite of suites.hpp) and of a round of
+// `run --suites` (RoundRecord::suite_counts).
+struct SuiteCounts {
+    std::size_t passed = 0, total = 0;
+    std::size_t core_passed = 0, core_total = 0;
+    std::size_t carried_passed = 0, carried_total = 0;
+    std::size_t skipped = 0;    // pytest skipped them; they count as passed
+    std::size_t sanitizer = 0;  // failed by a sanitizer report
+};
+
 struct RoundRecord {
     std::size_t round = 0;
     Usage usage;  // zero when the round ended without a result event
@@ -206,6 +224,8 @@ struct RoundRecord {
     // With sanitizers: the hidden cases that failed by a sanitizer report (reason
     // `sanitizer: ...`, sanitize.hpp), in hidden order; written only for a sanitized run.
     std::vector<std::string> sanitizer_failed{};
+    // A round of a suite step only (`run --suites`): written as `suite_counts` after `denials`.
+    std::optional<SuiteCounts> suite_counts{};
 };
 
 // The fields a chain step adds to its record (Docs/measurements/2026-12-07-p3.md,
@@ -280,6 +300,11 @@ struct RunSettings {
     std::string compact_reference;
     bool keep = false;      // keep the workspace after the run
     std::chrono::milliseconds round_timeout = round_limit;
+    // claude's --max-turns: 40, and suite_max_turns for a step of `run --suites` (suite_run.hpp).
+    std::size_t max_turns = default_max_turns;
+    // A step of `run --suites` (suite_settings of suite_run.hpp): its workspace has run.sh and
+    // claude may run it (claude_argv). Tasks and chains leave it false.
+    bool run_script = false;
 };
 
 // The reference an AZRI arm reads: azri-compact its own (compact_reference), every other
@@ -293,6 +318,30 @@ const std::string& reference_text(Arm arm, const RunSettings& settings);
 // into it, and leaves it in place. Without it the run makes and removes its own.
 RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned,
                   const RunSettings& settings, const std::filesystem::path* unit_workspace = nullptr);
+
+// What a round is judged on. run_one judges the hidden cases of its task (evaluate,
+// repair_message); a step of `run --suites` judges its suite's tests (suite_run.hpp).
+struct JudgedRound {
+    Evaluation evaluation;  // all_passed ends the run; program_lines goes to the record
+    // The verdict fields of the round (build_ok, passed, total, failed, sanitizer_failed,
+    // suite_counts); the run sets round, usage, seconds, self_tests and denials.
+    RoundRecord round;
+    std::string repair;  // the next round's message when the round did not pass
+};
+// Judges the workspace program after a round, using `eval_dir` (outside the workspace) as
+// scratch; a failure that is not the program's goes to `harness_error` and ends the run.
+using RoundJudge = std::function<JudgedRound(const std::filesystem::path& workspace,
+                                             const std::filesystem::path& eval_dir,
+                                             std::string& harness_error)>;
+
+// One run in the existing `workspace` of a unit, judged by `judge`, starting with `message`:
+// run_one without its workspace files (no base program, visible.json or test.sh) and
+// without hidden cases. `workspace_files` (a suite step: run.sh) are written into the
+// workspace before the conversation; one that cannot be written is the run's `error`. The
+// workspace stays in place; the evaluation directory is removed.
+RunRecord run_judged(const Task& task, const Planned& planned, const RunSettings& settings,
+                     const std::filesystem::path& workspace, const std::string& message,
+                     const RoundJudge& judge, const ProgramFiles& workspace_files = {});
 
 // <key with every / replaced by _>: the name of a workspace, a transcript or a saved program.
 std::string key_dir(std::string_view key);

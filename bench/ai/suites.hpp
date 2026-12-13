@@ -153,14 +153,12 @@ SuiteJudgement judge_suite(const JudgeRequest& request);
 // The names of the failing tests of earlier steps (checkpoint < step), in pytest order.
 std::vector<std::string> carried_failed(const SuiteJudgement& judgement, std::size_t step);
 
-struct SuiteCounts {
-    std::size_t passed = 0, total = 0;
-    std::size_t core_passed = 0, core_total = 0;
-    std::size_t carried_passed = 0, carried_total = 0;
-    std::size_t skipped = 0;    // pytest skipped them; they count as passed
-    std::size_t sanitizer = 0;  // failed by a sanitizer report
-};
+// SuiteCounts is in driver.hpp: a round of `run --suites` records it (RoundRecord).
 SuiteCounts count_suite(const SuiteJudgement& judgement, std::size_t step);
+
+// `core`, or the markers of the test joined by `,`: the label `judge` prints and the repair
+// message of `run --suites` shows.
+std::string marker_label(const SuiteTest& test);
 
 // `azri_ai_bench judge` (bench/ai/judge_command.cpp).
 struct JudgeOptions {

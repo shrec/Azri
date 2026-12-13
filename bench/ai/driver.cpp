@@ -28,11 +28,7 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
-constexpr std::size_t build_output_limit = 8000;
-constexpr std::size_t stdout_limit = 2000;
-constexpr std::size_t shown_failures = 3;
 constexpr std::size_t stderr_limit = 500;
-constexpr std::string_view max_turns = "40";
 
 constexpr std::string_view text_tools = "Read,Edit,Write,Bash";
 constexpr std::string_view text_allowed = "Read,Edit,Write,Bash(bash test.sh)";
@@ -43,99 +39,14 @@ constexpr std::string_view mcp_allowed =
 constexpr std::string_view skel_allowed =
     "Bash(bash test.sh),mcp__azri__read,mcp__azri__edit,mcp__azri__transaction,"
     "mcp__azri__check,mcp__azri__test,mcp__azri__run,mcp__azri__explain,mcp__azri__skeleton";
+// A suite step's workspace has run.sh and no test.sh: its rule replaces test.sh's in every arm.
+constexpr std::string_view test_rule = "Bash(bash test.sh)";
+constexpr std::string_view run_rule = "Bash(bash run.sh:*)";
 
-constexpr std::string_view reference_intro =
-    "The program is written in AZRI, a new language. Its reference follows between the lines "
-    "BEGIN REFERENCE and END REFERENCE.\n";
-constexpr std::string_view run_line =
-    "The program is run with command-line arguments from a directory holding its input files; "
-    "it writes its answer to stdout, and its exit code is checked.\n";
-constexpr std::string_view text_tool_line = "Use the Read, Edit and Write tools for the source.\n";
-constexpr std::string_view mcp_tool_line =
-    "Read and change the program only through the azri tools (read, edit, transaction, check, "
-    "test, run, explain); you have no file tools.\n";
-// The azri-skel arm (Docs/measurements/2026-12-07-p3.md): azri-mcp plus the
-// skeleton tool, its name in the tool line, and the templates paragraph.
-constexpr std::string_view skel_tool_line =
-    "Read and change the program only through the azri tools (read, edit, transaction, check, "
-    "test, run, explain, skeleton); you have no file tools.\n";
-constexpr std::string_view templates_paragraph =
-    "Templates: for a function whose structure is routine, first write only its signature with "
-    "the body `hole` and call the check tool. If that function's AZ-H0001 task lists "
-    "`templates:`, call the skeleton tool with the file and the function name: it inserts "
-    "tested structure and new part functions whose bodies are `hole`. Then write only those "
-    "bodies. `run` and `test` refuse a program that still has a hole.\n";
-constexpr std::string_view last_line =
-    "Run `bash test.sh` to build the program and run the visible tests; it is the only shell "
-    "command allowed, and other shell commands are refused. Stop when you are done.\n";
-
-std::string_view language_title(Lang lang) {
-    return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
-}
+// The texts of the first and repair messages are in messages.cpp.
 
 double seconds_since(Clock::time_point start) {
     return std::chrono::duration<double>(Clock::now() - start).count();
-}
-
-// Appends `text`, plus a LF when it does not end in one.
-void append_block(std::string& out, std::string_view text) {
-    out += text;
-    if (!text.empty() && text.back() != '\n') {
-        out += '\n';
-    }
-}
-
-// Parts that each end in LF, separated by one empty line; empty parts are left out.
-std::string join_parts(const std::vector<std::string>& parts) {
-    std::string out;
-    for (const std::string& part : parts) {
-        if (part.empty()) {
-            continue;
-        }
-        if (!out.empty()) {
-            out += '\n';
-        }
-        out += part;
-    }
-    return out;
-}
-
-std::string args_json(const std::vector<std::string>& args) {
-    Json array = Json::make_array();
-    for (const std::string& arg : args) {
-        array.push_back(Json::make_string(arg));
-    }
-    return to_json(array);
-}
-
-std::string visible_part(const std::vector<Case>& cases) {
-    std::string part = "Visible tests (hidden tests check more cases):\n";
-    for (const Case& item : cases) {
-        part += "- " + item.name + ": args " + args_json(item.args) + "; exit " +
-                std::to_string(item.exit_code) + "\n";
-        for (const auto& [name, text] : item.files) {
-            part += "  file " + name + ":\n";
-            append_block(part, text);
-        }
-        part += "  stdout:\n";
-        append_block(part, item.stdout_text);
-    }
-    return part;
-}
-
-std::string failure_block(const Case& expected, const CaseResult& actual) {
-    const std::string got = actual.timed_out
-                                ? "a timeout after " + std::to_string(case_timeout.count()) + " s"
-                                : std::to_string(actual.exit_code);
-    std::string block = "- " + actual.name + ": args " + args_json(expected.args) +
-                        "; expected exit " + std::to_string(expected.exit_code) + ", got " + got +
-                        "\n";
-    block += "  expected stdout:\n";
-    append_block(block, cut(expected.stdout_text, stdout_limit));
-    block += "  actual stdout:\n";
-    append_block(block, cut(actual.stdout_text, stdout_limit));
-    append_sanitizer_report(block, actual);  // nothing unless a sanitizer report failed it
-    return block;
 }
 
 // ---- workspace and hidden cases ----
@@ -174,15 +85,9 @@ std::optional<std::string> prepare_workspace(const Corpus& corpus, const Task& t
     return std::nullopt;
 }
 
-RoundRecord round_record(std::size_t round, const Usage& usage, const RoundCounts& counts,
-                         double seconds, const Evaluation& evaluation,
-                         const std::vector<Case>& hidden) {
+// The verdict fields of a round judged on the hidden cases; converse sets the rest.
+RoundRecord case_fields(const Evaluation& evaluation, const std::vector<Case>& hidden) {
     RoundRecord record;
-    record.round = round;
-    record.usage = usage;
-    record.self_tests = counts.self_tests;
-    record.denials = counts.denials;
-    record.seconds = seconds;
     record.build_ok = evaluation.build_ok;
     record.passed = evaluation.passed;
     record.total = hidden.size();
@@ -256,6 +161,16 @@ struct RunPaths {
     fs::path transcript;
 };
 
+// The run's own workspace, or `unit_workspace` when given; its evaluation directory and its
+// transcript.
+RunPaths run_paths(const Planned& planned, const RunSettings& settings,
+                   const fs::path* unit_workspace) {
+    const std::string dir = key_dir(planned.key);
+    return RunPaths{unit_workspace != nullptr ? *unit_workspace : settings.work / utf8_path(dir),
+                    settings.work / utf8_path(dir + ".eval"),
+                    settings.transcripts / utf8_path(dir + ".jsonl")};
+}
+
 void fail_run(RunRecord& record, std::string reason) {
     record.status = "error";
     record.error = std::move(reason);
@@ -314,8 +229,9 @@ std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, con
                                      diagnostics, arm_environment(planned.arm));
     }
     std::optional<Child> child = Child::start(
-        claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri), workspace,
-        &reason, arm_environment(planned.arm));
+        claude_argv(settings.claude, planned.model, planned.arm, settings.tools.azri,
+                    settings.max_turns, settings.run_script),
+        workspace, &reason, arm_environment(planned.arm));
     if (!child) {
         reason = "claude did not start: " + reason;
         return nullptr;
@@ -323,9 +239,24 @@ std::unique_ptr<Conversation> open_conversation(const RunSettings& settings, con
     return std::make_unique<ClaudeConversation>(std::move(*child), transcript, diagnostics);
 }
 
-// Round 1 starts with `message`; each later round with a repair message.
-void converse(const Task& task, const Planned& planned, const RunSettings& settings,
-              const RunPaths& paths, ProgramForm form, std::string message, RunRecord& record) {
+// The judge of a task run and a chain step: the task's hidden cases.
+RoundJudge hidden_case_judge(Lang lang, ProgramForm form, const std::vector<Case>& hidden,
+                             Toolchain graded) {
+    return [lang, form, &hidden, tools = std::move(graded)](
+               const fs::path& workspace, const fs::path& eval_dir, std::string& harness_error) {
+        JudgedRound judged;
+        judged.evaluation = evaluate(lang, form, workspace, eval_dir, hidden, tools, harness_error);
+        judged.round = case_fields(judged.evaluation, hidden);
+        if (!all_passed(judged.evaluation)) {
+            judged.repair = repair_message(judged.evaluation, hidden);
+        }
+        return judged;
+    };
+}
+
+// Round 1 starts with `message`; each later round with the repair message of `judge`.
+void converse(const Planned& planned, const RunSettings& settings, const RunPaths& paths,
+              std::string message, const RoundJudge& judge, RunRecord& record) {
     std::error_code ignored;
     fs::create_directories(paths.transcript.parent_path(), ignored);
     std::ofstream transcript(paths.transcript, std::ios::binary | std::ios::trunc);
@@ -340,8 +271,6 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
         fail_run(record, reason);
         return;
     }
-    const Lang lang = arm_lang(planned.arm);
-    const Toolchain tools = graded_toolchain(settings.tools, planned.arm);  // build and grading
     std::optional<std::string> failure;
     for (std::size_t round = 1; round <= max_rounds; ++round) {
         const RoundRead read =
@@ -351,15 +280,18 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             break;
         }
         std::string harness_error;
-        const Evaluation evaluation = evaluate(lang, form, paths.workspace, paths.eval_dir,
-                                               task.hidden, tools, harness_error);
+        JudgedRound judged = judge(paths.workspace, paths.eval_dir, harness_error);
         if (!harness_error.empty()) {
             failure = harness_error;
             break;
         }
-        record.rounds.push_back(
-            round_record(round, read.usage, read.counts, read.seconds, evaluation, task.hidden));
-        record.program_lines = evaluation.program_lines;  // the last evaluated program's
+        RoundRecord& added = record.rounds.emplace_back(std::move(judged.round));
+        added.round = round;
+        added.usage = read.usage;
+        added.seconds = read.seconds;
+        added.self_tests = read.counts.self_tests;
+        added.denials = read.counts.denials;
+        record.program_lines = judged.evaluation.program_lines;  // the last evaluated program's
         if (read.end == RoundEnd::timed_out) {
             record.status = "timeout";
             break;
@@ -368,10 +300,10 @@ void converse(const Task& task, const Planned& planned, const RunSettings& setti
             failure = read.failure;
             break;
         }
-        if (all_passed(evaluation) || round == max_rounds) {
+        if (all_passed(judged.evaluation) || round == max_rounds) {
             break;
         }
-        message = repair_message(evaluation, task.hidden);
+        message = std::move(judged.repair);
     }
     conversation->finish();
     if (failure) {
@@ -462,10 +394,13 @@ Evaluation evaluate(Lang lang, ProgramForm form, const fs::path& workspace,
 }
 
 std::vector<std::string> claude_argv(const fs::path& claude, std::string_view model, Arm arm,
-                                     const fs::path& azri) {
+                                     const fs::path& azri, std::size_t max_turns,
+                                     bool run_script) {
     const bool mcp = is_mcp_arm(arm);
-    const std::string_view allowed =
-        arm == Arm::azri_skel ? skel_allowed : (mcp ? mcp_allowed : text_allowed);
+    std::string allowed(arm == Arm::azri_skel ? skel_allowed : (mcp ? mcp_allowed : text_allowed));
+    if (run_script) {  // a suite step: run.sh instead of test.sh, every other tool as it is
+        allowed.replace(allowed.find(test_rule), test_rule.size(), run_rule);
+    }
     std::vector<std::string> argv{path_utf8(claude),
                                   "-p",
                                   "--input-format",
@@ -481,7 +416,7 @@ std::vector<std::string> claude_argv(const fs::path& claude, std::string_view mo
                                   "none",
                                   "--no-session-persistence",
                                   "--max-turns",
-                                  std::string(max_turns),
+                                  std::to_string(max_turns),
                                   "--tools",
                                   std::string(mcp ? mcp_tools : text_tools),
                                   "--allowedTools",
@@ -503,88 +438,10 @@ std::vector<std::string> claude_argv(const fs::path& claude, std::string_view mo
     return argv;
 }
 
-std::string first_message(Arm arm, const Task& task, std::string_view description,
-                          std::string_view reference, const std::vector<std::string>* files) {
-    const Lang lang = arm_lang(arm);
-    const std::string file(source_name(lang));
-    const std::string language(language_title(lang));
-    std::vector<std::string> parts;
-    if (is_azri_arm(arm)) {
-        std::string part = std::string(reference_intro) + "BEGIN REFERENCE\n";
-        append_block(part, reference);
-        part += "END REFERENCE\n";
-        parts.push_back(std::move(part));
-    }
-    if (task.kind == "brownfield" && files != nullptr && !files->empty()) {
-        // A directory-form program: the files and the entry, and which files count.
-        std::string list;
-        for (const std::string& name : *files) {
-            list += (list.empty() ? "" : ", ") + name;
-        }
-        const std::string_view kinds = lang == Lang::azri     ? ".azr file"
-                                       : lang == Lang::python ? ".py file"
-                                                              : ".cpp and .hpp file";
-        std::string part = "The current directory holds a program in " + language + ": the files " +
-                           list + ", with " + file + " as the entry. Every " + std::string(kinds) +
-                           " in the directory is part of the program.\n";
-        append_block(part, description);
-        parts.push_back(std::move(part));
-    } else if (task.kind == "brownfield") {
-        std::string part = "The current directory holds a program in " + language + ": " + file + ".\n";
-        append_block(part, description);
-        parts.push_back(std::move(part));
-    } else {
-        parts.push_back("Write a program in " + language + " as the single file " + file +
-                        " in the current directory.\n");
-    }
-    parts.emplace_back(run_line);
-    std::string task_part = "Task: ";
-    append_block(task_part, task.prompt);
-    parts.push_back(std::move(task_part));
-    parts.push_back(visible_part(task.visible));
-    if (arm == Arm::azri_skel) {
-        parts.emplace_back(skel_tool_line);
-        parts.emplace_back(templates_paragraph);
-    } else {
-        parts.emplace_back(arm == Arm::azri_mcp ? mcp_tool_line : text_tool_line);
-    }
-    parts.emplace_back(last_line);
-    return join_parts(parts);
-}
+// first_message and repair_message live in messages.cpp.
 
 bool all_passed(const Evaluation& evaluation) {
     return evaluation.build_ok && evaluation.passed == evaluation.results.size();
-}
-
-std::string repair_message(const Evaluation& evaluation, const std::vector<Case>& hidden) {
-    std::vector<std::string> parts{"Hidden tests failed on your program:\n"};
-    if (!evaluation.build_ok) {
-        std::string part = "The program does not build:\n";
-        append_block(part, cut(evaluation.build_output, build_output_limit));
-        parts.push_back(std::move(part));
-    } else {
-        std::string shown;
-        std::size_t failing = 0;
-        std::size_t listed = 0;
-        for (std::size_t index = 0; index < evaluation.results.size() && index < hidden.size();
-             ++index) {
-            if (evaluation.results[index].passed) {
-                continue;
-            }
-            ++failing;
-            if (listed < shown_failures) {
-                ++listed;
-                shown += failure_block(hidden[index], evaluation.results[index]);
-            }
-        }
-        parts.push_back(std::move(shown));
-        if (failing > listed) {
-            parts.push_back("(" + std::to_string(failing - listed) +
-                            " more failing cases not shown)\n");
-        }
-    }
-    parts.emplace_back("Fix the program. Run `bash test.sh` to check the visible tests.\n");
-    return join_parts(parts);
 }
 
 std::string user_line(std::string_view text) {
@@ -734,10 +591,7 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
                   const RunSettings& settings, const fs::path* unit_workspace) {
     const Clock::time_point start = Clock::now();
     RunRecord record = new_record(task, planned, settings);
-    const std::string dir = key_dir(planned.key);
-    const RunPaths paths{unit_workspace != nullptr ? *unit_workspace : settings.work / utf8_path(dir),
-                         settings.work / utf8_path(dir + ".eval"),
-                         settings.transcripts / utf8_path(dir + ".jsonl")};
+    const RunPaths paths = run_paths(planned, settings, unit_workspace);
     try {
         // The project's form (one-file without a project: greenfield). test.sh and
         // evaluate both use it; a directory-form program: the first message names the
@@ -758,9 +612,11 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
             if (form == ProgramForm::directory) {
                 files = list_program_files(paths.workspace, lang);
             }
-            converse(task, planned, settings, paths, form,
+            converse(planned, settings, paths,
                      first_message(planned.arm, task, description_of(corpus, task),
                                    reference_text(planned.arm, settings), &files),
+                     hidden_case_judge(lang, form, task.hidden,
+                                       graded_toolchain(settings.tools, planned.arm)),
                      record);
             if (unit_workspace == nullptr) {  // a chain step saves its own program
                 save_final_program(settings, planned, form, paths.workspace, record);
@@ -774,6 +630,37 @@ RunRecord run_one(const Corpus& corpus, const Task& task, const Planned& planned
     if (!settings.keep && unit_workspace == nullptr) {
         fs::remove_all(paths.workspace, ignored);
     }
+    fs::remove_all(paths.eval_dir, ignored);
+    record.seconds = seconds_since(start);
+    return record;
+}
+
+RunRecord run_judged(const Task& task, const Planned& planned, const RunSettings& settings,
+                     const fs::path& workspace, const std::string& message,
+                     const RoundJudge& judge, const ProgramFiles& workspace_files) {
+    const Clock::time_point start = Clock::now();
+    RunRecord record = new_record(task, planned, settings);
+    const RunPaths paths = run_paths(planned, settings, &workspace);
+    try {
+        std::optional<std::string> failure;
+        for (const auto& [name, text] : workspace_files) {
+            if (!failure && !write_file(workspace / utf8_path(name), text)) {
+                failure = "cannot write " + name + " into the workspace";
+            }
+        }
+        if (!failure && !settings.opencode.empty()) {
+            failure = prepare_opencode_workspace(workspace, planned.arm, settings.tools.azri,
+                                                 arm_environment(planned.arm));
+        }
+        if (failure) {
+            fail_run(record, std::move(*failure));
+        } else {
+            converse(planned, settings, paths, message, judge, record);
+        }
+    } catch (const std::exception& exception) {
+        fail_run(record, std::string("harness failure: ") + exception.what());
+    }
+    std::error_code ignored;
     fs::remove_all(paths.eval_dir, ignored);
     record.seconds = seconds_since(start);
     return record;

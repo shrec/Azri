@@ -73,30 +73,36 @@ std::optional<std::string> reset_program(const Chain& chain, Lang lang, std::siz
     return std::nullopt;
 }
 
-std::optional<std::string> run_steps(const PendingChain& pending, const RunSettings& settings,
-                                     const fs::path& workspace, const StepRunner& run_step,
-                                     const StepSink& sink) {
-    const Chain& chain = *pending.chain;
-    const Lang lang = arm_lang(pending.unit.arm);
-    bool after_reset = pending.after_reset;
-    for (std::size_t index = pending.first_step - 1; index < chain.steps.size(); ++index) {
-        const ChainStep& step = chain.steps[index];
-        const Planned planned = step_planned(pending.unit, step);
-        RunRecord record = run_step(step.task, planned, workspace);
-        record.chain = ChainFields{chain.id, index + 1, after_reset, carried_failed(step, record)};
+std::optional<std::string> run_steps(Arm arm, std::size_t first_step, bool after_reset,
+                                     const UnitSteps& steps, const RunSettings& settings,
+                                     const fs::path& workspace, const StepSink& sink) {
+    const Lang lang = arm_lang(arm);
+    for (std::size_t k = first_step; k <= steps.count; ++k) {
+        const Planned planned = steps.planned(k);
+        RunRecord record = steps.run(k, planned, workspace);
+        record.chain = ChainFields{steps.id, k, after_reset, steps.carried_failed(k, record)};
         // The saved program comes first and before any reset. Without it there is no
         // record, so a resume runs the step again instead of missing its program. A
         // workspace program that cannot be read stops the unit the same way.
-        const ProgramForm form = chain.form(lang);
+        const std::optional<ProgramFiles> program = read_session_program(workspace, lang, steps.form);
         if (std::optional<std::string> saved =
-                save_program(settings, planned, lang, form, workspace,
-                             read_session_program(workspace, lang, form))) {
+                save_program(settings, planned, lang, steps.form, workspace, program)) {
             return saved;
+        }
+        if (steps.keep_empty_saved && program->empty()) {
+            std::error_code code;
+            const fs::path empty = saved_program_dir(settings, planned);
+            fs::create_directories(empty, code);
+            if (code) {
+                return "cannot write the saved program " + display_path(empty);
+            }
         }
         std::optional<std::string> reset;
         if (!step_green(record)) {
             after_reset = true;
-            reset = reset_program(chain, lang, index + 1, workspace);
+            if (steps.reset) {
+                reset = steps.reset(k, workspace);
+            }
         }
         sink(record);
         if (reset) {
@@ -127,20 +133,11 @@ std::vector<PendingChain> pending_chains(const std::vector<Planned>& units,
         PendingChain next;
         next.unit = unit;
         next.chain = &*chain;
-        std::size_t done = 0;
-        const auto found = recorded.chain_steps.find(unit.key);
-        if (found != recorded.chain_steps.end()) {
-            for (const RecordedStep& step : found->second) {
-                if (step.step != done + 1) {
-                    break;  // a gap: the steps after it are not a prefix
-                }
-                ++done;
-                next.after_reset = step.after_reset || !step.green;
-                next.from_saved = step.green;
-            }
-        }
-        if (done < chain->steps.size()) {
-            next.first_step = done + 1;
+        const RecordedPrefix prefix = recorded_prefix(recorded, unit.key);
+        next.after_reset = prefix.after_reset;
+        next.from_saved = prefix.last_green;
+        if (prefix.steps < chain->steps.size()) {
+            next.first_step = prefix.steps + 1;
             pending.push_back(next);
         }
     }
@@ -241,7 +238,31 @@ std::optional<std::string> run_chain_unit(const PendingChain& pending, const Run
     if (!program) {
         return error;
     }
-    const fs::path workspace = settings.work / utf8_path(key_dir(pending.unit.key));
+    const Chain& chain = *pending.chain;
+    const Lang lang = arm_lang(pending.unit.arm);
+    UnitSteps steps;
+    steps.id = chain.id;
+    steps.count = chain.steps.size();
+    steps.form = chain.form(lang);
+    steps.planned = [&](std::size_t k) { return step_planned(pending.unit, chain.steps[k - 1]); };
+    steps.run = [&](std::size_t k, const Planned& step, const fs::path& workspace) {
+        return run_step(chain.steps[k - 1].task, step, workspace);
+    };
+    steps.carried_failed = [&](std::size_t k, const RunRecord& record) {
+        return carried_failed(chain.steps[k - 1], record);
+    };
+    steps.reset = [&](std::size_t k, const fs::path& workspace) {
+        return reset_program(chain, lang, k, workspace);
+    };
+    return run_unit_steps(pending.unit, pending.first_step, pending.after_reset, *program, steps,
+                          settings, sink);
+}
+
+std::optional<std::string> run_unit_steps(const Planned& unit, std::size_t first_step,
+                                          bool after_reset, const ProgramFiles& start,
+                                          const UnitSteps& steps, const RunSettings& settings,
+                                          const StepSink& sink) {
+    const fs::path workspace = settings.work / utf8_path(key_dir(unit.key));
     std::error_code code;
     fs::remove_all(workspace, code);
     code.clear();
@@ -249,16 +270,33 @@ std::optional<std::string> run_chain_unit(const PendingChain& pending, const Run
     std::optional<std::string> failure;
     if (code) {
         failure = "cannot create the workspace " + display_path(workspace) + ": " + code.message();
-    } else if (write_program_files(*program, workspace)) {
+    } else if (write_program_files(start, workspace)) {
         failure = "cannot write the program into the workspace " + display_path(workspace);
     } else {
-        failure = run_steps(pending, settings, workspace, run_step, sink);
+        failure = run_steps(unit.arm, first_step, after_reset, steps, settings, workspace, sink);
     }
     std::error_code ignored;
     if (!settings.keep) {
         fs::remove_all(workspace, ignored);
     }
     return failure;
+}
+
+RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key) {
+    RecordedPrefix prefix;
+    const auto found = recorded.chain_steps.find(key);
+    if (found == recorded.chain_steps.end()) {
+        return prefix;
+    }
+    for (const RecordedStep& step : found->second) {
+        if (step.step != prefix.steps + 1) {
+            break;  // a gap: the steps after it are not a prefix
+        }
+        ++prefix.steps;
+        prefix.after_reset = step.after_reset || !step.green;
+        prefix.last_green = step.green;
+    }
+    return prefix;
 }
 
 }  // namespace azri::ai

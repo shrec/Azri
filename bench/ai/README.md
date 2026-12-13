@@ -155,6 +155,60 @@ The quoting rule was measured on the host with llvm-mingw clang 22.1.8:
 ctest `azri_tests_suites` checks the quoted form on a path that holds a space. Without
 `--sanitize` no sanitizer variable is set, and nothing about sanitizers changes.
 
+### run --suites
+
+```sh
+azri_ai_bench run --label <l> --claude <path> --suites <id>[,<id>...] [--data out/suites]
+                  [--models <m,...>] [--arms <a,...>] [--seed 1] [--jobs 1] [--keep] ...
+```
+
+`run --suites` measures the arms on the suites step by step (card SCB-2). The protocol is the
+section "Suite units" of `Docs/measurements/2026-12-07-p3.md`; the code is `suite_run.hpp`.
+
+- Suite `<id>` is `<root>/suites/<id>/suite.json`, and `--data` is the data directory of
+  `judge`. An unknown suite (`<path>: <reason>`) or one that is not fetched (the fetch
+  command above) ends `run` with exit 2 before any run. `--suites` cannot be combined with
+  `--tasks` or `--chains`, and suite mode reads no corpus.
+- A unit is one (model, arm, suite), scheduled, seeded and resumed like a chain unit. Its key
+  is `<model>/<arm>/<suite>` and the key of step k is `<model>/<arm>/<suite>-<k>`.
+- The unit has one workspace for all its steps and one fresh model process per step. There
+  is no `test.sh` and no `visible.json`; the bench writes `run.sh` into it before every step.
+- `bash run.sh <args...>` lets every arm run its program on its own inputs (`azri-mcp` also
+  has `mcp__azri__run`). Its one line is `exec '<bench>' exec --lang <l> --dir .
+  [toolchain options] [--sanitize <list>] -- "$@"`. `azri_ai_bench exec` builds the
+  workspace program as the judge does (directory form, `build()`, the run's toolchain and
+  sanitizers) in `.azri_ai_run` of the workspace, which is never a program file and is
+  removed afterwards. A failed build prints `build failed` and the build output and exits 1.
+  Otherwise it runs the program with exactly the given args in the current directory, with
+  an empty stdin and the 10 s case limit, and passes stdout, stderr and the exit code
+  through.
+- A suite step's claude may run it: `Bash(bash run.sh:*)` replaces `Bash(bash test.sh)` in
+  `--allowedTools` for every arm (text arms `Read,Edit,Write,Bash(bash run.sh:*)`; mcp and
+  skel arms keep their azri tools). Tasks and chains keep their argv byte for byte. opencode
+  permissions are unchanged and allow only `bash test.sh`.
+- Step k's first message is `checkpoint_k.md` verbatim, then a fixed part that names the
+  program, its run command, its flat directory, the rule that earlier parts must keep
+  working, and `bash run.sh <args>`. AZRI arms get their reference first and every arm its
+  tool line, as in a chain step.
+- After each round the program files of the workspace are judged by `judge_suite` on the
+  tests of checkpoints 1..k. A round is green when every test passed (strict). A step has up
+  to 4 rounds.
+- The repair message lists at most 3 failing tests (name, `core` or markers, reason, and the
+  failure text cut to 1,500 bytes), then the count of the rest, or the build output.
+- Nothing is reset: every step continues from the program the step before it left, which is
+  saved next to its transcript. Resume restarts a unit from the saved program of its last
+  recorded step.
+- A suite step's round limit is 3600 s, and claude runs with `--max-turns 200`, for every
+  arm. Tasks and chains keep 900 s and 40.
+- Each step's record has the chain fields: `chain` is the suite id, `carried_failed` lists
+  the failing tests of checkpoints before k in the last round, and `category` is `suite`.
+  Each round has `suite_counts`: passed/total, core, carried, skipped. With `--sanitize`, the
+  records get the SAN-1 fields.
+- `report` adds `## Suites`: per step, green, the green round, first pass, the last round's
+  strict and core pass, and carried_failed. Per model, arm and suite it adds the totals:
+  steps green, repairs, carried_failed, sanitizer_failed, and the strict and core pass of
+  the final step.
+
 ### Tests
 
 ctest `azri_tests_suites` (`tests/ai_suites_test.cpp`) writes a fake fetched problem with 2
@@ -166,5 +220,19 @@ checkpoints and an SCB-shaped conftest, under a path with a space. On it, it che
 - a collection error, which is a harness error;
 - the load refusals and the not-fetched message.
 
-When `<python> -c "import pytest"` fails, it prints why and exits 77, which ctest reports as
-skipped.
+ctest `azri_tests_suite_run` (`tests/ai_suite_run_test.cpp`) drives `run --suites` with the
+fake claude over the same kind of problem. It checks four cases:
+
+- a carried failure that is repaired in round 2;
+- a step that never turns green, after which the next step continues from the model's own
+  program with `after_reset`;
+- a resume from the saved program;
+- the `## Suites` section of the report.
+
+It also checks the limits and the `run.sh` rule of the argv (a chain step's argv unchanged),
+the messages, the refusals, and `run.sh`: `exec` and `bash run.sh` run a fixture python
+program with exact args, stdout, stderr and exit code, and report a failed build. The bash
+is found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows).
+
+When `<python> -c "import pytest"` fails, each of the two prints why and exits 77, which
+ctest reports as skipped.

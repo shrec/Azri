@@ -103,24 +103,36 @@ std::string shell_word(const fs::path& path) {
     return word + "'";
 }
 
+// ` --azri '<p>'`, ` --cxx '<p>'`, ` --python '<p>'` for each path that is set, then
+// ` --sanitize <list>` with sanitizers: the toolchain options of test.sh and run.sh.
+std::string toolchain_words(const Toolchain& tools) {
+    std::string words;
+    const std::array<std::pair<std::string_view, const fs::path*>, 3> overrides{
+        {{"--azri", &tools.azri}, {"--cxx", &tools.cxx}, {"--python", &tools.python}}};
+    for (const auto& [name, path] : overrides) {
+        if (!path->empty()) {
+            words += " " + std::string(name) + " " + shell_word(*path);
+        }
+    }
+    return words + sanitize_argument(tools.sanitizers);
+}
+
 }  // namespace
 
 // `--form directory` only for a directory-form program and `--sanitize` only with
 // sanitizers, so a one-file test.sh without them is unchanged.
 std::string test_script(const fs::path& bench, Lang lang, ProgramForm form,
                         const Toolchain& tools) {
-    std::string line = "exec " + shell_word(bench) + " test --lang " + std::string(lang_name(lang)) +
-                       " --cases visible.json" +
-                       (form == ProgramForm::directory ? " --form directory" : "");
-    const std::array<std::pair<std::string_view, const fs::path*>, 3> overrides{
-        {{"--azri", &tools.azri}, {"--cxx", &tools.cxx}, {"--python", &tools.python}}};
-    for (const auto& [name, path] : overrides) {
-        if (!path->empty()) {
-            line += " " + std::string(name) + " " + shell_word(*path);
-        }
-    }
-    line += sanitize_argument(tools.sanitizers);
+    const std::string line = "exec " + shell_word(bench) + " test --lang " +
+                             std::string(lang_name(lang)) + " --cases visible.json" +
+                             (form == ProgramForm::directory ? " --form directory" : "") +
+                             toolchain_words(tools);
     return "#!/bin/sh\n" + line + "\n";
+}
+
+std::string run_script(const fs::path& bench, Lang lang, const Toolchain& tools) {
+    return "#!/bin/sh\nexec " + shell_word(bench) + " exec --lang " + std::string(lang_name(lang)) +
+           " --dir ." + toolchain_words(tools) + " -- \"$@\"\n";
 }
 
 int test_command(const TestOptions& options, std::ostream& out) {

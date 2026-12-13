@@ -17,6 +17,7 @@
 #include "report_chains.hpp"
 #include "report_size.hpp"
 #include "report_format.hpp"
+#include "report_suites.hpp"
 #include "sanitize.hpp"
 
 namespace azri::ai {
@@ -74,6 +75,7 @@ struct Run {
     std::string category;
     std::vector<ChainRound> rounds;
     std::string status = "ok";
+    bool suite = false;  // a suite step (`run --suites`): only in `## Suites`
 };
 
 // The field readers shared with the chain section (report_format.hpp).
@@ -198,7 +200,9 @@ bool read_run(const Json& record, Run& run, std::string& error) {
         return false;
     }
     read_round1(record, run);
-    return read_chain(record, run, error) && read_sanitize_fields(record, error);
+    run.suite = is_suite_record(record);
+    return read_chain(record, run, error) && read_sanitize_fields(record, error) &&
+           read_suite_fields(record, error);
 }
 
 struct Collected {
@@ -248,7 +252,9 @@ using Models = std::map<std::string, ArmRuns, std::less<>>;
 Models group(const std::vector<Run>& runs) {
     Models models;
     for (const Run& run : runs) {
-        models[run.model][arm_index(run.arm)].push_back(&run);
+        if (!run.suite) {  // suite steps are measured in `## Suites` only (report_suites.cpp)
+            models[run.model][arm_index(run.arm)].push_back(&run);
+        }
     }
     return models;
 }
@@ -671,7 +677,7 @@ std::string render_invalid(const std::vector<RecordError>& errors) {
 std::vector<ChainStepRun> chain_runs(const std::vector<Run>& runs) {
     std::vector<ChainStepRun> rows;
     for (const Run& run : runs) {
-        if (!run.chain) {
+        if (!run.chain || run.suite) {  // a suite step is in `## Suites` only
             continue;
         }
         ChainStepRun row;
@@ -774,6 +780,7 @@ std::string render_report(const std::vector<Json>& records, const TranscriptRead
     out += render_diagnostics(models);
     out += render_size(records, transcripts);     // "" without an azri-inferred record
     out += render_chains(chain_runs(data.runs));  // "" without chain records
+    out += render_suites(records);                // "" without suite records
     out += render_stages(records, transcripts);   // "" without --transcripts
     out += render_sanitizer(records);             // "" without a record with `sanitize`
     out += render_gate(models);

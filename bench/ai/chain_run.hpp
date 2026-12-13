@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "chains.hpp"
@@ -99,5 +100,45 @@ using StepSink = std::function<void(const RunRecord& record)>;
 // without green never stops the unit.
 std::optional<std::string> run_chain_unit(const PendingChain& pending, const RunSettings& settings,
                                           const StepRunner& run_step, const StepSink& sink);
+
+// The steps of one unit for run_unit_steps, the one step loop of chain units (run_chain_unit)
+// and suite units (`run --suites`, suite_run.hpp). k is 1-based.
+struct UnitSteps {
+    std::string id;         // the chain or suite id: ChainFields::chain
+    std::size_t count = 0;  // the unit's steps are 1..count
+    ProgramForm form = ProgramForm::one_file;
+    std::function<Planned(std::size_t k)> planned;
+    // Runs step k in the workspace: its record without the chain fields.
+    std::function<RunRecord(std::size_t k, const Planned& step,
+                            const std::filesystem::path& workspace)>
+        run;
+    std::function<std::vector<std::string>(std::size_t k, const RunRecord& record)> carried_failed;
+    // After a step that is not green: replaces the workspace program, or returns why the unit
+    // stops. Empty: nothing is reset, the next step continues from the model's own program.
+    std::function<std::optional<std::string>(std::size_t k, const std::filesystem::path& workspace)>
+        reset{};
+    // True: a step that left no program file still leaves an empty saved program directory, so
+    // a resume can start from it (suites). False: it leaves no saved program (chains).
+    bool keep_empty_saved = false;
+};
+
+// Runs steps first_step..count of `unit` in one workspace (<work>/<unit key with / replaced
+// by _>, made here with `start` as its program and removed at the end unless settings.keep).
+// After each step: the chain fields are set (after_reset is true from the step after one that
+// was not green), the program is saved (save_program), `reset` runs when the step is not green,
+// and the record goes to `sink`. Returns the reason the unit stopped early, as run_chain_unit.
+std::optional<std::string> run_unit_steps(const Planned& unit, std::size_t first_step,
+                                          bool after_reset, const ProgramFiles& start,
+                                          const UnitSteps& steps, const RunSettings& settings,
+                                          const StepSink& sink);
+
+// The steps 1..j that runs.jsonl records for the unit `key` (`<model>/<arm>/<id>`; a gap ends
+// the prefix) and what a resume needs of them.
+struct RecordedPrefix {
+    std::size_t steps = 0;     // j
+    bool after_reset = false;  // step j+1 is after_reset: some step of 1..j was not green
+    bool last_green = false;   // step j was green
+};
+RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key);
 
 }  // namespace azri::ai

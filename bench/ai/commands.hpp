@@ -11,9 +11,11 @@
 #include <map>
 #include <optional>
 #include <ostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include "chains.hpp"
 #include "lang.hpp"
@@ -218,5 +220,41 @@ int test_command(const TestOptions& options, std::ostream& out);
 // out, so without them the script is what it always was.
 std::string test_script(const std::filesystem::path& bench, Lang lang, ProgramForm form,
                         const Toolchain& tools);
+
+// ---- `exec` and run.sh (a suite step's workspace, suite_run.hpp) ----
+
+// The scratch directory of `exec` below `dir`: a dot name, like test_scratch_name, so its
+// copy and build products are never a program file, never judged and never saved.
+inline constexpr std::string_view exec_scratch_name = ".azri_ai_run";
+
+struct ExecOptions {
+    Lang lang = Lang::azri;
+    std::filesystem::path dir = ".";
+    Toolchain tools;
+    std::vector<std::string> args;  // the program's arguments, exactly as given after `--`
+};
+
+// Builds the session program of `dir` in the directory form (read_session_program) in a copy
+// at `dir`/.azri_ai_run with build() and `tools` (the judge's build and flags, sanitizers
+// included), then runs it (run_argv) with exactly `args` in the current directory, with an
+// empty stdin and case_timeout. Writes the program's stdout to `out` and its stderr to `err`
+// unchanged and returns its exit code. The copy is removed on every return path. A program
+// file that cannot be read prints `cannot read the program` to `err` and returns 2; without
+// main.<ext> or when the build fails it prints `build failed` and the build output (cut to
+// 8,000 bytes) to `out` and returns 1. A program that does not end within case_timeout is
+// stopped (`exec: the program did not end within 10 s and was stopped`, exit 124); one that
+// cannot start prints the reason (exit 127).
+int exec_command(const ExecOptions& options, std::ostream& out, std::ostream& err);
+
+// `azri_ai_bench exec --lang <l> [--dir .] [--azri <p>] [--cxx <p>] [--python <p>]
+// [--sanitize <list>] [-- <args>...]`: the options up to `--`, every word after it an argument
+// of the program. A usage error prints the reason and the exec usage to `err` and returns 2.
+int exec_main(std::span<const std::string_view> args, std::ostream& out, std::ostream& err);
+
+// The run.sh of a suite step's workspace: `#!/bin/sh` and one line
+// `exec '<bench>' exec --lang <l> --dir . [--azri '<p>'] [--cxx '<p>'] [--python '<p>']
+// [--sanitize <list>] -- "$@"`, the toolchain options written as test_script writes them, so
+// `bash run.sh <args>` builds as the judge builds and passes the args through unchanged.
+std::string run_script(const std::filesystem::path& bench, Lang lang, const Toolchain& tools);
 
 }  // namespace azri::ai

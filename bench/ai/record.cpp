@@ -46,6 +46,18 @@ Json round_json(const RoundRecord& round) {
     out.set("failed", std::move(failed));
     out.set("self_tests", Json::make_int(round.self_tests));
     out.set("denials", Json::make_int(round.denials));
+    if (round.suite_counts) {  // a round of a suite step (`run --suites`) only
+        const SuiteCounts& counts = *round.suite_counts;
+        Json suite = Json::make_object();
+        suite.set("passed", count_json(counts.passed));
+        suite.set("total", count_json(counts.total));
+        suite.set("core_passed", count_json(counts.core_passed));
+        suite.set("core_total", count_json(counts.core_total));
+        suite.set("carried_passed", count_json(counts.carried_passed));
+        suite.set("carried_total", count_json(counts.carried_total));
+        suite.set("skipped", count_json(counts.skipped));
+        out.set("suite_counts", std::move(suite));
+    }
     return out;
 }
 

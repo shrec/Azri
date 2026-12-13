@@ -1,10 +1,12 @@
-# Every tests/*.cpp but ai_suites_test.cpp belongs to azri_tests (globbed so parallel cards
-# never collide on one source list). The call-rule experiment's tests are gone (R1-3d); its
-# process-environment tests of the runner live in tests/ai_process_test.cpp.
-# ai_suites_test.cpp is the executable azri_suites_tests (below): its own main skips with
+# Every tests/*.cpp but ai_suites_test.cpp and ai_suite_run_test.cpp belongs to azri_tests
+# (globbed so parallel cards never collide on one source list). The call-rule experiment's
+# tests are gone (R1-3d); its process-environment tests of the runner live in
+# tests/ai_process_test.cpp. ai_suites_test.cpp and ai_suite_run_test.cpp are the executables
+# azri_suites_tests and azri_suite_run_tests (below): their own mains skip with
 # SKIP_RETURN_CODE when pytest is not importable, which doctest's main cannot do.
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suites_test\\.cpp$")
+list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suite_run_test\\.cpp$")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core azri_ai)
 target_compile_options(azri_tests PRIVATE ${AZRI_WARNING_OPTIONS})
@@ -45,6 +47,46 @@ if(AZRI_HAS_WC2Y_EXTENSIONS)
 endif()
 add_test(NAME azri_tests_suites COMMAND azri_suites_tests)
 set_tests_properties(azri_tests_suites PROPERTIES SKIP_RETURN_CODE 77)
+
+# azri_suite_run_tests: `run --suites` (tests/ai_suite_run_test.cpp, SCB-2), with the same
+# skipping main. It starts azri_ai_bench with azri_ai_fake_claude in place of claude, so both
+# are built first and their paths are compiled in. Its `suite run*` cases run pytest 14 times
+# on the 2-checkpoint fixture (13 rounds of `run --suites` and one judgement), and run.sh once
+# under bash. Its time is not measured yet; it is measured at review.
+# AZRI_TEST_BASH is the bash of that `bash run.sh` check: on Windows the bash of Git for Windows
+# next to git (never System32's WSL launcher, which cannot run a Windows path), elsewhere bash on
+# PATH. Not found: it is empty and that check fails with the reason.
+set(AZRI_TEST_BASH_PATH "")
+if(WIN32)
+  find_program(AZRI_TEST_GIT git)
+  if(AZRI_TEST_GIT)
+    get_filename_component(AZRI_TEST_GIT_DIR "${AZRI_TEST_GIT}" DIRECTORY)
+    find_program(AZRI_TEST_BASH bash
+      PATHS "${AZRI_TEST_GIT_DIR}/../bin" "${AZRI_TEST_GIT_DIR}/../../bin"
+      NO_DEFAULT_PATH)
+  endif()
+else()
+  find_program(AZRI_TEST_BASH bash)
+endif()
+if(AZRI_TEST_BASH)
+  set(AZRI_TEST_BASH_PATH "${AZRI_TEST_BASH}")
+endif()
+add_executable(azri_suite_run_tests ai_suite_run_test.cpp)
+target_link_libraries(azri_suite_run_tests PRIVATE azri_core azri_ai)
+target_compile_options(azri_suite_run_tests PRIVATE ${AZRI_WARNING_OPTIONS})
+target_compile_definitions(azri_suite_run_tests PRIVATE
+  AZRI_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+  AZRI_AI_BENCH_EXE="$<TARGET_FILE:azri_ai_bench>"
+  AZRI_AI_FAKE_CLAUDE="$<TARGET_FILE:azri_ai_fake_claude>"
+  AZRI_TEST_BASH="${AZRI_TEST_BASH_PATH}")
+add_dependencies(azri_suite_run_tests azri_ai_bench azri_ai_fake_claude)
+target_include_directories(azri_suite_run_tests SYSTEM PRIVATE
+  "${PROJECT_SOURCE_DIR}/third_party/doctest")
+if(AZRI_HAS_WC2Y_EXTENSIONS)
+  target_compile_options(azri_suite_run_tests PRIVATE -Wno-c2y-extensions)
+endif()
+add_test(NAME azri_tests_suite_run COMMAND azri_suite_run_tests)
+set_tests_properties(azri_tests_suite_run PROPERTIES SKIP_RETURN_CODE 77)
 
 # azri_tests runs in five shards, so `ctest -j` spreads it over cores and no quality
 # check reaches AIWorkHub's 300 s limit; each validate shard is its own quality check.

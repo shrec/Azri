@@ -62,6 +62,11 @@ BuildResult build(Lang lang, const std::filesystem::path& dir, const Toolchain& 
 std::vector<std::string> build_argv(Lang lang, const std::filesystem::path& dir,
                                     const Toolchain& tools);
 
+// The argv that runs the built program of `dir` with `args` (the run column above); a case
+// and `exec` (commands.hpp) run it.
+std::vector<std::string> run_argv(Lang lang, const std::filesystem::path& dir,
+                                  const Toolchain& tools, const std::vector<std::string>& args);
+
 struct CaseResult {
     std::string name;
     bool passed = false;
