@@ -33,13 +33,19 @@ def load_suite(suite_dir):
     """The fields this script uses: (source, commit, problem).
 
     azri_ai_bench judge checks the whole suite.json contract (bench/ai/suites.hpp); this
-    refuses only what would make the fetch itself wrong.
+    refuses only what would make the fetch itself wrong. A local suite (the key `local`)
+    lives in the source tree and has nothing to fetch, so it is refused first.
     """
     path = suite_dir / "suite.json"
     try:
         suite = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise FetchError(f"{path.as_posix()}: {error}") from error
+    if isinstance(suite, dict) and "local" in suite:
+        raise FetchError(
+            f"{path.as_posix()}: a local suite is read from the source tree"
+            f" ({suite['local']!r}) and never fetched"
+        )
     required = None
     if isinstance(suite, dict):
         required = sorted(key for key in suite if key not in OPTIONAL_KEYS)

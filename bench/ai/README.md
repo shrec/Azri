@@ -17,7 +17,8 @@ the published method, so the numbers can be compared with the published ones.
 
 ### suite.json
 
-`bench/ai/suites/<id>/suite.json` holds exactly these keys, and may hold `stdin`:
+`bench/ai/suites/<id>/suite.json` of a fetched suite holds exactly these keys, and may hold
+`stdin` (the local form is in "Local suites" below):
 
 ```json
 {
@@ -53,10 +54,50 @@ each come from the problem's `config.yaml` and `checkpoint_k.md` files at that c
 `etl_pipeline` reads its pipeline specification as JSON from stdin, and `log_query` takes
 `--log-file <path>` and `--query "<sql>"` and reads no stdin.
 
+### Local suites
+
+A suite of our own lives in the source tree, in SlopCodeBench's layout, and is never fetched
+(card OWN-1). Its suite.json has `local` in place of `source`, `commit` and `problem`: it
+holds exactly `id`, `local`, `command` and `steps`, and may hold `stdin`, with the same
+rules and refusals as above. The local form is chosen by the presence of `local`, so a
+`source`, `commit` or `problem` next to it is an unknown key.
+
+```json
+{
+  "id": "azri-objgraph",
+  "local": "bench/ai/problems/azri-objgraph",
+  "command": "objgraph",
+  "steps": 6,
+  "stdin": true
+}
+```
+
+- `local` is a directory of the source tree, relative to it: plain names joined by `/`
+  (`local '<text>' is not a relative path of plain names joined by /` otherwise). The
+  directory must exist; an absent one is a load error,
+  `local directory '<text>' does not exist`.
+- The judge reads the problem from `<source tree>/<local>/`, and `--data` is not used. The
+  fetched-data rule below does not apply, so a local suite is never `not fetched`.
+- A step can be listed in `steps` before its tests exist. Judging step k needs
+  `tests/conftest.py` and `tests/test_checkpoint_1..k.py` (with `--reference`, also
+  `solutions/checkpoint_k/<command>.py`). Without them the step is refused by name before
+  anything runs: `<id> step <k>: no <file>`, exit 2. `run --suites` records such a step with
+  status `error`.
+
+The tracked local suite is `azri-objgraph` (problem `bench/ai/problems/azri-objgraph`,
+command `objgraph`, 6 steps, `"stdin": true`). `objgraph` reads a command script on stdin and
+writes deterministic text, and each step forces one ownership or lifetime case: stale handles
+with id reuse, non-owning references with cycles, deletion during traversal and subtree
+moves, snapshots of cyclic graphs, watchers that delete nodes, and 200,000-command scripts.
+All six specs are written. Steps 1-3 have their tests and Python reference (standard library
+only); steps 4-6 get theirs with card OWN-2. The rationale is in
+`Docs/measurements/2026-12-07-p3.md`, section "Suite units".
+
 ### The data directory
 
-The data of a suite is `<data>/<commit>/<problem>/`. The default `<data>` is `out/suites` of
-the source tree, which git ignores. A suite counts as fetched when all of these exist:
+The data of a fetched suite is `<data>/<commit>/<problem>/`. The default `<data>` is
+`out/suites` of the source tree, which git ignores. A suite counts as fetched when all of
+these exist:
 
 - `tests/conftest.py`;
 - for every k in 1..steps: `checkpoint_k.md`, `tests/test_checkpoint_k.py` and
@@ -73,7 +114,9 @@ python bench/ai/fetch_suite.py bench/ai/suites/scb-circuit_eval [out/suites]
 ```
 
 It reads the six keys of suite.json and accepts the optional `stdin`, which the fetch does not
-use. It uses only the Python standard library and git, and it works in `<data>/<commit>`:
+use. A suite.json with `local` is refused first, with exit 1 (`a local suite is read from the
+source tree ('<local>') and never fetched`). It uses only the Python standard library and git,
+and it works in `<data>/<commit>`:
 
 - Without a `.git` there, it runs `git init` and `git remote add origin <source>`. A sparse
   checkout that is not set yet gets `git sparse-checkout set --cone <problem>`; otherwise the
@@ -247,8 +290,17 @@ checkpoints and an SCB-shaped conftest, under a path with a space. On it, it che
 - the load refusals (among them a `stdin` that is a number or a string) and the not-fetched
   message.
 
-It also loads the three tracked suites with their problem, command, steps and `stdin`, and a
-suite.json with `"stdin"` absent, `true` and `false`.
+It also loads the three tracked suites with their problem, command, steps and `stdin` (none of
+them local), and a suite.json with `"stdin"` absent, `true` and `false`.
+
+For the local form it loads the tracked `azri-objgraph` (its directory, command, 6 steps,
+`stdin` true, never `not fetched`) and judges its reference green on steps 1, 2 and 3. A fake
+local suite under `.scratch` (a path with a space, checkpoint 1 only, 2 steps) loads with
+`stdin` absent (false) and `true`, and is refused for a `stdin` of `1` and of `"yes"`, a
+`source` next to `local`, a missing key, a `local` that is not a string, `../x`, `/x`,
+`a/./b` or empty, and an absent directory. Its reference is judged green on step 1 from its
+directory without creating `--data`, and step 2 is refused as
+`echo-local step 2: no tests/test_checkpoint_2.py`.
 
 ctest `azri_tests_suite_run` (`tests/ai_suite_run_test.cpp`) drives `run --suites` with the
 fake claude over the same kind of problem. It checks four cases:

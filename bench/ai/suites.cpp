@@ -27,6 +27,9 @@ namespace {
 
 constexpr std::array<std::string_view, 6> suite_keys{"id",      "source",  "commit",
                                                      "problem", "command", "steps"};
+// The local form (OWN-1): `local` takes the place of source, commit and problem.
+constexpr std::array<std::string_view, 4> local_keys{"id", "local", "command", "steps"};
+constexpr std::string_view local_key = "local";
 constexpr std::string_view stdin_key = "stdin";  // the one optional key (a boolean)
 
 fs::path absolute_path(const fs::path& path) {
@@ -58,35 +61,104 @@ bool is_https_url(std::string_view text) {
            });
 }
 
-// Why `value` is not the suite.json of the directory `name`; nullopt (and `suite` filled)
-// when it is one.
-std::optional<std::string> suite_error(const Json& value, std::string_view name, Suite& suite) {
-    if (!value.is_object()) {
-        return "not a JSON object";
+// <source tree>/<local>: the problem directory of a local suite.
+fs::path local_problem_dir(std::string_view local) {
+    return utf8_path(AZRI_SOURCE_DIR) / utf8_path(local);
+}
+
+// Plain names (plain_file_name, and not `.`) joined by `/`: a directory inside the source tree,
+// never absolute and never above it.
+bool is_source_relative_dir(std::string_view text) {
+    std::size_t begin = 0;
+    while (true) {
+        const std::size_t end = text.find('/', begin);
+        const std::string_view part = text.substr(
+            begin, end == std::string_view::npos ? std::string_view::npos : end - begin);
+        if (part == "." || !plain_file_name(part)) {
+            return false;
+        }
+        if (end == std::string_view::npos) {
+            return true;
+        }
+        begin = end + 1;
     }
+}
+
+// Why the members of `value` are not exactly `keys` (stdin may be among them too); nullopt
+// when they are.
+std::optional<std::string> key_error(const Json& value, std::span<const std::string_view> keys) {
     for (const Json::Member& member : value.members()) {
-        if (std::find(suite_keys.begin(), suite_keys.end(), member.first) == suite_keys.end() &&
+        if (std::find(keys.begin(), keys.end(), member.first) == keys.end() &&
             member.first != stdin_key) {
             return "unknown key '" + member.first + "'";
         }
     }
-    for (const std::string_view key : suite_keys) {
+    for (const std::string_view key : keys) {
         if (value.find(key) == nullptr) {
             return "missing key '" + std::string(key) + "'";
         }
     }
-    const std::array<std::pair<std::string_view, std::string Suite::*>, 5> texts{
-        {{"id", &Suite::id},
-         {"source", &Suite::source},
-         {"commit", &Suite::commit},
-         {"problem", &Suite::problem},
-         {"command", &Suite::command}}};
-    for (const auto& [key, field] : texts) {
+    return std::nullopt;
+}
+
+using TextField = std::pair<std::string_view, std::string Suite::*>;
+
+// Reads the string keys `fields` of `value` into `suite`; the reason when one is not a string.
+std::optional<std::string> read_texts(const Json& value, std::span<const TextField> fields,
+                                      Suite& suite) {
+    for (const auto& [key, field] : fields) {
         const std::optional<std::string_view> text = value.find(key)->as_string();
         if (!text) {
             return "key '" + std::string(key) + "' is not a string";
         }
         suite.*field = std::string(*text);
+    }
+    return std::nullopt;
+}
+
+// Why where the data comes from is malformed: source, commit and problem of a fetched suite,
+// or local of a local one (its existence is checked last).
+std::optional<std::string> origin_error(const Suite& suite, bool local) {
+    if (local) {
+        if (!is_source_relative_dir(suite.local)) {
+            return "local '" + suite.local + "' is not a relative path of plain names joined by /";
+        }
+        return std::nullopt;
+    }
+    if (!is_https_url(suite.source)) {
+        return "source '" + suite.source + "' is not an https URL";
+    }
+    if (!is_commit(suite.commit)) {
+        return "commit '" + suite.commit + "' is not 40 lowercase hex digits";
+    }
+    if (!plain_file_name(suite.problem)) {
+        return "problem '" + suite.problem + "' is not a plain name";
+    }
+    return std::nullopt;
+}
+
+// Why `value` is not the suite.json of the directory `name`; nullopt (and `suite` filled)
+// when it is one. The key "local" selects the local form.
+std::optional<std::string> suite_error(const Json& value, std::string_view name, Suite& suite) {
+    if (!value.is_object()) {
+        return "not a JSON object";
+    }
+    const bool local = value.find(local_key) != nullptr;
+    const std::array<TextField, 5> fetched_texts{{{"id", &Suite::id},
+                                                  {"source", &Suite::source},
+                                                  {"commit", &Suite::commit},
+                                                  {"problem", &Suite::problem},
+                                                  {"command", &Suite::command}}};
+    const std::array<TextField, 3> local_texts{
+        {{"id", &Suite::id}, {"local", &Suite::local}, {"command", &Suite::command}}};
+    std::optional<std::string> reason =
+        local ? key_error(value, local_keys) : key_error(value, suite_keys);
+    if (!reason) {
+        reason = local ? read_texts(value, local_texts, suite)
+                       : read_texts(value, fetched_texts, suite);
+    }
+    if (reason) {
+        return reason;
     }
     const std::optional<std::int64_t> steps = value.find("steps")->as_int64();
     if (!steps) {
@@ -102,14 +174,8 @@ std::optional<std::string> suite_error(const Json& value, std::string_view name,
     if (suite.id != name) {
         return "id '" + suite.id + "' is not the directory name '" + std::string(name) + "'";
     }
-    if (!is_https_url(suite.source)) {
-        return "source '" + suite.source + "' is not an https URL";
-    }
-    if (!is_commit(suite.commit)) {
-        return "commit '" + suite.commit + "' is not 40 lowercase hex digits";
-    }
-    if (!plain_file_name(suite.problem)) {
-        return "problem '" + suite.problem + "' is not a plain name";
+    if (std::optional<std::string> origin = origin_error(suite, local)) {
+        return origin;
     }
     if (!plain_file_name(suite.command)) {
         return "command '" + suite.command + "' is not a plain name";
@@ -119,6 +185,10 @@ std::optional<std::string> suite_error(const Json& value, std::string_view name,
                std::to_string(max_suite_steps);
     }
     suite.steps = static_cast<std::size_t>(*steps);
+    std::error_code ignored;
+    if (local && !fs::is_directory(local_problem_dir(suite.local), ignored)) {
+        return "local directory '" + suite.local + "' does not exist";
+    }
     return std::nullopt;
 }
 
@@ -320,6 +390,33 @@ std::optional<std::string> read_judge_line(const Json& line, const JudgeRequest&
     return std::nullopt;
 }
 
+// For a local suite, the first file that judging the step needs and that is missing, relative
+// and with `/`: tests/conftest.py, tests/test_checkpoint_1..k.py and, for the reference,
+// solutions/checkpoint_k/<command>.py. nullopt for a fetched suite: missing_suite_file covers
+// it.
+std::optional<std::string> missing_local_step_file(const JudgeRequest& request) {
+    const Suite& suite = request.suite;
+    if (suite.local.empty()) {
+        return std::nullopt;
+    }
+    std::vector<std::string> needed{"tests/conftest.py"};
+    for (std::size_t step = 1; step <= request.step; ++step) {
+        needed.push_back("tests/test_checkpoint_" + std::to_string(step) + ".py");
+    }
+    if (request.reference) {
+        needed.push_back("solutions/checkpoint_" + std::to_string(request.step) + "/" +
+                         suite.command + ".py");
+    }
+    const fs::path dir = local_problem_dir(suite.local);
+    std::error_code ignored;
+    for (const std::string& name : needed) {
+        if (!fs::is_regular_file(dir / utf8_path(name), ignored)) {
+            return name;
+        }
+    }
+    return std::nullopt;
+}
+
 // The refusals before anything runs; true (and `judgement` set) when one applies.
 bool refuse(const JudgeRequest& request, SuiteJudgement& judgement) {
     const Suite& suite = request.suite;
@@ -332,6 +429,11 @@ bool refuse(const JudgeRequest& request, SuiteJudgement& judgement) {
     if (missing_suite_file(suite, request.data)) {
         judgement.failure = JudgeFailure::not_fetched;
         judgement.error = not_fetched_message(suite, request.data);
+        return true;
+    }
+    if (const std::optional<std::string> missing = missing_local_step_file(request)) {
+        judgement.failure = JudgeFailure::refused;
+        judgement.error = suite.id + " step " + std::to_string(request.step) + ": no " + *missing;
         return true;
     }
     if (request.tools.python.empty()) {
@@ -444,10 +546,16 @@ std::optional<Suite> load_suite(const fs::path& dir, std::string& error) {
 }
 
 fs::path suite_problem_dir(const Suite& suite, const fs::path& data) {
+    if (!suite.local.empty()) {
+        return local_problem_dir(suite.local);
+    }
     return data / utf8_path(suite.commit) / utf8_path(suite.problem);
 }
 
 std::optional<fs::path> missing_suite_file(const Suite& suite, const fs::path& data) {
+    if (!suite.local.empty()) {
+        return std::nullopt;  // a local suite is never fetched
+    }
     const fs::path problem = suite_problem_dir(suite, data);
     std::vector<fs::path> needed{problem / "tests" / "conftest.py"};
     for (std::size_t step = 1; step <= suite.steps; ++step) {

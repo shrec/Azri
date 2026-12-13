@@ -3,8 +3,10 @@
 // environment, the command line, and real judgements of a fake fetched problem "echo" (2
 // checkpoints, an SCB-shaped conftest) by its reference, by a python program with a carried
 // failure, by a cpp program with a use-after-free with and without --sanitize address, and
-// of a collection error. Every path the judge uses holds a space. Files live under
-// `.scratch/ai_suites_test-*` of the source tree, removed when each case ends.
+// of a collection error. The local form (OWN-1): the tracked azri-objgraph suite and its
+// reference on steps 1-3, a fake local suite's load, refusals and judgement. Every path the
+// judge uses holds a space. Files live under `.scratch/ai_suites_test-*` of the source tree,
+// removed when each case ends.
 //
 // This file is its own executable (azri_suites_tests, ctest azri_tests_suites). Its main runs
 // the `suites judge*` cases only when `<python> -c "import pytest"` works; otherwise it prints
@@ -212,6 +214,49 @@ azri::ai::JudgeRequest judge_request(const Fixture& fixture, std::size_t step) {
     return request;
 }
 
+// A local-form suite.json of "echo-local" (2 steps): `local` is the raw JSON of its value and
+// `extra` goes before the closing brace.
+std::string local_text(std::string_view local, std::string_view extra = "") {
+    return "{\"id\": \"echo-local\", \"local\": " + std::string(local) +
+           ", \"command\": \"echoer\", \"steps\": 2" + std::string(extra) + "}\n";
+}
+
+// The local suite "echo-local": its problem directory lies in the source tree (as a local
+// suite's must), under a path with a space, and holds checkpoint 1 only.
+struct LocalFixture {
+    azri_test::ScratchDir scratch{"ai_suites_test"};
+    fs::path root = scratch.path() / "with space";
+    fs::path suite_dir = root / "suites" / "echo-local";
+    fs::path problem = root / "echo problem";
+    fs::path eval = root / "eval dir";
+    std::string local = slash(problem.lexically_relative(fs::path(AZRI_SOURCE_DIR)));
+
+    LocalFixture() {
+        write(problem / "tests" / "conftest.py", conftest);
+        write(problem / "tests" / "test_checkpoint_1.py", tests_1);
+        write(problem / "checkpoint_1.md", "# Checkpoint 1\n");
+        write(problem / "solutions" / "checkpoint_1" / "echoer.py", echoer_1);
+        write(suite_dir / "suite.json", local_text(quoted()));
+    }
+    std::string quoted() const { return "\"" + local + "\""; }
+};
+
+// The reference of step `step` of the local suite in `suite_dir`, judged in `eval`.
+azri::ai::JudgeRequest local_request(const fs::path& suite_dir, const fs::path& eval,
+                                     std::size_t step) {
+    std::string error;
+    const std::optional<azri::ai::Suite> suite = azri::ai::load_suite(suite_dir, error);
+    INFO(error);
+    REQUIRE(suite.has_value());
+    azri::ai::JudgeRequest request;
+    request.suite = *suite;
+    request.step = step;
+    request.reference = true;
+    request.eval_dir = eval;
+    request.tools = azri::ai::default_toolchain();
+    return request;
+}
+
 // Every entry below `dir`, relative and sorted.
 std::vector<std::string> tree(const fs::path& dir) {
     std::vector<std::string> entries;
@@ -317,6 +362,7 @@ TEST_CASE("suites load the tracked SlopCodeBench suites") {
         CHECK(suite->command == expected.command);
         CHECK(suite->steps == expected.steps);
         CHECK(suite->reads_stdin == expected.reads_stdin);
+        CHECK(suite->local.empty());
     }
 }
 
@@ -633,6 +679,105 @@ TEST_CASE("suites judge a collection error as a harness error, never as a progra
     CHECK(output.out.empty());
     CHECK(output.err.starts_with("harness error: pytest exited 2\n"));
     CHECK_FALSE(fs::exists(fixture.scratch_dir));
+}
+
+TEST_CASE("suites load the tracked local azri-objgraph suite") {
+    std::string error;
+    const std::optional<azri::ai::Suite> suite = azri::ai::load_suite(
+        azri::ai::utf8_path(AZRI_SOURCE_DIR "/bench/ai/suites/azri-objgraph"), error);
+    INFO(error);
+    REQUIRE(suite.has_value());
+    CHECK(suite->id == "azri-objgraph");
+    CHECK(suite->local == "bench/ai/problems/azri-objgraph");
+    CHECK(suite->command == "objgraph");
+    CHECK(suite->steps == 6);
+    CHECK(suite->reads_stdin);
+    CHECK((suite->source.empty() && suite->commit.empty() && suite->problem.empty()));
+    const fs::path unused = "no data";
+    CHECK(slash(azri::ai::suite_problem_dir(*suite, unused)) ==
+          slash(fs::path(AZRI_SOURCE_DIR) / "bench" / "ai" / "problems" / "azri-objgraph"));
+    CHECK_FALSE(azri::ai::missing_suite_file(*suite, unused).has_value());
+}
+
+TEST_CASE("suites load a local suite.json and refuse its shape violations") {
+    const LocalFixture fixture;
+    const fs::path file = fixture.suite_dir / "suite.json";
+    const std::string where = slash(file) + ": ";
+    std::string error;
+    const std::optional<azri::ai::Suite> absent = azri::ai::load_suite(fixture.suite_dir, error);
+    INFO(error);
+    REQUIRE(absent.has_value());
+    CHECK(absent->local == fixture.local);
+    CHECK(absent->command == "echoer");
+    CHECK(absent->steps == 2);
+    CHECK_FALSE(absent->reads_stdin);  // "stdin" absent
+    CHECK(slash(azri::ai::suite_problem_dir(*absent, fixture.root / "no data")) ==
+          slash(fixture.problem));
+    CHECK_FALSE(azri::ai::missing_suite_file(*absent, fixture.root / "no data").has_value());
+    write(file, local_text(fixture.quoted(), ", \"stdin\": true"));
+    const std::optional<azri::ai::Suite> given = azri::ai::load_suite(fixture.suite_dir, error);
+    REQUIRE(given.has_value());
+    CHECK(given->reads_stdin);
+
+    const auto not_relative = [](std::string_view text) {
+        return "local '" + std::string(text) +
+               "' is not a relative path of plain names joined by /";
+    };
+    const std::vector<std::pair<std::string, std::string>> refused{
+        {local_text(fixture.quoted(), ", \"stdin\": 1"), "key 'stdin' is not a boolean"},
+        {local_text(fixture.quoted(), ", \"stdin\": \"yes\""), "key 'stdin' is not a boolean"},
+        {local_text(fixture.quoted(), ", \"source\": \"https://example.invalid/echo\""),
+         "unknown key 'source'"},
+        {"{\"id\": \"echo-local\", \"local\": \"x\", \"steps\": 2}\n", "missing key 'command'"},
+        {local_text("3"), "key 'local' is not a string"},
+        {local_text("\"../x\""), not_relative("../x")},
+        {local_text("\"/x\""), not_relative("/x")},
+        {local_text("\"a/./b\""), not_relative("a/./b")},
+        {local_text("\"\""), not_relative("")},
+        {local_text("\"bench/ai/no such problem\""),
+         "local directory 'bench/ai/no such problem' does not exist"},
+    };
+    for (const auto& [text, reason] : refused) {
+        INFO(text);
+        write(file, text);
+        error.clear();
+        CHECK_FALSE(azri::ai::load_suite(fixture.suite_dir, error).has_value());
+        CHECK(error == where + reason);
+    }
+}
+
+TEST_CASE("suites judge a local suite from its directory and refuse a step without its tests") {
+    const LocalFixture fixture;
+    const std::vector<std::string> before = tree(fixture.problem);
+    azri::ai::JudgeRequest request = local_request(fixture.suite_dir, fixture.eval, 1);
+    request.data = fixture.root / "no data";  // a local suite never reads it
+    const azri::ai::SuiteJudgement judgement = azri::ai::judge_suite(request);
+    INFO(judgement.error);
+    REQUIRE(judgement.failure == JudgeFailure::none);
+    CHECK(judgement.evaluation.results.size() == 2);
+    CHECK(judgement.evaluation.passed == 2);
+    CHECK(tree(fixture.problem) == before);
+    CHECK_FALSE(fs::exists(request.data));
+
+    request.step = 2;  // within the suite's 2 steps, but test_checkpoint_2.py is not written
+    const azri::ai::SuiteJudgement missing = azri::ai::judge_suite(request);
+    CHECK(missing.failure == JudgeFailure::refused);
+    CHECK(missing.error == "echo-local step 2: no tests/test_checkpoint_2.py");
+}
+
+TEST_CASE("suites judge the azri-objgraph reference green on steps 1-3") {
+    const azri_test::ScratchDir scratch("ai_suites_test");
+    const fs::path suite_dir =
+        azri::ai::utf8_path(AZRI_SOURCE_DIR "/bench/ai/suites/azri-objgraph");
+    for (std::size_t step = 1; step <= 3; ++step) {
+        INFO("step " << step);
+        const azri::ai::SuiteJudgement judgement =
+            azri::ai::judge_suite(local_request(suite_dir, scratch.path() / "eval dir", step));
+        INFO(judgement.error);
+        REQUIRE(judgement.failure == JudgeFailure::none);
+        CHECK_FALSE(judgement.evaluation.results.empty());
+        CHECK(failing_names(judgement).empty());
+    }
 }
 
 int main(int argc, char** argv) {

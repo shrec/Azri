@@ -7,16 +7,21 @@
 // tests/test_checkpoint_1..k.py, so the tests of every earlier step are the regression
 // ("carried") tests of step k, as the published method does.
 //
-// suite.json holds exactly {"id", "source", "commit", "problem", "command", "steps"} and may
-// hold "stdin": id is the name of its directory, source an https URL, commit 40 lowercase hex
-// digits, problem and command plain names (plain_file_name of cases.hpp), steps an integer
-// 1..max_suite_steps, and stdin a boolean (default false; true: the program reads standard
-// input, and the first message of a step says how to feed it through run.sh).
-// Every refusal is "<path>: <reason>".
+// suite.json has one of two forms, and either may hold "stdin":
+// - fetched: exactly {"id", "source", "commit", "problem", "command", "steps"}; source is an
+//   https URL, commit 40 lowercase hex digits, problem a plain name;
+// - local (card OWN-1): exactly {"id", "local", "command", "steps"}; local is a directory of
+//   the source tree, given relative to it as plain names joined by `/`, that must exist.
+// In both, id is the name of its directory, command a plain name (plain_file_name of
+// cases.hpp), steps an integer 1..max_suite_steps, and stdin a boolean (default false; true:
+// the program reads standard input, and the first message of a step says how to feed it
+// through run.sh). Every refusal is "<path>: <reason>".
 //
-// The data of a suite is <data>/<commit>/<problem>/ (bench/ai/fetch_suite.py fetches it). It
-// is fetched when tests/conftest.py exists and, for every k in 1..steps, checkpoint_k.md,
-// tests/test_checkpoint_k.py and solutions/checkpoint_k/<command>.py exist.
+// The data of a fetched suite is <data>/<commit>/<problem>/ (bench/ai/fetch_suite.py fetches
+// it). It is fetched when tests/conftest.py exists and, for every k in 1..steps,
+// checkpoint_k.md, tests/test_checkpoint_k.py and solutions/checkpoint_k/<command>.py exist.
+// A local suite is judged from <source tree>/<local> and never fetched; judge_suite refuses a
+// step of it whose tests (or, for the reference, solution) are not there yet, by name.
 
 #include <chrono>
 #include <cstddef>
@@ -46,9 +51,10 @@ inline constexpr std::size_t max_program_entries = 10000;
 
 struct Suite {
     std::filesystem::path dir;  // the directory holding suite.json
-    std::string id, source, commit, problem, command;
+    std::string id, source, commit, problem, command;  // source, commit, problem: fetched form
     std::size_t steps = 0;
     bool reads_stdin = false;  // suite.json's optional "stdin": the program reads standard input
+    std::string local;  // the local form's directory, relative to the source tree; empty: fetched
 };
 
 // The UTF-8 text of `path` with `/` separators on every platform.
@@ -57,11 +63,11 @@ std::string slash_path(const std::filesystem::path& path);
 // Reads and checks <dir>/suite.json; nullopt with "<path>: <reason>" in `error` on a refusal.
 std::optional<Suite> load_suite(const std::filesystem::path& dir, std::string& error);
 
-// <data>/<commit>/<problem>
+// <data>/<commit>/<problem>; for a local suite <source tree>/<local>, and `data` is not used.
 std::filesystem::path suite_problem_dir(const Suite& suite, const std::filesystem::path& data);
 
 // The first file of the fetched-data rule (above) that is not a regular file; nullopt when the
-// suite is fetched.
+// suite is fetched, and always for a local suite (it is never fetched).
 std::optional<std::filesystem::path> missing_suite_file(const Suite& suite,
                                                         const std::filesystem::path& data);
 

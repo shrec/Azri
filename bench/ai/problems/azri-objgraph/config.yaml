@@ -1,0 +1,27 @@
+# azri-objgraph: an object-graph engine that forces ownership and lifetime work, laid out
+# like a SlopCodeBench problem and judged by `azri_ai_bench judge` from this directory (the
+# local suite bench/ai/suites/azri-objgraph). The tests of checkpoints 4-6 and their
+# reference solutions come with card OWN-2.
+name: azri-objgraph
+entry_file: objgraph
+input: stdin
+timeout: 10
+checkpoints:
+  - name: checkpoint_1
+    spec: checkpoint_1.md
+    topic: an owning tree; handles that go stale, also after their id is reused
+  - name: checkpoint_2
+    spec: checkpoint_2.md
+    topic: non-owning references with cycles, cleared when their target is deleted
+  - name: checkpoint_3
+    spec: checkpoint_3.md
+    topic: subtree moves with a cycle check; prune that deletes during a pre-order walk
+  - name: checkpoint_4
+    spec: checkpoint_4.md
+    topic: snapshot and restore of the whole cyclic graph; handles stale after a restore
+  - name: checkpoint_5
+    spec: checkpoint_5.md
+    topic: watchers whose commands may delete nodes, the watched node included
+  - name: checkpoint_6
+    spec: checkpoint_6.md
+    topic: scripts of up to 200,000 commands; the reference within 1.5 s per test
