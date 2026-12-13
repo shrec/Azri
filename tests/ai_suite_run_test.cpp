@@ -1,6 +1,6 @@
 // Tests of `run --suites` (bench/ai/suite_run.hpp, card SCB-2): the suite limits and the
 // run.sh rule of the claude argv, the first and repair messages, the refusals before any run,
-// run.sh and `exec`, and `azri_ai_bench run --suites` end to end with the fake claude
+// run.sh and `exec` with stdin, and `azri_ai_bench run --suites` end to end with the fake claude
 // (azri_ai_fake_claude with AZRI_AI_FAKE_STEPS) over a fake fetched 2-checkpoint problem
 // "echo" in the shape of tests/ai_suites_test.cpp:
 //   (a) fake-a: step 1 is green in round 1; step 2 breaks a checkpoint-1 test in round 1 and
@@ -257,11 +257,11 @@ struct Output {
 };
 
 Output bench(const std::vector<std::string>& args, const azri::ai::Environment& environment = {},
-             const fs::path& cwd = {}) {
+             const fs::path& cwd = {}, std::string_view input = {}) {
     std::vector<std::string> argv{AZRI_AI_BENCH_EXE};
     argv.insert(argv.end(), args.begin(), args.end());
     const azri::ai::ProcessResult result =
-        azri::ai::run_process(argv, cwd, {}, std::chrono::minutes(10), environment);
+        azri::ai::run_process(argv, cwd, input, std::chrono::minutes(10), environment);
     return Output{result.exit_code, azri::ai::normalize_newlines(result.out),
                   azri::ai::normalize_newlines(result.err), result.out};
 }
@@ -410,6 +410,13 @@ TEST_CASE("suite messages put the fixed part after checkpoint_k.md and keep the 
     const azri::ai::Suite suite = fixture.suite();
     CHECK(azri::ai::suite_first_message(Arm::python, suite, 2, "# Checkpoint 2\n", "unused") ==
           "# Checkpoint 2\n\n" + fixed_part_2 + "\n" + text_tool_line);
+    // A suite whose program reads stdin adds one sentence at the end of the fixed part, only.
+    azri::ai::Suite reading = suite;
+    reading.reads_stdin = true;
+    CHECK(azri::ai::suite_first_message(Arm::python, reading, 2, "# Checkpoint 2\n", "unused") ==
+          "# Checkpoint 2\n\n" + fixed_part_2.substr(0, fixed_part_2.size() - 1) +
+              " The program reads standard input: feed it with `bash run.sh <args> < <file>`.\n\n" +
+              text_tool_line);
 
     // An AZRI arm: the reference part of every first message comes first, byte for byte.
     const std::string reference_part =
@@ -731,6 +738,37 @@ TEST_CASE("suite run.sh builds the workspace program and passes its args, output
     CHECK(missing.code == 1);
     CHECK(missing.out == "build failed\nno main.py in the workspace\n");
     CHECK_FALSE(fs::exists(workspace / std::string(azri::ai::exec_scratch_name)));
+}
+
+TEST_CASE("suite run.sh passes its standard input through byte for byte, or an empty one") {
+    const Fixture fixture;
+    const fs::path workspace = fixture.root / "stdin workspace";
+    write(workspace / "main.py", "import sys\n\nprint(sys.stdin.buffer.read().hex())\n");
+    const azri::ai::Toolchain tools = azri::ai::default_toolchain();
+    write(workspace / "run.sh", azri::ai::run_script(AZRI_AI_BENCH_EXE, Lang::python, tools));
+    const std::vector<std::string> exec_args{
+        "exec", "--lang", "python", "--dir", ".", "--python", azri::ai::path_utf8(tools.python)};
+    // CR LF and a Ctrl-Z (0x1A) with a byte after it: a text-mode stdin on Windows would read
+    // the CR LF as LF and stop at the Ctrl-Z.
+    const std::string input = std::string("a\r\nb\x1a") + "c\n";
+    const std::string hex = "610d0a621a630a\n";
+    const Output piped = bench(exec_args, {}, workspace, input);
+    CHECK(piped.code == 0);
+    CHECK(piped.out == hex);
+    const Output empty = bench(exec_args, {}, workspace);  // an empty stdin, as before
+    CHECK(empty.code == 0);
+    CHECK(empty.out == "\n");
+    CHECK_FALSE(fs::exists(workspace / std::string(azri::ai::exec_scratch_name)));
+    const std::string bash = AZRI_TEST_BASH;
+    if (bash.empty()) {
+        FAIL_CHECK("no bash was found at configure time (AZRI_TEST_BASH)");
+        return;
+    }
+    const azri::ai::ProcessResult shell =
+        azri::ai::run_process({bash, "run.sh"}, workspace, input, std::chrono::minutes(10));
+    INFO(shell.err);
+    CHECK(shell.exit_code == 0);
+    CHECK(azri::ai::normalize_newlines(shell.out) == hex);
 }
 
 int main(int argc, char** argv) {

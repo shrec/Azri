@@ -31,16 +31,22 @@ std::string_view run_text(Lang lang) {
                : "azri run main.azr";
 }
 
-// The fixed suite part of the first message of step k.
+// The fixed suite part of the first message of step k: one line, with the stdin sentence only
+// when the suite's program reads standard input (Suite::reads_stdin).
 std::string suite_part(Lang lang, const Suite& suite, std::size_t k) {
-    return "This is part " + std::to_string(k) + " of " + std::to_string(suite.steps) +
-           " of one program. The spec calls the program `" + suite.command +
-           "`: your program is " + std::string(source_name(lang)) +
-           " in the current directory, run as " + std::string(run_text(lang)) +
-           ". Keep every file of the program directly in this directory (no subdirectories). "
-           "Earlier parts are already in this directory. Keep them working: the tests of every "
-           "earlier part are run again. Hidden tests judge the program; there are none to run "
-           "here. Run your program with `bash run.sh <args>` (it builds the program first).\n";
+    std::string part =
+        "This is part " + std::to_string(k) + " of " + std::to_string(suite.steps) +
+        " of one program. The spec calls the program `" + suite.command +
+        "`: your program is " + std::string(source_name(lang)) +
+        " in the current directory, run as " + std::string(run_text(lang)) +
+        ". Keep every file of the program directly in this directory (no subdirectories). "
+        "Earlier parts are already in this directory. Keep them working: the tests of every "
+        "earlier part are run again. Hidden tests judge the program; there are none to run "
+        "here. Run your program with `bash run.sh <args>` (it builds the program first).";
+    if (suite.reads_stdin) {
+        part += " The program reads standard input: feed it with `bash run.sh <args> < <file>`.";
+    }
+    return part + "\n";
 }
 
 // One failing test of the repair message.

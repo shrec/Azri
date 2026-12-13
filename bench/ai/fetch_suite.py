@@ -21,6 +21,7 @@ from pathlib import Path
 USAGE = "usage: python bench/ai/fetch_suite.py <suite dir> [<data>]"
 DEFAULT_DATA = Path(__file__).resolve().parents[2] / "out" / "suites"
 KEYS = ("id", "source", "commit", "problem", "command", "steps")
+OPTIONAL_KEYS = ("stdin",)  # suite.json may hold it; the fetch does not use it
 HEX = frozenset("0123456789abcdef")
 
 
@@ -39,8 +40,14 @@ def load_suite(suite_dir):
         suite = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise FetchError(f"{path.as_posix()}: {error}") from error
-    if not isinstance(suite, dict) or sorted(suite) != sorted(KEYS):
-        raise FetchError(f"{path.as_posix()}: needs exactly the keys {', '.join(KEYS)}")
+    required = None
+    if isinstance(suite, dict):
+        required = sorted(key for key in suite if key not in OPTIONAL_KEYS)
+    if required != sorted(KEYS):
+        raise FetchError(
+            f"{path.as_posix()}: needs exactly the keys {', '.join(KEYS)}"
+            f" (and optionally {', '.join(OPTIONAL_KEYS)})"
+        )
     source, commit, problem = suite["source"], suite["commit"], suite["problem"]
     if not isinstance(source, str) or not source.startswith("https://"):
         raise FetchError(f"{path.as_posix()}: source is not an https URL")

@@ -1,6 +1,7 @@
 // `azri_ai_bench exec` (commands.hpp): the program runner behind the run.sh of a suite step's
 // workspace (suite_run.hpp). It builds the workspace program as the judge builds it, in a dot
-// directory that is never part of the program, and runs it with the given arguments.
+// directory that is never part of the program, and runs it with the given arguments and its
+// own standard input, passed through byte for byte.
 
 #include <algorithm>
 #include <array>
@@ -99,15 +100,39 @@ std::optional<std::string> read_exec_options(std::span<const std::string_view> a
     return sanitize == values.end() ? std::nullopt : sanitize_list_error(sanitize->second);
 }
 
-// The program's bytes pass through unchanged: on Windows stdout and stderr leave text mode,
-// which would write every LF as CR LF. Elsewhere there is no text mode and nothing changes.
+// The program's bytes pass through unchanged: on Windows stdin, stdout and stderr leave text
+// mode, which would read CR LF as LF and stop reading at a Ctrl-Z (0x1A) byte, and would write
+// every LF as CR LF. A stdin without a file descriptor (_fileno < 0: none was given) is left
+// alone, since _setmode on it would end the process; it reads as empty. Elsewhere there is no
+// text mode and nothing changes.
 void binary_standard_streams() {
 #if defined(_WIN32)
     std::fflush(stdout);
     std::fflush(stderr);
     (void)_setmode(_fileno(stdout), _O_BINARY);
     (void)_setmode(_fileno(stderr), _O_BINARY);
+    const int input = _fileno(stdin);
+    if (input >= 0) {
+        (void)_setmode(input, _O_BINARY);
+    }
 #endif
+}
+
+// Everything on stdin up to its end; nullopt when it holds more than max_exec_input bytes. A
+// closed stdin, or one that fails to read, ends the input there (an empty one when at once).
+std::optional<std::string> read_standard_input() {
+    std::string input;
+    std::array<char, 65536> buffer{};
+    for (;;) {
+        const std::size_t got = std::fread(buffer.data(), 1, buffer.size(), stdin);
+        if (got == 0) {
+            return input;
+        }
+        if (got > max_exec_input - input.size()) {
+            return std::nullopt;
+        }
+        input.append(buffer.data(), got);
+    }
 }
 
 void write_bytes(std::ostream& stream, const std::string& bytes) {
@@ -154,8 +179,8 @@ int exec_command(const ExecOptions& options, std::ostream& out, std::ostream& er
         return 1;
     }
     const ProcessResult run =
-        run_process(run_argv(options.lang, scratch.path(), options.tools, options.args), {}, {},
-                    case_timeout, options.tools.environment);
+        run_process(run_argv(options.lang, scratch.path(), options.tools, options.args), {},
+                    options.input, case_timeout, options.tools.environment);
     if (run.timed_out) {
         write_bytes(out, run.out);
         write_bytes(err, run.err);
@@ -191,6 +216,12 @@ int exec_main(std::span<const std::string_view> args, std::ostream& out, std::os
     options.dir = utf8_path(dir == values.end() ? std::string(".") : dir->second);
     options.tools = command_toolchain(values);
     binary_standard_streams();
+    std::optional<std::string> input = read_standard_input();
+    if (!input) {
+        err << "exec: standard input is over " << max_exec_input << " bytes\n";
+        return 2;
+    }
+    options.input = std::move(*input);
     return exec_command(options, out, err);
 }
 

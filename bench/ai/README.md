@@ -17,7 +17,7 @@ the published method, so the numbers can be compared with the published ones.
 
 ### suite.json
 
-`bench/ai/suites/<id>/suite.json` holds exactly these keys:
+`bench/ai/suites/<id>/suite.json` holds exactly these keys, and may hold `stdin`:
 
 ```json
 {
@@ -35,8 +35,23 @@ the published method, so the numbers can be compared with the published ones.
 - `commit` is 40 lowercase hex digits.
 - `problem` and `command` are plain names: not empty, with no `/`, `\`, `:` or `..`.
 - `steps` is an integer from 1 to 16.
+- `stdin` is optional and a boolean (`key 'stdin' is not a boolean` otherwise); absent means
+  false. `true` says the program reads standard input, and the first message of each step
+  then says how to feed it through `run.sh` (see "run --suites").
 
 Any other shape is refused as `<path>: <reason>` (`bench/ai/suites.cpp`, `load_suite`).
+
+The tracked suites, all of SlopCodeBench at the commit above. The command and step count of
+each come from the problem's `config.yaml` and `checkpoint_k.md` files at that commit:
+
+| suite | problem | command | steps | stdin |
+|---|---|---|---|---|
+| `scb-circuit_eval` | `circuit_eval` | `circopt` | 8 | no |
+| `scb-etl_pipeline` | `etl_pipeline` | `etl_pipeline` | 5 | yes |
+| `scb-log_query` | `log_query` | `logql` | 5 | no |
+
+`etl_pipeline` reads its pipeline specification as JSON from stdin, and `log_query` takes
+`--log-file <path>` and `--query "<sql>"` and reads no stdin.
 
 ### The data directory
 
@@ -57,7 +72,8 @@ Nothing is fetched at configure or build time.
 python bench/ai/fetch_suite.py bench/ai/suites/scb-circuit_eval [out/suites]
 ```
 
-It uses only the Python standard library and git, and it works in `<data>/<commit>`:
+It reads the six keys of suite.json and accepts the optional `stdin`, which the fetch does not
+use. It uses only the Python standard library and git, and it works in `<data>/<commit>`:
 
 - Without a `.git` there, it runs `git init` and `git remote add origin <source>`. A sparse
   checkout that is not set yet gets `git sparse-checkout set --cone <problem>`; otherwise the
@@ -179,17 +195,27 @@ section "Suite units" of `Docs/measurements/2026-12-07-p3.md`; the code is `suit
   workspace program as the judge does (directory form, `build()`, the run's toolchain and
   sanitizers) in `.azri_ai_run` of the workspace, which is never a program file and is
   removed afterwards. A failed build prints `build failed` and the build output and exits 1.
-  Otherwise it runs the program with exactly the given args in the current directory, with
-  an empty stdin and the 10 s case limit, and passes stdout, stderr and the exit code
-  through.
+  Otherwise it runs the program with exactly the given args in the current directory and the
+  10 s case limit, and passes stdout, stderr and the exit code through.
+- `exec` passes its own standard input to the program, byte for byte: `bash run.sh <args> <
+  <file>` feeds the program the file. On Windows exec's stdin is switched to binary first, as
+  its stdout and stderr are, so CR LF stays CR LF and a Ctrl-Z (0x1A) byte does not end the
+  input. An empty or closed stdin gives the program an empty stdin, as before. exec reads its
+  stdin to the end before it builds, so a stdin that is never closed blocks exec itself (the
+  10 s limit covers only the program). More than 64 MiB of stdin is refused: `exec: standard
+  input is over 67108864 bytes`, exit 2. Claude Code measured on 2026-12-13 (manager, `claude
+  -p` with `--allowedTools 'Bash(bash run.sh:*)'`): `bash run.sh < in.txt` and `bash run.sh a
+  b < in.txt` both ran without a permission denial, so the rule below needs no change.
 - A suite step's claude may run it: `Bash(bash run.sh:*)` replaces `Bash(bash test.sh)` in
   `--allowedTools` for every arm (text arms `Read,Edit,Write,Bash(bash run.sh:*)`; mcp and
   skel arms keep their azri tools). Tasks and chains keep their argv byte for byte. opencode
   permissions are unchanged and allow only `bash test.sh`.
 - Step k's first message is `checkpoint_k.md` verbatim, then a fixed part that names the
   program, its run command, its flat directory, the rule that earlier parts must keep
-  working, and `bash run.sh <args>`. AZRI arms get their reference first and every arm its
-  tool line, as in a chain step.
+  working, and `bash run.sh <args>`. When the suite has `"stdin": true` the fixed part ends
+  with one more sentence: ``The program reads standard input: feed it with `bash run.sh <args>
+  < <file>`.`` Without it the message is byte for byte what it was. AZRI arms get their
+  reference first and every arm its tool line, as in a chain step.
 - After each round the program files of the workspace are judged by `judge_suite` on the
   tests of checkpoints 1..k. A round is green when every test passed (strict). A step has up
   to 4 rounds.
@@ -218,7 +244,11 @@ checkpoints and an SCB-shaped conftest, under a path with a space. On it, it che
 - a python program with a carried failure;
 - a cpp use-after-free under `--sanitize address` and without it;
 - a collection error, which is a harness error;
-- the load refusals and the not-fetched message.
+- the load refusals (among them a `stdin` that is a number or a string) and the not-fetched
+  message.
+
+It also loads the three tracked suites with their problem, command, steps and `stdin`, and a
+suite.json with `"stdin"` absent, `true` and `false`.
 
 ctest `azri_tests_suite_run` (`tests/ai_suite_run_test.cpp`) drives `run --suites` with the
 fake claude over the same kind of problem. It checks four cases:
@@ -230,9 +260,12 @@ fake claude over the same kind of problem. It checks four cases:
 - the `## Suites` section of the report.
 
 It also checks the limits and the `run.sh` rule of the argv (a chain step's argv unchanged),
-the messages, the refusals, and `run.sh`: `exec` and `bash run.sh` run a fixture python
-program with exact args, stdout, stderr and exit code, and report a failed build. The bash
-is found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows).
+the messages (with and without the stdin sentence), the refusals, and `run.sh`: `exec` and
+`bash run.sh` run a fixture python program with exact args, stdout, stderr and exit code, and
+report a failed build. A second fixture program prints its stdin as hex: through `exec` and
+through `bash run.sh`, a piped stdin with CR LF and a Ctrl-Z (0x1A) byte followed by more bytes
+arrives unchanged, and `exec` with an empty stdin gives the program an empty one. The bash is
+found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows).
 
 When `<python> -c "import pytest"` fails, each of the two prints why and exits 77, which
 ctest reports as skipped.

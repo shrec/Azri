@@ -27,6 +27,7 @@ namespace {
 
 constexpr std::array<std::string_view, 6> suite_keys{"id",      "source",  "commit",
                                                      "problem", "command", "steps"};
+constexpr std::string_view stdin_key = "stdin";  // the one optional key (a boolean)
 
 fs::path absolute_path(const fs::path& path) {
     std::error_code error;
@@ -64,7 +65,8 @@ std::optional<std::string> suite_error(const Json& value, std::string_view name,
         return "not a JSON object";
     }
     for (const Json::Member& member : value.members()) {
-        if (std::find(suite_keys.begin(), suite_keys.end(), member.first) == suite_keys.end()) {
+        if (std::find(suite_keys.begin(), suite_keys.end(), member.first) == suite_keys.end() &&
+            member.first != stdin_key) {
             return "unknown key '" + member.first + "'";
         }
     }
@@ -89,6 +91,13 @@ std::optional<std::string> suite_error(const Json& value, std::string_view name,
     const std::optional<std::int64_t> steps = value.find("steps")->as_int64();
     if (!steps) {
         return "key 'steps' is not an integer";
+    }
+    if (const Json* reads = value.find(stdin_key)) {  // optional: absent is false
+        const std::optional<bool> flag = reads->as_bool();
+        if (!flag) {
+            return "key 'stdin' is not a boolean";
+        }
+        suite.reads_stdin = *flag;
     }
     if (suite.id != name) {
         return "id '" + suite.id + "' is not the directory name '" + std::string(name) + "'";

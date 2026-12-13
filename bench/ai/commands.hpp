@@ -232,23 +232,32 @@ struct ExecOptions {
     std::filesystem::path dir = ".";
     Toolchain tools;
     std::vector<std::string> args;  // the program's arguments, exactly as given after `--`
+    std::string input;              // the program's standard input, byte for byte
 };
+
+// The most bytes of standard input `exec` passes to the program; more is refused (exit 2).
+inline constexpr std::size_t max_exec_input = std::size_t{64} * 1024 * 1024;
 
 // Builds the session program of `dir` in the directory form (read_session_program) in a copy
 // at `dir`/.azri_ai_run with build() and `tools` (the judge's build and flags, sanitizers
-// included), then runs it (run_argv) with exactly `args` in the current directory, with an
-// empty stdin and case_timeout. Writes the program's stdout to `out` and its stderr to `err`
-// unchanged and returns its exit code. The copy is removed on every return path. A program
-// file that cannot be read prints `cannot read the program` to `err` and returns 2; without
-// main.<ext> or when the build fails it prints `build failed` and the build output (cut to
-// 8,000 bytes) to `out` and returns 1. A program that does not end within case_timeout is
-// stopped (`exec: the program did not end within 10 s and was stopped`, exit 124); one that
-// cannot start prints the reason (exit 127).
+// included), then runs it (run_argv) with exactly `args` in the current directory, with
+// `input` as its standard input (empty: an empty stdin) and case_timeout. Writes the
+// program's stdout to `out` and its stderr to `err` unchanged and returns its exit code. The
+// copy is removed on every return path. A program file that cannot be read prints `cannot
+// read the program` to `err` and returns 2; without main.<ext> or when the build fails it
+// prints `build failed` and the build output (cut to 8,000 bytes) to `out` and returns 1. A
+// program that does not end within case_timeout is stopped (`exec: the program did not end
+// within 10 s and was stopped`, exit 124); one that cannot start prints the reason (exit 127).
 int exec_command(const ExecOptions& options, std::ostream& out, std::ostream& err);
 
 // `azri_ai_bench exec --lang <l> [--dir .] [--azri <p>] [--cxx <p>] [--python <p>]
 // [--sanitize <list>] [-- <args>...]`: the options up to `--`, every word after it an argument
 // of the program. A usage error prints the reason and the exec usage to `err` and returns 2.
+// It reads its own standard input to the end (binary on Windows, as stdout and stderr are
+// written) and passes it to exec_command as `input`; an empty or closed stdin gives the
+// program an empty one. Reading happens before the build and is not under case_timeout, so a
+// stdin that is never closed blocks `exec` itself. More than max_exec_input bytes print
+// `exec: standard input is over <n> bytes` to `err` and return 2.
 int exec_main(std::span<const std::string_view> args, std::ostream& out, std::ostream& err);
 
 // The run.sh of a suite step's workspace: `#!/bin/sh` and one line

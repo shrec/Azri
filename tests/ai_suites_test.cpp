@@ -291,18 +291,33 @@ std::optional<std::string> pytest_missing() {
 
 }  // namespace
 
-TEST_CASE("suites load the tracked scb-circuit_eval suite") {
-    std::string error;
-    const std::optional<azri::ai::Suite> suite = azri::ai::load_suite(
-        azri::ai::utf8_path(AZRI_SOURCE_DIR "/bench/ai/suites/scb-circuit_eval"), error);
-    INFO(error);
-    REQUIRE(suite.has_value());
-    CHECK(suite->id == "scb-circuit_eval");
-    CHECK(suite->source == "https://github.com/gabeorlanski/scb-problems");
-    CHECK(suite->commit == "9cd9ca3a51c3d3e2a99d2488a25baf73a2204451");
-    CHECK(suite->problem == "circuit_eval");
-    CHECK(suite->command == "circopt");
-    CHECK(suite->steps == 8);
+TEST_CASE("suites load the tracked SlopCodeBench suites") {
+    struct Tracked {
+        std::string_view id, problem, command;
+        std::size_t steps = 0;
+        bool reads_stdin = false;
+    };
+    const std::vector<Tracked> tracked{
+        {"scb-circuit_eval", "circuit_eval", "circopt", 8, false},
+        {"scb-etl_pipeline", "etl_pipeline", "etl_pipeline", 5, true},
+        {"scb-log_query", "log_query", "logql", 5, false}};
+    for (const Tracked& expected : tracked) {
+        INFO(expected.id);
+        std::string error;
+        const std::optional<azri::ai::Suite> suite = azri::ai::load_suite(
+            azri::ai::utf8_path(std::string(AZRI_SOURCE_DIR "/bench/ai/suites/") +
+                                std::string(expected.id)),
+            error);
+        INFO(error);
+        REQUIRE(suite.has_value());
+        CHECK(suite->id == expected.id);
+        CHECK(suite->source == "https://github.com/gabeorlanski/scb-problems");
+        CHECK(suite->commit == "9cd9ca3a51c3d3e2a99d2488a25baf73a2204451");
+        CHECK(suite->problem == expected.problem);
+        CHECK(suite->command == expected.command);
+        CHECK(suite->steps == expected.steps);
+        CHECK(suite->reads_stdin == expected.reads_stdin);
+    }
 }
 
 TEST_CASE("suites refuse every shape violation of suite.json with its path and reason") {
@@ -345,6 +360,9 @@ TEST_CASE("suites refuse every shape violation of suite.json with its path and r
          "command '..' is not a plain name"},
         {replaced("\"steps\": 2", "\"steps\": 0"), "steps 0 is outside 1..16"},
         {replaced("\"steps\": 2", "\"steps\": 17"), "steps 17 is outside 1..16"},
+        {replaced("\"steps\": 2}", "\"steps\": 2, \"stdin\": 1}"), "key 'stdin' is not a boolean"},
+        {replaced("\"steps\": 2}", "\"steps\": 2, \"stdin\": \"true\"}"),
+         "key 'stdin' is not a boolean"},
     };
     for (const auto& [text, reason] : refused) {
         INFO(text);
@@ -360,6 +378,20 @@ TEST_CASE("suites refuse every shape violation of suite.json with its path and r
         write(file, text);
         CHECK_FALSE(azri::ai::load_suite(dir, error).has_value());
         CHECK(error.starts_with(where + "not JSON: "));
+    }
+
+    // The optional "stdin": absent is false; a boolean is taken as given.
+    write(file, good);
+    const std::optional<azri::ai::Suite> absent = azri::ai::load_suite(dir, error);
+    REQUIRE(absent.has_value());
+    CHECK_FALSE(absent->reads_stdin);
+    for (const bool flag : {true, false}) {
+        const std::string value = flag ? "true" : "false";
+        write(file, replaced("\"steps\": 2}", "\"steps\": 2, \"stdin\": " + value + "}"));
+        const std::optional<azri::ai::Suite> given = azri::ai::load_suite(dir, error);
+        INFO(error);
+        REQUIRE(given.has_value());
+        CHECK(given->reads_stdin == flag);
     }
 }
 

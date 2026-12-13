@@ -7,9 +7,11 @@
 // tests/test_checkpoint_1..k.py, so the tests of every earlier step are the regression
 // ("carried") tests of step k, as the published method does.
 //
-// suite.json is exactly {"id", "source", "commit", "problem", "command", "steps"}: id is the
-// name of its directory, source an https URL, commit 40 lowercase hex digits, problem and
-// command plain names (plain_file_name of cases.hpp), steps an integer 1..max_suite_steps.
+// suite.json holds exactly {"id", "source", "commit", "problem", "command", "steps"} and may
+// hold "stdin": id is the name of its directory, source an https URL, commit 40 lowercase hex
+// digits, problem and command plain names (plain_file_name of cases.hpp), steps an integer
+// 1..max_suite_steps, and stdin a boolean (default false; true: the program reads standard
+// input, and the first message of a step says how to feed it through run.sh).
 // Every refusal is "<path>: <reason>".
 //
 // The data of a suite is <data>/<commit>/<problem>/ (bench/ai/fetch_suite.py fetches it). It
@@ -46,6 +48,7 @@ struct Suite {
     std::filesystem::path dir;  // the directory holding suite.json
     std::string id, source, commit, problem, command;
     std::size_t steps = 0;
+    bool reads_stdin = false;  // suite.json's optional "stdin": the program reads standard input
 };
 
 // The UTF-8 text of `path` with `/` separators on every platform.
