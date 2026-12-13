@@ -1,3 +1,5 @@
+<img src="Docs/assets/azri-logo.svg" width="96" height="96" alt="The AZRI logo: the Georgian letter ა">
+
 # Azri
 
 ქართულად: [README.md](README.md)

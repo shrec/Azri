@@ -1,3 +1,5 @@
+<img src="Docs/assets/azri-logo.svg" width="96" height="96" alt="AZRI-ს ლოგო: ქართული ასო ა">
+
 # Azri
 
 English: [README.en.md](README.en.md)
