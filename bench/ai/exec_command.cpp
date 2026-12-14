@@ -34,7 +34,7 @@ namespace fs = std::filesystem;
 namespace {
 
 constexpr std::string_view exec_usage =
-    "usage: azri_ai_bench exec --lang azri|python|cpp [--dir .] [--azri <path>] [--cxx <path>]\n"
+    "usage: azri_ai_bench exec --lang azri|python|cpp|c [--dir .] [--azri <path>] [--cxx <path>]\n"
     "                          [--python <path>] [--sanitize address|undefined|address,undefined]\n"
     "                          [-- <args>...]\n";
 

@@ -146,12 +146,13 @@ struct SuiteJudgement {
     std::vector<SuiteTest> tests;  // parallel to evaluation.results
 };
 
-// cpp with Toolchain::sanitizers and not the reference: the judgement reads sanitizer reports.
+// cpp or c with Toolchain::sanitizers and not the reference: the judgement reads sanitizer
+// reports.
 bool judge_sanitized(const JudgeRequest& request);
 
 // The program's argv inside <eval>/program, every path absolute with `/`:
 //   python [tools.python, <eval>/program/main.py]   (the reference: <command>.py)
-//   cpp    [<eval>/program/main.exe]
+//   cpp, c [<eval>/program/main.exe]
 //   azri   [tools.azri, run, <eval>/program/main.azr]
 std::vector<std::string> judge_entry_argv(const JudgeRequest& request);
 

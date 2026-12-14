@@ -9,6 +9,8 @@
 //     tracked azri-objgraph-bf loads, or is refused by name while its starts/ is not written;
 //   - judge: a step before the start is refused by name, with --reference, --probe or a program;
 //   - run: a start program that is missing, or has no entry file, is refused before any run;
+//     arm c without starts/c/ is refused the same way, and `run --arms c` without --suites is
+//     refused (HARN-3);
 //   - `suite run start*`: run --suites with the fake claude runs steps 2 and 3 only (step 2
 //     judges the start program in its round 1), a resume after step 2 begins with its saved
 //     program, the first message of step s is byte-identical to that step of the suite without
@@ -448,6 +450,33 @@ TEST_CASE("suite start: run refuses a start program it cannot read before any ru
     CHECK(no_entry.out.empty());
     CHECK(no_entry.err ==
           "echo-start: the start program directory " + shown + " holds no main.cpp\n");
+
+    CHECK_FALSE(fs::exists(fixture.results));  // nothing ran
+    CHECK_FALSE(fs::exists(fixture.work));
+    CHECK_FALSE(fs::exists(fixture.transcripts));
+}
+
+// HARN-3: arm c of a start suite needs starts/c/ (the other arms are unaffected), and `run --arms
+// c` is refused without --suites: tasks and chains have no C programs.
+TEST_CASE("suite start: arm c needs starts/c/ and run --arms c needs --suites") {
+    const Fixture fixture;
+    const std::vector<std::string> c =
+        with_value(fixture.run_args("fake-a", "echo-start", fixture.results), "--arms", "c");
+    const Output missing = bench(c);
+    CHECK(missing.code == 2);
+    CHECK(missing.out.empty());
+    CHECK(missing.err == "echo-start: cannot read the start program directory " +
+                             slash(fixture.problem / "starts" / "c") + "\n");
+
+    const Output tasks =
+        bench({"run", "--label", "x", "--claude", AZRI_AI_FAKE_CLAUDE, "--arms", "python,c"});
+    CHECK(tasks.code == 2);
+    CHECK(tasks.out.empty());
+    CHECK(tasks.err.starts_with("azri_ai_bench: arm 'c' runs suites only: give --suites "
+                                "<id,...> (tasks and chains have no c programs)\n"));
+    std::vector<std::string> chains{"run", "--label", "x", "--claude", AZRI_AI_FAKE_CLAUDE};
+    chains.insert(chains.end(), {"--chains", "all", "--arms", "c"});
+    CHECK(bench(chains).err.starts_with("azri_ai_bench: arm 'c' runs suites only"));
 
     CHECK_FALSE(fs::exists(fixture.results));  // nothing ran
     CHECK_FALSE(fs::exists(fixture.work));

@@ -33,15 +33,15 @@ using report_text::rate_cell;
 
 // The report's arm order is the order of Arm (driver.hpp): live arms first, then the retired
 // arms (retired_arms) in a stable order.
-constexpr std::array<std::string_view, 9> arm_names{
-    "python",       "cpp",           "azri-text",      "azri-mcp",           "azri-skel",
-    "azri-compact", "azri-inferred", "azri-named-all", "azri-optional-names"};
+constexpr std::array<std::string_view, 10> arm_names{
+    "python",       "cpp", "azri-text",     "azri-mcp",       "azri-skel",
+    "azri-compact", "c",   "azri-inferred", "azri-named-all", "azri-optional-names"};
 constexpr std::size_t python_arm = 0;
 constexpr std::size_t text_arm = 2;
 constexpr std::size_t mcp_arm = 3;
 constexpr std::size_t skel_arm = 4;
 constexpr std::size_t compact_arm = 5;
-constexpr std::size_t inferred_arm = 6;
+constexpr std::size_t inferred_arm = 7;
 
 std::size_t arm_index(std::string_view arm) {
     for (std::size_t index = 0; index < arm_names.size(); ++index) {

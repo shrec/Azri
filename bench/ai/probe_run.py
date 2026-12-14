@@ -8,9 +8,9 @@ For every saved step program out/ai-bench/<l>/transcripts/<model>_<arm>_<id>-<k>
 program files `run --suites` saved after step k) it runs
 
   <bench> judge --suite bench/ai/suites/<id> --step <k> --lang <lang> --program <dir>
-          --probe <n> [--sanitize <list>, cpp only] [--azri <azri>]
+          --probe <n> [--sanitize <list>, cpp and c only] [--azri <azri>]
 
-one after another, where the arm gives the language (python, cpp, azri-*: azri). It then
+one after another, where the arm gives the language (python, cpp, c, azri-*: azri). It then
 prints one markdown table per model: one row per arm and step with the counts of the probe's
 summary line, and a total row per arm. A step whose program has no main.<ext>, failed to
 build or was refused shows that in the last column and adds nothing to the totals.
@@ -28,16 +28,18 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ARM_ORDER = ("python", "cpp", "azri-text", "azri-mcp", "azri-skel", "azri-compact")
+ARM_ORDER = ("python", "cpp", "c", "azri-text", "azri-mcp", "azri-skel", "azri-compact")
 COUNTS = ("cases", "ok", "mismatch", "crash", "sanitizer", "panic", "exception", "timeout")
 SUMMARY = re.compile(r".* probe: " + ", ".join(rf"{name} (\d+)" for name in COUNTS))
-EXTENSIONS = {"python": "py", "cpp": "cpp", "azri": "azr"}
+EXTENSIONS = {"python": "py", "cpp": "cpp", "c": "c", "azri": "azr"}
+# The languages built by the C++ driver into main.exe: --sanitize reaches only their builds.
+SANITIZED_LANGS = ("cpp", "c")
 # The wall limit of one judge process: the judge's own 3600 s for pytest plus the build.
 JUDGE_LIMIT = 4000
 
 
 def arm_lang(arm):
-    if arm in ("python", "cpp"):
+    if arm in ("python", "cpp", "c"):
         return arm
     return "azri" if arm.startswith("azri-") else None
 
@@ -73,7 +75,7 @@ def probe_step(args, bench, suite_dir, arm, step, program):
         return None, f"no main.{EXTENSIONS[lang]}"
     argv = [str(bench), "judge", "--suite", str(suite_dir), "--step", str(step), "--lang", lang,
             "--program", str(program), "--probe", str(args.seeds)]
-    if args.sanitize and lang == "cpp":
+    if args.sanitize and lang in SANITIZED_LANGS:
         argv += ["--sanitize", args.sanitize]
     if args.azri:
         argv += ["--azri", args.azri]

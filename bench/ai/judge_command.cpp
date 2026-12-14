@@ -26,7 +26,7 @@ namespace {
 
 constexpr std::string_view judge_usage =
     "usage: azri_ai_bench judge --suite <dir> --step <k>\n"
-    "                           (--lang azri|python|cpp --program <dir> | --reference)\n"
+    "                           (--lang azri|python|cpp|c --program <dir> | --reference)\n"
     "                           [--data out/suites] [--scratch .scratch/ai-bench-judge]\n"
     "                           [--azri <path>] [--cxx <path>] [--python <path>]\n"
     "                           [--sanitize address|undefined|address,undefined]\n"

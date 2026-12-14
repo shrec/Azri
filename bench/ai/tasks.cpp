@@ -431,7 +431,10 @@ std::optional<std::string> parse_languages(const std::string& text, std::array<b
     std::optional<std::size_t> last;
     for (const Json& item : value->items()) {
         const std::optional<std::string_view> name = item.as_string();
-        const std::optional<Lang> lang = name ? parse_lang(*name) : std::nullopt;
+        std::optional<Lang> lang = name ? parse_lang(*name) : std::nullopt;
+        if (lang && !is_task_lang(*lang)) {
+            lang.reset();  // c runs suites only: a project has no C program
+        }
         const std::size_t index = lang ? static_cast<std::size_t>(*lang) : 0;
         if (!lang || (last && index <= *last)) {
             return shape;

@@ -47,7 +47,32 @@ using message_parts::append_block;
 using message_parts::join_parts;
 
 std::string_view language_title(Lang lang) {
-    return lang == Lang::azri ? "AZRI" : lang == Lang::python ? "Python 3" : "C++23";
+    switch (lang) {
+    case Lang::azri:
+        return "AZRI";
+    case Lang::python:
+        return "Python 3";
+    case Lang::c:
+        return "C11";
+    case Lang::cpp:
+        break;
+    }
+    return "C++23";
+}
+
+// The kind of file that is part of a directory-form program, as the first message names it.
+std::string_view file_kinds(Lang lang) {
+    switch (lang) {
+    case Lang::azri:
+        return ".azr file";
+    case Lang::python:
+        return ".py file";
+    case Lang::c:
+        return ".c and .h file";
+    case Lang::cpp:
+        break;
+    }
+    return ".cpp and .hpp file";
 }
 
 std::string args_json(const std::vector<std::string>& args) {
@@ -150,9 +175,7 @@ std::string first_message(Arm arm, const Task& task, std::string_view descriptio
         for (const std::string& name : *files) {
             list += (list.empty() ? "" : ", ") + name;
         }
-        const std::string_view kinds = lang == Lang::azri     ? ".azr file"
-                                       : lang == Lang::python ? ".py file"
-                                                              : ".cpp and .hpp file";
+        const std::string_view kinds = file_kinds(lang);
         std::string part = "The current directory holds a program in " + language + ": the files " +
                            list + ", with " + file + " as the entry. Every " + std::string(kinds) +
                            " in the directory is part of the program.\n";

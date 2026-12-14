@@ -26,10 +26,17 @@ using message_parts::join_parts;
 
 // How the fixed suite part says the program is run.
 std::string_view run_text(Lang lang) {
-    return lang == Lang::python ? "python main.py"
-           : lang == Lang::cpp
-               ? "./main.exe, built from every .cpp file here with the benchmark's C++ flags"
-               : "azri run main.azr";
+    switch (lang) {
+    case Lang::python:
+        return "python main.py";
+    case Lang::cpp:
+        return "./main.exe, built from every .cpp file here with the benchmark's C++ flags";
+    case Lang::c:
+        return "./main.exe, built from every .c file here as C11 with the benchmark's C flags";
+    case Lang::azri:
+        break;
+    }
+    return "azri run main.azr";
 }
 
 // The fixed suite part of the first message of step k: one line, with the stdin sentence only

@@ -38,7 +38,10 @@ struct Project {
     std::array<ProgramForm, 3> forms{};  // per language, indexed by Lang
     std::array<bool, 3> langs{true, true, true};  // languages.json, indexed by Lang
     ProgramForm form(Lang lang) const { return forms[static_cast<std::size_t>(lang)]; }
-    bool has(Lang lang) const { return langs[static_cast<std::size_t>(lang)]; }
+    // c is no task language (is_task_lang): no project has it, and langs has no slot for it.
+    bool has(Lang lang) const {
+        return is_task_lang(lang) && langs[static_cast<std::size_t>(lang)];
+    }
 };
 
 struct Task {

@@ -91,6 +91,8 @@ std::string_view program_extensions(Lang lang) {
         return "(.azr)";
     case Lang::python:
         return "(.py)";
+    case Lang::c:
+        return "(.c, .h)";
     case Lang::cpp:
         break;
     }
@@ -109,6 +111,8 @@ bool is_program_file(Lang lang, std::string_view name) {
         return has(".azr");
     case Lang::python:
         return has(".py");
+    case Lang::c:
+        return has(".c") || has(".h");
     case Lang::cpp:
         break;
     }

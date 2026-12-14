@@ -53,7 +53,7 @@ constexpr std::string_view usage =
     "usage: azri_ai_bench validate [--root bench/ai] [--min-lines 500] [--min-tasks 0]\n"
     "                              [--part tasks|chains] [--shard K/N]\n"
     "                              (--shard 1 <= K <= N <= 8 needs --part tasks, not --min-tasks)\n"
-    "       azri_ai_bench test --lang azri|python|cpp --cases <file> [--dir .]\n"
+    "       azri_ai_bench test --lang azri|python|cpp|c --cases <file> [--dir .]\n"
     "                          [--form one-file|directory]\n"
     "       azri_ai_bench run --label <l> (--claude <path> | --opencode <path>) [--models <m,...>]\n"
     "                         [--arms <a,...>] [--tasks <t,...> | --chains <c,...>|all |\n"
@@ -64,7 +64,7 @@ constexpr std::string_view usage =
     "       azri_ai_bench report <runs.jsonl> [--transcripts <dir>]\n"
     "       azri_ai_bench gen-cases --chain <id> --count <n> --commands <m> --seed <s> [--root <dir>]\n"
     "       azri_ai_bench judge --suite <dir> --step <k> (--lang <l> --program <dir> | --reference) ...\n"
-    "       azri_ai_bench exec --lang azri|python|cpp [--dir .] ... [-- <args>...]\n"
+    "       azri_ai_bench exec --lang azri|python|cpp|c [--dir .] ... [-- <args>...]\n"
     "validate, test, run and gen-cases also take [--azri <path>] [--cxx <path>] [--python <path>]\n"
     "                                    [--sanitize address|undefined|address,undefined]\n";
 
@@ -425,6 +425,9 @@ std::optional<std::string> parse_run(std::span<const std::string_view> args, Run
     }
     if (options.contains("--data") && !options.contains("--suites")) {
         return "--data needs --suites: it is the data directory of the suites";
+    }
+    if (auto refused = azri::ai::suite_only_arm_error(request.arms, options.contains("--suites"))) {
+        return refused;
     }
     if (opencode && request.models.empty()) {  // the claude defaults are not opencode ids
         return "run --opencode needs --models <provider/model,...>";

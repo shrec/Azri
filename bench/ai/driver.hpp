@@ -38,6 +38,7 @@ enum class Arm {
     azri_mcp,
     azri_skel,
     azri_compact,
+    c,
     azri_inferred,
     azri_named_all,
     azri_optional_names
@@ -48,12 +49,13 @@ enum class Arm {
 inline constexpr std::array<Arm, 3> retired_arms{Arm::azri_inferred, Arm::azri_named_all,
                                                  Arm::azri_optional_names};
 
-// The default arm list of `run`: the four arms of the first measurement. azri-skel and
-// azri-compact are opt-in (`--arms <arm>`), so they are not here.
+// The default arm list of `run`: the four arms of the first measurement. azri-skel,
+// azri-compact and c are opt-in (`--arms <arm>`), so they are not here.
 inline constexpr std::array<Arm, 4> all_arms{Arm::python, Arm::cpp, Arm::azri_text, Arm::azri_mcp};
 // Every arm that `--arms` accepts.
-inline constexpr std::array<Arm, 6> known_arms{Arm::python,    Arm::cpp,       Arm::azri_text,
-                                               Arm::azri_mcp, Arm::azri_skel, Arm::azri_compact};
+inline constexpr std::array<Arm, 7> known_arms{Arm::python,   Arm::cpp,      Arm::azri_text,
+                                               Arm::azri_mcp, Arm::azri_skel, Arm::azri_compact,
+                                               Arm::c};
 inline constexpr std::array<std::string_view, 2> default_models{"claude-opus-5-5",
                                                                 "claude-sonnet-5-5"};
 inline constexpr std::size_t max_rounds = 4;
@@ -62,7 +64,7 @@ inline constexpr std::chrono::seconds exit_limit{30};
 // claude's --max-turns of a task run and a chain step (a suite step: suite_max_turns).
 inline constexpr std::size_t default_max_turns = 40;
 
-// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact (| azri-inferred, retired)
+// python | cpp | azri-text | azri-mcp | azri-skel | azri-compact | c (| azri-inferred, retired)
 // (bench/ai/arm.cpp)
 std::string_view arm_name(Arm arm);
 // Over known_arms and the retired azri-inferred: the arm named by a record of a past run.
@@ -70,6 +72,9 @@ std::optional<Arm> parse_arm(std::string_view name);
 // Over known_arms only: what `run --arms` accepts. A retired arm is an unknown name.
 std::optional<Arm> parse_run_arm(std::string_view name);
 Lang arm_lang(Arm arm);
+// Why `run` refuses `arms` without `--suites`: the c arm (Lang::c) runs suites only, since
+// tasks and chains have no C programs. nullopt when `suites` is set or no arm is c.
+std::optional<std::string> suite_only_arm_error(const std::vector<Arm>& arms, bool suites);
 // Loads an AZRI reference: azri-text, azri-mcp, azri-skel, azri-compact.
 bool is_azri_arm(Arm arm);
 bool is_mcp_arm(Arm arm);  // runs through `azri mcp`: azri-mcp, azri-skel

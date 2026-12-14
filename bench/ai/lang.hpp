@@ -8,9 +8,13 @@
 //   azri    build: <azri> check main.azr                   run: <azri> run D/main.azr <args>
 //   python  build: <python> -m py_compile <every .py>      run: <python> D/main.py <args>
 //   cpp     build: <cxx> <cxxflags> <every .cpp> -o main.exe run: D/main.exe <args>
+//   c       build: <cxx> <c_flags> <every .c> -o main.exe    run: D/main.exe <args>
 //
 // The files are D's program files in name order (list_program_files); a one-file
 // program gives `main.py` and `main.cpp`. The build has 120 s and each case 10 s.
+// c is built by the same compiler driver as cpp: its c_flags start with `-x c`, so clang++
+// and g++ compile the files as C. Tasks, chains and validate know only azri, python and cpp
+// (is_task_lang); c runs suites (`run --suites`, judge, exec, test).
 
 #include <chrono>
 #include <filesystem>
@@ -27,11 +31,16 @@ namespace azri::ai {
 inline constexpr std::chrono::seconds build_timeout{120};
 inline constexpr std::chrono::seconds case_timeout{10};
 
-enum class Lang { azri, python, cpp };
+// c is last: tasks and chains index per-language arrays of the first three (is_task_lang).
+enum class Lang { azri, python, cpp, c };
 
-std::optional<Lang> parse_lang(std::string_view name);  // "azri" | "python" | "cpp"
+std::optional<Lang> parse_lang(std::string_view name);  // "azri" | "python" | "cpp" | "c"
 std::string_view lang_name(Lang lang);                   // the inverse of parse_lang
-std::string_view source_name(Lang lang);                 // main.azr | main.py | main.cpp
+std::string_view source_name(Lang lang);                 // main.azr | main.py | main.cpp | main.c
+// cpp and c: built by <cxx> into main.exe, and the languages `--sanitize` applies to.
+bool is_native_lang(Lang lang);
+// azri, python and cpp: the languages of a task, a chain, a project and validate.
+bool is_task_lang(Lang lang);
 
 struct Toolchain {
     std::filesystem::path azri, cxx, python;  // python is empty when none was found
@@ -40,14 +49,17 @@ struct Toolchain {
     // environment of the bench.
     Environment environment{};
     // `--sanitize <list>` (sanitize.hpp): `address` and/or `undefined`, in the given order.
-    // Not empty: cpp builds add the sanitizer flags and a cpp case fails on a sanitizer
-    // report. Empty (the default): every build and run is unchanged.
+    // Not empty: cpp and c builds add the sanitizer flags and a cpp or c case fails on a
+    // sanitizer report. Empty (the default): every build and run is unchanged.
     std::vector<std::string> sanitizers{};
+    // The flags of a c build, given to the same <cxx> as cxx_flags (last, so that the order
+    // of the members before it is what it was).
+    std::vector<std::string> c_flags{};
 };
 
 // Compiled-in defaults: $<TARGET_FILE:azri>, CMAKE_CXX_COMPILER, the
-// Python3_EXECUTABLE that find_package(Python3) found, and the flags
-// -std=c++23 -O1, plus -static on Windows.
+// Python3_EXECUTABLE that find_package(Python3) found, the flags
+// -std=c++23 -O1 and the c flags -x c -std=c11 -O1, each plus -static on Windows.
 Toolchain default_toolchain();
 
 struct BuildResult {
@@ -57,8 +69,9 @@ struct BuildResult {
 
 BuildResult build(Lang lang, const std::filesystem::path& dir, const Toolchain& tools);
 
-// The argv of build: for cpp `<cxx> <cxx_flags> [sanitizer_flags] <files> -o main.exe`, the
-// sanitizer flags only when `tools.sanitizers` is not empty (sanitize.hpp).
+// The argv of build: for cpp `<cxx> <cxx_flags> [sanitizer_flags] <files> -o main.exe`, for c
+// the same with c_flags in place of cxx_flags, the sanitizer flags only when
+// `tools.sanitizers` is not empty (sanitize.hpp).
 std::vector<std::string> build_argv(Lang lang, const std::filesystem::path& dir,
                                     const Toolchain& tools);
 

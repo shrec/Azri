@@ -158,7 +158,8 @@ from a given program per language instead of at step 1 with an empty directory:
 - `start` holds exactly `step` and `dir`. `step` is an integer s from 2 to `steps`. `dir` is
   plain names joined by `/`, relative to the problem directory (`local`), and must name a
   directory there. `<problem>/<dir>/` holds one subdirectory per language, `python`, `cpp`
-  and `azri`, with that language's program files, read like a saved step program.
+  and `azri`, with that language's program files, read like a saved step program. The arm `c`
+  needs a `c` subdirectory too (section "The C arm"); the other arms never read it.
 - Each refusal names the field and its value: `start 2 is not an object`, `start: missing key
   'dir'`, `start: unknown key '<key>'`, `start step "2" is not an integer`, `start step 1 is
   outside 2..<steps>`, `start dir 3 is not a string`, `start dir '../x' is not a relative path
@@ -238,7 +239,7 @@ failure exits non-zero with git's message.
 ### judge
 
 ```sh
-azri_ai_bench judge --suite <dir> --step <k> (--lang azri|python|cpp --program <dir> | --reference)
+azri_ai_bench judge --suite <dir> --step <k> (--lang azri|python|cpp|c --program <dir> | --reference)
                     [--data out/suites] [--scratch .scratch/ai-bench-judge] [--sanitize <list>]
                     [--azri <path>] [--cxx <path>] [--python <path>] [--probe <n>]
 ```
@@ -251,7 +252,7 @@ afterwards. Nothing is written into the data directory.
    The existing `build()` builds it there. A failed build means no pytest run, and exit 1.
 2. The entry argv uses absolute paths with `/`:
    - python: `<python> <eval>/program/main.py` (the reference: `<command>.py`)
-   - cpp: `<eval>/program/main.exe`
+   - cpp and c: `<eval>/program/main.exe`
    - azri: `<azri> run <eval>/program/main.azr`
 
    Each element is single-quoted for POSIX `shlex.split` (the conftest's
@@ -307,7 +308,7 @@ it is a per-test record with the checkpoint j, the markers, pytest's outcome and
 
 ### Sanitizers
 
-With `--sanitize <list>` on a cpp program, the build adds the flags of `sanitize.hpp`. The
+With `--sanitize <list>` on a cpp or c program, the build adds the flags of `sanitize.hpp`. The
 judge sets `AZRI_JUDGE_SANITIZER_DIR=<eval>/sanitizer`, and it sets both `ASAN_OPTIONS` and
 `UBSAN_OPTIONS` to `log_path='<eval>/sanitizer/report'`. The SCB tests capture the
 program's stderr themselves, so a report reaches the judge only through these log files. The
@@ -370,12 +371,12 @@ feeds a repair message.
   fetched suite), and `<id> step <k>: no solutions/checkpoint_<k>/<command>.py` for a step
   without its reference, for a program as well. Without `--probe` judge is byte for byte
   what it was.
-- Reading the counts: `crash` and `sanitizer` are a crash or undefined behaviour of C++,
+- Reading the counts: `crash` and `sanitizer` are a crash or undefined behaviour of C++ or C,
   `panic` is AZRI's safe failure (a checked index or contract, never undefined behaviour),
   `exception` is Python's. `mismatch` also catches plain spec divergence, which shows in every
   arm alike; report it apart from the memory classes.
 - What it cannot see: leaks. Windows ASan has no LeakSanitizer, so the host cannot see a
-  leak; a Linux run comes later.
+  leak of a C++ or C program; a Linux run comes later.
 - `python bench/ai/problems/azri-objgraph/probe/selftest.py [--seeds <n>]` (default 10)
   checks that the generator is deterministic, also in two other processes with
   PYTHONHASHSEED 0 and 1, that every line is a command of the script's parts, and that each
@@ -384,7 +385,7 @@ feeds a repair message.
   skipped.
 - `probe_run.py` runs `judge --probe` on every saved step program
   `out/ai-bench/<l>/transcripts/<model>_<arm>_<suite>-<k>/` (the arm gives the language;
-  `--sanitize` goes to cpp only) and prints, per model, a markdown table with one row per arm
+  `--sanitize` goes to cpp and c only) and prints, per model, a markdown table with one row per arm
   and step and a total row per arm. A step without `main.<ext>`, with a failed build or a
   refusal shows it in its note and adds nothing to the totals. `--bench` defaults to
   `out/gnu/bench/ai/azri_ai_bench(.exe)` when it exists. Standard library only.
@@ -476,6 +477,46 @@ section "Suite units" of `Docs/measurements/2026-12-07-p3.md`; the code is `suit
   steps green, repairs, carried_failed, sanitizer_failed, and the strict and core pass of
   the final step.
 
+### The C arm
+
+The arm `c` (card HARN-3) has the model write C11, so that the memory-safety bugs
+(AddressSanitizer, UBSan) of model-written C can be measured on the multi-step suites, such
+as `azri-objgraph`, next to the cpp and AZRI arms.
+
+- Language `c`: the entry is `main.c`, and the program files are the `.c` and `.h` files
+  directly in the directory. The build is `<cxx> <c_flags> [sanitizer flags] <every .c file
+  in name order> -o main.exe` with cwd the program directory, and a run is
+  `<dir>/main.exe <args>`, exactly as for cpp.
+- `c_flags` default to `-x c -std=c11 -O1`, plus `-static` on Windows. `<cxx>` is the C++
+  driver of cpp (`--cxx`, by default CMAKE_CXX_COMPILER), so there is no new toolchain path:
+  `-x c` makes clang++ and g++ compile the files as C. The flags are fixed as stated. On
+  glibc, `-std=c11` declares `strdup` only with `_POSIX_C_SOURCE`, while mingw (the bench host
+  is Windows) always declares it.
+- `--sanitize` applies to c exactly as to cpp: the build adds the sanitizer flags, a case run
+  with a sanitizer SUMMARY line on stderr fails with `sanitizer: ...`, and `judge` (also with
+  `--probe`) counts `sanitizer` and sets the sanitizer log variables (section "Sanitizers").
+- Arm `c` has language c. It is not an AZRI arm, and it gets the text tools and allowed
+  rules of cpp (`Read,Edit,Write,Bash(bash run.sh:*)` in a suite step). `--arms c` accepts
+  it, but it is not one of the default arms of `run`, which stay python, cpp, azri-text and
+  azri-mcp. The report treats it like cpp, and a c build failure is the `static_check` stage.
+- c runs suites only: `run --suites <id> --arms c`, `judge --lang c`, `exec --lang c` and
+  `test --lang c`. Tasks, chains, projects and `validate` keep their languages azri, python
+  and cpp, since no task has a C program. `run --arms c` without `--suites` exits 2 with
+  `arm 'c' runs suites only: give --suites <id,...> (tasks and chains have no c programs)`.
+- The first message of a task names the language `C11` and the file kind `.c and .h file`
+  (cpp: `C++23`, `.cpp and .hpp file`). The fixed part of a suite step says the program is
+  `main.c`, run as `./main.exe, built from every .c file here as C11 with the benchmark's C
+  flags`.
+- A start suite needs `<problem>/<dir>/c/` for arm c. Without it `run` exits 2 before any
+  run with `<id>: cannot read the start program directory <path>/c`, and the other arms are
+  unaffected.
+- Saved step programs of arm c hold `main.c` and its `.c` and `.h` files. `probe_run.py`
+  probes them with `--lang c` and passes `--sanitize` to c as to cpp, and it orders the arm
+  after cpp.
+- Leaks: LeakSanitizer does not exist on Windows, so the bench host cannot see a leak of a C
+  program. A leak count needs a Linux run (the manager pilot of 2026-12-14 used the docker
+  image `azri-ci-linux` for that).
+
 ### Tests
 
 ctest `azri_tests_suites` (`tests/ai_suites_test.cpp`) writes a fake fetched problem with 2
@@ -553,3 +594,27 @@ space) with a fake start program `starts/python/main.py`, the checkpoint-1 progr
 
 When `<python> -c "import pytest"` fails, each of the two prints why and exits 77, which
 ctest reports as skipped.
+
+`tests/ai_c_arm_test.cpp` (azri_tests) checks the C arm (section "The C arm") without a model:
+
+- `parse_lang("c")`, `lang_name`, `source_name` (`main.c`), the program files `.c` and `.h`,
+  the default `c_flags` (and that `cxx_flags` are unchanged);
+- `build_argv` of c with and without `--sanitize address,undefined` on a directory with
+  `a.h`, `b.c`, `main.c` and `x.cpp` (only `b.c main.c` are compiled), and `run_argv`;
+- `arm_name`, `arm_lang`, `parse_run_arm("c")`, c in `known_arms` and not in `all_arms`,
+  and cpp's claude argv for a task and a suite step;
+- the refusal of `run --arms c` without `--suites` (`suite_only_arm_error`), and that no
+  project has c;
+- the first message of a greenfield and a brownfield task and of a suite step (C11, `main.c`,
+  `.c and .h file`), the report stage of a c build failure (`static_check`, as for cpp), and
+  the judge's entry argv and `judge_sanitized` for c.
+
+Its `sanitize c*` cases run in ctest azri_tests_sanitize and build real programs with the
+default toolchain through `test`, as the cpp cases of `tests/ai_sanitize_test.cpp` do. A
+program of `main.c`, `sum.c` and `sum.h` that only a C compiler accepts (malloc's `void*`
+converted implicitly, a variable named `class`, designated initializers out of order) passes,
+and the same files as cpp do not build. A heap over-read passes without a sanitizer and fails
+under `--sanitize address` with `sanitizer: AddressSanitizer: heap-buffer-overflow ...`.
+`tests/ai_suite_start_test.cpp` checks that `run --suites <start suite> --arms c` without
+`starts/c/` exits 2 naming that directory, and that `run --arms c` with tasks or `--chains`
+exits 2 with the refusal.

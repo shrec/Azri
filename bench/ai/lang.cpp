@@ -23,14 +23,17 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// The files the build compiles: every .py (python) or every .cpp (cpp) program file
-// of `dir` in name order (list_program_files), or main.<ext> when there is none, so
+// The files the build compiles: every .py (python), every .cpp (cpp) or every .c (c) program
+// file of `dir` in name order (list_program_files), or main.<ext> when there is none, so
 // a missing program fails the build as it always did. A one-file program gives the
 // argv it always had.
 std::vector<std::string> compiled_files(Lang lang, const fs::path& dir) {
     std::vector<std::string> files;
     for (std::string& name : list_program_files(dir, lang)) {
-        if (lang != Lang::cpp || name.ends_with(".cpp")) {
+        const bool compiled = lang == Lang::cpp ? name.ends_with(".cpp")
+                              : lang == Lang::c ? name.ends_with(".c")
+                                                : true;
+        if (compiled) {
             files.push_back(std::move(name));
         }
     }
@@ -42,6 +45,14 @@ std::vector<std::string> compiled_files(Lang lang, const fs::path& dir) {
 
 }  // namespace
 
+bool is_native_lang(Lang lang) {
+    return lang == Lang::cpp || lang == Lang::c;
+}
+
+bool is_task_lang(Lang lang) {
+    return lang != Lang::c;
+}
+
 std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolchain& tools) {
     if (lang == Lang::azri) {
         return {path_utf8(tools.azri), "check", "main.azr"};
@@ -50,14 +61,15 @@ std::vector<std::string> build_argv(Lang lang, const fs::path& dir, const Toolch
     if (lang == Lang::python) {
         argv = {path_utf8(tools.python), "-m", "py_compile"};
     } else {
+        const std::vector<std::string>& flags = lang == Lang::c ? tools.c_flags : tools.cxx_flags;
         argv = {path_utf8(tools.cxx)};
-        argv.insert(argv.end(), tools.cxx_flags.begin(), tools.cxx_flags.end());
+        argv.insert(argv.end(), flags.begin(), flags.end());
         const std::vector<std::string> sanitize = sanitizer_flags(tools.sanitizers);
         argv.insert(argv.end(), sanitize.begin(), sanitize.end());
     }
     const std::vector<std::string> files = compiled_files(lang, dir);
     argv.insert(argv.end(), files.begin(), files.end());
-    if (lang == Lang::cpp) {
+    if (is_native_lang(lang)) {
         argv.push_back("-o");
         argv.push_back("main.exe");
     }
@@ -75,6 +87,7 @@ std::vector<std::string> run_argv(Lang lang, const fs::path& dir, const Toolchai
         argv = {path_utf8(tools.python), path_utf8(dir / "main.py")};
         break;
     case Lang::cpp:
+    case Lang::c:
         argv = {path_utf8(dir / "main.exe")};
         break;
     }
@@ -105,10 +118,10 @@ CaseResult run_case(Lang lang, const fs::path& dir, const Case& item, const Tool
     result.stdout_text = normalize_newlines(run.out);
     result.passed = !run.timed_out && run.exit_code == item.exit_code &&
                     result.stdout_text == item.stdout_text;
-    // Rule 3 of --sanitize (sanitize.hpp): a cpp run that exited by itself with a sanitizer
+    // Rule 3 of --sanitize (sanitize.hpp): a cpp or c run that exited by itself with a sanitizer
     // SUMMARY line on stderr fails, whatever its exit code and stdout. -fno-sanitize-recover
     // ends the program at the first report, so its exit and stdout rarely match anyway.
-    if (lang == Lang::cpp && !tools.sanitizers.empty() && !run.timed_out) {
+    if (is_native_lang(lang) && !tools.sanitizers.empty() && !run.timed_out) {
         if (const std::optional<std::string> summary = sanitizer_summary(run.err)) {
             result.passed = false;
             result.start_failed = false;  // it ran: it wrote the report
@@ -146,6 +159,9 @@ std::optional<Lang> parse_lang(std::string_view name) {
     if (name == "cpp") {
         return Lang::cpp;
     }
+    if (name == "c") {
+        return Lang::c;
+    }
     return std::nullopt;
 }
 
@@ -155,6 +171,8 @@ std::string_view lang_name(Lang lang) {
         return "azri";
     case Lang::python:
         return "python";
+    case Lang::c:
+        return "c";
     case Lang::cpp:
         break;
     }
@@ -167,6 +185,8 @@ std::string_view source_name(Lang lang) {
         return "main.azr";
     case Lang::python:
         return "main.py";
+    case Lang::c:
+        return "main.c";
     case Lang::cpp:
         break;
     }
@@ -179,8 +199,11 @@ Toolchain default_toolchain() {
     tools.cxx = utf8_path(AZRI_AI_DEFAULT_CXX);
     tools.python = utf8_path(AZRI_AI_DEFAULT_PYTHON);
     tools.cxx_flags = {"-std=c++23", "-O1"};
+    // `-x c` makes the C++ driver (clang++, g++) compile the files as C11.
+    tools.c_flags = {"-x", "c", "-std=c11", "-O1"};
 #ifdef _WIN32
     tools.cxx_flags.push_back("-static");
+    tools.c_flags.push_back("-static");
 #endif
     return tools;
 }

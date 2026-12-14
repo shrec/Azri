@@ -23,6 +23,8 @@ std::string_view arm_name(Arm arm) {
         return "azri-skel";
     case Arm::azri_compact:
         return "azri-compact";
+    case Arm::c:
+        return "c";
     case Arm::azri_inferred:
         return "azri-inferred";  // retired: only the report names it
     case Arm::azri_named_all:
@@ -58,7 +60,21 @@ Lang arm_lang(Arm arm) {
     if (arm == Arm::python) {
         return Lang::python;
     }
+    if (arm == Arm::c) {
+        return Lang::c;
+    }
     return arm == Arm::cpp ? Lang::cpp : Lang::azri;
+}
+
+std::optional<std::string> suite_only_arm_error(const std::vector<Arm>& arms, bool suites) {
+    for (const Arm arm : arms) {
+        if (!suites && !is_task_lang(arm_lang(arm))) {
+            return "arm '" + std::string(arm_name(arm)) +
+                   "' runs suites only: give --suites <id,...> (tasks and chains have no " +
+                   std::string(lang_name(arm_lang(arm))) + " programs)";
+        }
+    }
+    return std::nullopt;
 }
 
 bool is_mcp_arm(Arm arm) {

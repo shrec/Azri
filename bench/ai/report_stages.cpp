@@ -111,8 +111,9 @@ std::span<const Pattern> patterns_of(std::string_view arm) {
     if (is_azri_arm(*parsed)) {
         return azri_patterns;
     }
-    return *parsed == Arm::cpp ? std::span<const Pattern>(cpp_patterns)
-                               : std::span<const Pattern>(python_patterns);
+    // c is compiled by the same driver as cpp, so its build and crash texts are cpp's.
+    return *parsed == Arm::cpp || *parsed == Arm::c ? std::span<const Pattern>(cpp_patterns)
+                                                    : std::span<const Pattern>(python_patterns);
 }
 
 // ---- the transcript ----

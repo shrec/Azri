@@ -196,10 +196,11 @@ TEST_CASE("arm names round-trip") {
         CHECK(azri::ai::is_azri_arm(arm));
         CHECK(azri::ai::arm_lang(arm) == azri::ai::Lang::azri);
     }
-    // Appended after azri_inferred: no existing rank moves.
-    CHECK(static_cast<int>(Arm::azri_inferred) == 6);
-    CHECK(static_cast<int>(Arm::azri_named_all) == 7);
-    CHECK(static_cast<int>(Arm::azri_optional_names) == 8);
+    // The retired arms come last; a new live arm (c, HARN-3) goes before them.
+    CHECK(static_cast<int>(Arm::c) == 6);
+    CHECK(static_cast<int>(Arm::azri_inferred) == 7);
+    CHECK(static_cast<int>(Arm::azri_named_all) == 8);
+    CHECK(static_cast<int>(Arm::azri_optional_names) == 9);
     CHECK(azri::ai::parse_run_arm("azri-compact") == Arm::azri_compact);
     CHECK(azri::ai::arm_lang(Arm::azri_mcp) == azri::ai::Lang::azri);
     CHECK(azri::ai::arm_lang(Arm::cpp) == azri::ai::Lang::cpp);
@@ -216,7 +217,7 @@ TEST_CASE("azri-skel is a known arm but not a default arm") {
     for (const Arm arm : azri::ai::all_arms) {
         CHECK(arm != Arm::azri_skel);
     }
-    CHECK((azri::ai::known_arms.size() == 6U));
+    CHECK((azri::ai::known_arms.size() == 7U));
     for (const Arm arm : azri::ai::known_arms) {
         CHECK(azri::ai::parse_arm(azri::ai::arm_name(arm)) == arm);
     }

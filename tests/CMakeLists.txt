@@ -141,8 +141,9 @@ set_tests_properties(azri_tests_suite_run PROPERTIES SKIP_RETURN_CODE 77)
 # measured yet; it is measured at review.
 # azri_tests_sanitize takes the `sanitize*` cases (tests/ai_sanitize_test.cpp, SAN-1): four
 # of them build C++ programs with the default toolchain, two under AddressSanitizer or
-# UBSan, so they stay out of the shards above. Its time is not measured yet; it is
-# measured at review.
+# UBSan, so they stay out of the shards above. The two `sanitize c*` cases of
+# tests/ai_c_arm_test.cpp (HARN-3) build C programs the same way, one under AddressSanitizer.
+# Its time is not measured yet; it is measured at review.
 add_test(NAME azri_tests COMMAND azri_tests
   "--test-case-exclude=validate*,multifile*,gen-cases*,sanitize*")
 add_test(NAME azri_tests_multifile COMMAND azri_tests "--test-case=multifile*")

@@ -612,7 +612,7 @@ bool is_core(const SuiteTest& test) {
 }
 
 bool judge_sanitized(const JudgeRequest& request) {
-    return !request.reference && request.lang == Lang::cpp && !request.tools.sanitizers.empty();
+    return !request.reference && is_native_lang(request.lang) && !request.tools.sanitizers.empty();
 }
 
 std::vector<std::string> judge_entry_argv(const JudgeRequest& request) {
@@ -625,6 +625,7 @@ std::vector<std::string> judge_entry_argv(const JudgeRequest& request) {
     case Lang::python:
         return {python, slash_path(program / "main.py")};
     case Lang::cpp:
+    case Lang::c:
         return {slash_path(program / "main.exe")};
     case Lang::azri:
         break;

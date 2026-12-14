@@ -71,7 +71,8 @@ std::optional<std::string> read_refs_through(const Json* value, const Project& p
     const std::size_t count = spec.steps.size();
     for (const Json::Member& member : value->members()) {
         const std::optional<Lang> lang = parse_lang(member.first);
-        if (!lang || !project.has(*lang)) {
+        // c is no task language (is_task_lang): a project never has it.
+        if (!lang || !is_task_lang(*lang) || !project.has(*lang)) {
             return "refs_through names '" + member.first + "', not a language of the project '" +
                    project.name + "'";
         }
