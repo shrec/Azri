@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ostream>
@@ -36,6 +37,40 @@ struct DestroyEvent {
     std::string_view local;
 };
 
+// The instruction-flow counter (RunHooks::flow; the counts behind `AZRI_VM_FLOW`,
+// see vm_flow.hpp): which opcode sequences a program makes the VM execute.
+// - steps: instructions executed, exactly what RunHooks::step_limit counts.
+// - ops / builtins: executions per ir::Op / ir::Builtin (a call_builtin counts in
+//   both); pairs / triples: adjacent opcodes executed in one frame, indexed
+//   [a * kOpCount + b] and [(a * kOpCount + b) * kOpCount + c]. A call or ret
+//   boundary starts a new sequence: the callee's first instruction and the
+//   caller's instruction after the call are paired with nothing from the other
+//   frame (`x, call` and `y, ret` pair; `call, first` and `ret, next` do not).
+// - calls: frames entered per function name, the entry function once; max_depth:
+//   the deepest frame count reached.
+// Counting is out of line (VmFlow::record) and runs only when the hook is set.
+struct VmFlow {
+    VmFlow();
+
+    // One instruction about to run: `function` is its frame's function, `depth` the
+    // number of frames including it.
+    void record(const ir::Function& function, std::size_t depth, const ir::Instruction& in);
+
+    std::uint64_t steps = 0;
+    std::vector<std::uint64_t> ops;       // ir::kOpCount entries
+    std::vector<std::uint64_t> builtins;  // ir::kBuiltinCount entries
+    std::vector<std::uint64_t> pairs;     // ir::kOpCount ^ 2 entries
+    std::vector<std::uint64_t> triples;   // ir::kOpCount ^ 3 entries
+    std::map<std::string, std::uint64_t> calls;
+    std::size_t max_depth = 0;
+
+private:
+    std::size_t depth_ = 0;       // depth of the previous instruction
+    std::size_t seen_ = 0;        // instructions of the current sequence, at most 2 kept
+    std::size_t before_last_ = 0;
+    std::size_t last_ = 0;
+};
+
 // Observation points and limits for tools and tests, and the standard input.
 // json_panic: write the panic report as one JSON object on one line (`--json`,
 // reference §6.3) instead of the text report.
@@ -45,11 +80,14 @@ struct DestroyEvent {
 // whole standard input, or nullopt when reading it failed. Empty, the default, is an
 // empty standard input. `azri run` installs read_process_stdin, the `azri mcp` run
 // tool its `stdin` text; the VM calls it at most once per run.
+// flow: when set, the VM counts every instruction it executes into this VmFlow
+// (VM-2); null, the default, costs one pointer test per instruction.
 struct RunHooks {
     std::function<void(const DestroyEvent&)> on_destroy;
     bool json_panic = false;
     std::uint64_t step_limit = 0;
     std::function<std::optional<std::string>()> read_stdin;
+    VmFlow* flow = nullptr;
 };
 
 // This process's whole standard input, its bytes unchanged: on Windows stdin is put

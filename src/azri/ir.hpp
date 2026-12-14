@@ -225,6 +225,12 @@ enum class Builtin : std::uint8_t {
                          // its bytes unchanged (RunHooks::read_stdin); Ok("") after the first call
 };
 
+// Enumerator counts, for tables indexed by Op or Builtin (VmFlow). They name the
+// last enumerator of each enum: keep that one last, or move the name here.
+// vm_flow.cpp static_asserts that every enumerator up to it has a name.
+inline constexpr std::size_t kOpCount = static_cast<std::size_t>(Op::expect) + 1;
+inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::read_stdin) + 1;
+
 struct Instruction {
     Op op = Op::push_unit;
     Num num = Num::int64;

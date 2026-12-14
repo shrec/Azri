@@ -30,6 +30,7 @@
 #include "azri/token.hpp"
 #include "azri/version.hpp"
 #include "azri/vm.hpp"
+#include "azri/vm_flow.hpp"
 
 namespace azri {
 
@@ -436,6 +437,23 @@ int run_job(Command command, const Job& job, std::span<const std::string_view> p
     return exit_usage;  // not reached: every Command is handled above
 }
 
+// VM-2, no flag and no usage text: when the environment variable AZRI_VM_FLOW names a
+// file, `azri run` counts the program's instruction flow (VmFlow) and, once the program
+// ends (normal exit, `exit(code:)` or panic), writes it there as one JSON object
+// (flow_to_json in vm_flow.hpp). Output and exit code are those of a run without it.
+// Nothing is written when no program ran (a diagnostic stopped the build first); a file
+// that cannot be written costs one line on `err`, never the program's exit code.
+constexpr const char* flow_variable = "AZRI_VM_FLOW";
+
+void write_flow_report(const VmFlow& flow, const std::string& path, std::ostream& err) {
+    if (flow.steps == 0) {
+        return;
+    }
+    if (!write_file(path, flow_to_json(flow))) {
+        err << "azri: cannot write " << flow_variable << " file '" << path << "'\n";
+    }
+}
+
 int dispatch(const Invocation& invocation, const SourceFile& source, std::ostream& out,
              std::ostream& err, const CacheConfig& cache) {
     if (invocation.command == "fmt") {
@@ -447,10 +465,21 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
     const std::filesystem::path receipt_file(source.path());
     const Job job{source, receipt_file, invocation.json, out, err, cache};
     RunHooks hooks;
+    std::optional<VmFlow> flow;
+    std::string flow_path;
     if (command == Command::run) {
         hooks.read_stdin = read_process_stdin;  // `read_stdin()` reads this process's stdin
+        const char* const named = std::getenv(flow_variable);
+        if (named != nullptr && *named != '\0') {
+            flow_path = named;
+            hooks.flow = &flow.emplace();
+        }
     }
-    return run_job(command, job, invocation.program_args, hooks);
+    const int exit_code = run_job(command, job, invocation.program_args, hooks);
+    if (hooks.flow != nullptr) {
+        write_flow_report(*flow, flow_path, err);
+    }
+    return exit_code;
 }
 
 }  // namespace

@@ -222,6 +222,7 @@ private:
 
 Value Machine::execute(std::uint32_t function) {
     enter(module_.functions[function], Span{0, 0});
+    VmFlow* const flow = hooks_.flow;  // null: the one extra test per instruction
     while (!finished_ && !failed_expect_) {
         Frame& current = frame();
         if (current.pc >= current.function->code.size()) {
@@ -233,6 +234,9 @@ Value Machine::execute(std::uint32_t function) {
         }
         ++steps_;
         ++current.pc;
+        if (flow != nullptr) {
+            flow->record(*current.function, frames_.size(), in);
+        }
         step(in);
     }
     if (finished_) {
