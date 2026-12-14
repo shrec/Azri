@@ -129,7 +129,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 - `ref place` is `Ref<T>`, `mut place` `Mut<T>`; non-place E0611. `ref p` on a `Ref` variable E0612 (except as `match` scrutinee), `mut` on one E0605.
 - `Ref`/`Mut` only as parameter, `let`, `for` variable types; elsewhere (field, payload, return, type argument) E0606. Assigning such a variable or declaring it `let mut` E0610.
-- Live range: from `let` to the last statement of its block using it; unbound, to its statement's end; a `for`'s, the loop; a reference derived from `r` keeps `r` live.
+- Live range: from `let` to the last statement of its block using it; unbound, until its call returns; a `for`'s, the loop; `match ref x`, the match; a reference derived from `r` keeps `r` live.
 - While a `Ref` rooted at `x` is live: assigning `x` or a part, moving it, `mut x`, a mutating method E0607. While a `Mut` is live: any use of `x` not through it E0608. `ref s.a` locks all of `s`.
 - `for x: Ref<T> in c`: `c` a place of `List<T>` or `Dictionary<T, V>` (keys, insertion order), or a `Ref`/`Mut` of one, E0321; other variable type E0301; mutating `c` in the body E0607.
 - A call with `mut x` and another argument or receiver mentioning `x` E0609.

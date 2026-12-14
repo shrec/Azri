@@ -101,7 +101,9 @@ private:
     std::uint32_t next_call_ = 0;
     std::vector<std::uint32_t> loops_;
     std::vector<const ast::Stmt*> stmt_stack_;
-    // Unbound locks of each open statement, released at its end.
+    // Unbound locks of each open statement. One a call took on an argument or
+    // its receiver is released when that call returns (call_expr); the others
+    // (a `for` collection, `match ref x`/`match mut x`) at the statement's end.
     std::vector<std::vector<std::uint32_t>> unbound_;
     std::vector<CallPos> calls_;
     // A `ref`/`mut` that is directly an argument or receiver, to its position.
@@ -539,6 +541,20 @@ void Builder::call_expr(const std::vector<ast::Arg>& args, const ast::Expr* rece
         ++position;
     }
     mark_same_call(positions);
+    // §5.6: no call result holds a reference (AZ-E0606), so the references this
+    // call took on its arguments and receiver end when it returns.
+    if (!unbound_.empty()) {
+        std::vector<std::uint32_t>& open = unbound_.back();
+        std::size_t kept = 0;
+        for (const std::uint32_t lock : open) {
+            if (unit_.locks[lock].owner.call == id) {
+                emit(EventKind::release, lock);
+            } else {
+                open[kept++] = lock;
+            }
+        }
+        open.resize(kept);
+    }
 }
 
 // A consuming receiver (`ok_or`, `map_error`) is a consuming position; a

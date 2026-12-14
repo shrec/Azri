@@ -43,9 +43,12 @@
 // - `try p` is evaluated in its statement's slot, so `let x: T = try p`
 //   consumes the place `p`. Writing part of a maybe-moved variable is a use
 //   (AZ-E0601).
-// - An unbound reference lives to the end of its innermost statement: a `ref`
-//   or `mut` argument in an `if` or `while` condition or a `match` scrutinee
-//   holds for the whole statement, bodies included.
+// - An unbound reference (a `ref`/`mut` argument, or the implicit `Mut` a
+//   mutating method takes on its receiver) lives until its call returns,
+//   because no call result holds a reference (AZ-E0606): one in an `if` or
+//   `while` condition or a `match` scrutinee ends before the bodies. A `for`
+//   collection's `Ref` and `match ref x`/`match mut x` hold for the whole
+//   statement.
 // - Derived references (§5.6): a `let`-bound reference `r` lives to the last
 //   statement of its block that mentions `r` or a `let` of that block derived
 //   from it (`let s = r`, `let s = ref r.a`, `mut r`), transitively; one derived

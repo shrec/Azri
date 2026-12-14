@@ -110,9 +110,10 @@ struct Use {
     std::vector<CallPos> calls;  // enclosing call positions, outermost first
 };
 
-// A reference rooted at `root` (§5.6). Unbound ones (an argument, a receiver,
-// a `for` collection, a `match ref` scrutinee) live to the end of their
-// statement; a `let`-bound one holds `list[first]` and lives to the end of
+// A reference rooted at `root` (§5.6). An unbound one that is an argument or a
+// receiver (`owner` set) lives until its call returns; another unbound one (a
+// `for` collection, a `match ref` scrutinee) to the end of its statement; a
+// `let`-bound one holds `list[first]` and lives to the end of
 // `list[last]`, the last statement of that block mentioning `ref_local` or a
 // reference derived from it there (`derived`, transitively). A `let`-bound one
 // that is a single-statement `match` arm lives to the end of that arm and has

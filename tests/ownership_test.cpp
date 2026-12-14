@@ -279,12 +279,12 @@ TEST_CASE("AZ-E0608 variable used while a Mut from it is live") {
              "let m: Mut<List<Int64>> = mut v", "let n: Int64 = v.length()", "m.add(item: 1)"});
     const std::string fixed = fixed_clean(movable, only(movable, "AZ-E0608"));
     CHECK(fixed.find("m.add(item: 1)\n    let n: Int64 = v.length()\n}") != std::string::npos);
-    // An unbound `Mut` argument is live to the end of its statement.
+    // An unbound `Mut` argument lives until its call returns, so a later use in
+    // the same statement is fine (no call result holds a reference, AZ-E0606).
     const std::string count =
         "fn count(v: Mut<List<Int64>>) -> Int64\neffects: none\n{\n    return v.length()\n}\n\n";
-    const std::string text = in_function(count, {"let mut v: List<Int64> = List<Int64>.empty()",
-                                                 "let n: Int64 = count(v: mut v) + v.length()"});
-    CHECK_FALSE(only(text, "AZ-E0608").fix.has_value());
+    clean(in_function(count, {"let mut v: List<Int64> = List<Int64>.empty()",
+                              "let n: Int64 = count(v: mut v) + v.length()"}));
 }
 
 TEST_CASE("AZ-E0609 mut x together with another use of x in one call") {
@@ -583,5 +583,97 @@ TEST_CASE("a read-only built-in argument is a read for the lock and one-call rul
                         "let n: Int64 = r.length()"}));
     only(in_function("", {"let mut v: List<String> = List<String>.empty()",
                           "let c: String = \",\"", "v.add(item: v.join(separator: c))"}),
+         "AZ-E0609");
+}
+
+namespace {
+
+// `fn signature` with `effects: none` and `body`, one line or none.
+std::string fn_item(std::string_view signature, std::string_view body = "") {
+    std::string out = "fn ";
+    out += signature;
+    out += "\neffects: none\n{\n";
+    if (!body.empty()) {
+        out += "    ";
+        out += body;
+        out += '\n';
+    }
+    out += "}\n\n";
+    return out;
+}
+
+const std::string box_struct = "struct Box { count: Int64 }\n\n";
+
+}  // namespace
+
+TEST_CASE("an unbound reference in a condition lives until its call returns (§5.6)") {
+    const std::string box = box_struct + fn_item("peek(box: Ref<Box>) -> Bool", "return true") +
+                            fn_item("bump(box: Mut<Box>) -> Int64", "return 1");
+    clean(in_function(box, {"let mut b: Box = Box { count: 1 }", "let mut total: Int64 = 0",
+                            "if peek(box: ref b) {", "    total = total + bump(box: mut b)", "}"}));
+    clean(in_function(box,
+                      {"let mut total: Int64 = 0", "while total < 3 {",
+                       "    if peek(box: ref b) {", "        total = total + bump(box: mut b)",
+                       "    }", "}"},
+                      "b: Mut<Box>"));
+    clean(in_function(box,
+                      {"let mut total: Int64 = 0", "while peek(box: ref b) {",
+                       "    total = total + bump(box: mut b)", "}"},
+                      "b: Mut<Box>"));
+    const std::string at = box_struct +
+                           fn_item("peek(box: Ref<Box>, at: Int64) -> Bool", "return true") +
+                           fn_item("bump(box: Mut<Box>) -> Unit");
+    clean(in_function(at, {"let mut b: Box = Box { count: 1 }", "let mut i: Int64 = 0",
+                           "while i < 4 {", "    if (i != 2) && peek(box: ref b, at: i) {",
+                           "        bump(box: mut b)", "    }", "    i = i + 1", "}"}));
+    const std::string parser = "struct Parser { pos: Int64 }\n\n" +
+                               fn_item("cur(p: Mut<Parser>) -> Int64", "return 0") +
+                               fn_item("advance(p: Mut<Parser>) -> Unit");
+    clean(in_function(parser, {"let mut p: Parser = Parser { pos: 0 }",
+                               "while cur(p: mut p) != 34 {", "    advance(p: mut p)", "}"}));
+}
+
+TEST_CASE("a call in a match scrutinee, or one of several calls, frees its root on return") {
+    const std::string graph =
+        "struct Graph { size: Int64 }\n\n" +
+        fn_item("lookup(g: Mut<Graph>, h: Int64) -> Option<Int64>", "return Some(h)") +
+        fn_item("visit(g: Mut<Graph>, x: Int64) -> Unit");
+    clean(in_function(graph, {"let mut g: Graph = Graph { size: 0 }", "let n: Int64 = 1",
+                              "match lookup(g: mut g, h: n) {",
+                              "    Some(x) => visit(g: mut g, x: x)",
+                              "    None => visit(g: mut g, x: n)", "}"}));
+    clean("module Test\n\n" + counter +
+          fn_item("is_handle(s: Int64, vc: Mut<Counter>) -> Bool", "return true") +
+          fn_item("is_name(s: Int64, vc: Mut<Counter>) -> Bool", "return true") +
+          fn_item("check(n: Int64, a: Int64, b: Int64, vc: Mut<Counter>) -> Bool",
+                  "return (n == 2) && is_handle(s: a, vc: mut vc) && is_name(s: b, vc: mut vc)"));
+    const std::string store =
+        "struct Store { nodes: List<Int64>, snaps: List<List<Int64>> }\n\n" +
+        fn_item("copy_nodes(nodes: Ref<List<Int64>>) -> List<Int64>",
+                "return List<Int64>.empty()");
+    clean(in_function(store, {"g.nodes = copy_nodes(nodes: ref g.snaps[k])"},
+                      "g: Mut<Store>, k: Int64"));
+    const std::string data = "struct Data { nodes: List<Int64>, count: Int64 }\n\n" +
+                             fn_item("all_const(nodes: Ref<List<Int64>>) -> Bool", "return true");
+    clean(in_function(data, {"if all_const(nodes: ref d.nodes) {", "    d.count = 1", "}"},
+                      "d: Mut<Data>"));
+}
+
+TEST_CASE("`let` references, `match ref x` and one call keep their reports (§5.6)") {
+    // A `let` reference still holds over an `if` body.
+    only(in_function("",
+                     {"let mut x: Int64 = 1", "let r: Ref<Int64> = ref x", "if c {", "    x = 2",
+                      "}", "let n: Int64 = r.value"},
+                     "c: Bool"),
+         "AZ-E0607");
+    // `match ref x` holds for the whole match.
+    only(in_function("", {"let mut o: Option<Int64> = None", "match ref o {", "    Some(_) => {",
+                          "        o = None", "    }", "    None => {", "    }", "}"}),
+         "AZ-E0607");
+    // A call nested in another argument of the same call.
+    const std::string nested = fn_item("pair(a: Mut<List<Int64>>, b: Int64) -> Unit") +
+                               fn_item("size(c: Ref<List<Int64>>) -> Int64", "return 0");
+    only(in_function(nested, {"let mut v: List<Int64> = List<Int64>.empty()",
+                              "pair(a: mut v, b: size(c: ref v))"}),
          "AZ-E0609");
 }
