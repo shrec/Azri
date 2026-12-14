@@ -723,3 +723,78 @@ TEST_CASE("a malformed module is rejected before anything runs") {
     module.functions[0].code[0] = ir::make(Op::push_unit);
     CHECK_THROWS_AS(run(module), std::invalid_argument);
 }
+
+namespace {
+
+namespace vm = azri::vm_detail;
+
+vm::Value number(std::int64_t value) {
+    return vm::make_signed(Num::int64, value);
+}
+
+void set_entry(vm::Value& dictionary, std::string key, std::int64_t value) {  // d[key] = value
+    std::vector<vm::Value> stack{vm::make_address(&dictionary), vm::make_string(std::move(key)),
+                                 number(value)};
+    vm::collection_builtin(builtin(Builtin::dictionary_set), stack);
+}
+
+}  // namespace
+
+TEST_CASE("a Value is 16 bytes; a String copy is independent and a move leaves unit") {
+    CHECK(sizeof(vm::Value) == 16);
+    const vm::Value original = vm::make_string("abc");
+    vm::Value copy = original;
+    copy.text_mut() += "d";
+    CHECK(original.text() == "abc");
+    vm::Value moved = std::move(copy);
+    CHECK(copy.kind() == vm::Value::Kind::unit);  // NOLINT(bugprone-use-after-move)
+    CHECK(moved.text() == "abcd");
+}
+
+TEST_CASE("mutating a copy of a List, struct, enum payload or List of structs keeps the original") {
+    const vm::Value list = vm::make_vector({number(1), number(2)});
+    vm::Value list_copy = list;
+    list_copy.items_mut()[0] = number(10);
+    list_copy.items_mut().push_back(number(3));
+    CHECK((list.items().size() == 2 && list.items()[0].integer() == 1));
+    const vm::Value point = vm::make_aggregate(0, {number(1), vm::make_string("x")});
+    vm::Value point_copy = point;
+    point_copy.items_mut()[1].text_mut() = "y";
+    CHECK(point.items()[1].text() == "x");
+    const vm::Value circle = vm::make_aggregate(3, {vm::make_vector({number(5)})});
+    vm::Value circle_copy = circle;
+    circle_copy.items_mut()[0].items_mut()[0] = number(6);
+    CHECK(circle.items()[0].items()[0].integer() == 5);
+    CHECK(circle_copy.tag() == 3U);
+    const vm::Value rows = vm::make_vector({point, vm::make_aggregate(0, {number(2)})});
+    vm::Value rows_copy = rows;
+    rows_copy.items_mut()[0].items_mut()[1].text_mut() += "z";
+    rows_copy.items_mut()[1].items_mut()[0] = number(20);
+    CHECK(rows.items()[0].items()[1].text() == "x");
+    CHECK(rows.items()[1].items()[0].integer() == 2);
+    CHECK_FALSE(vm::values_equal(rows, rows_copy));
+}
+
+TEST_CASE("mutating a copy of a Dictionary keeps the original and its index") {
+    vm::Value original = vm::make_dictionary();
+    set_entry(original, "a", 1);
+    vm::Value copy = original;
+    set_entry(copy, "a", 2);
+    set_entry(copy, "b", 3);
+    const vm::Value& read = original;
+    CHECK(vm::dictionary_entry(read, vm::make_string("a"), {}).integer() == 1);
+    CHECK_THROWS_AS(vm::dictionary_entry(read, vm::make_string("b"), {}), vm::Panic);
+    CHECK((original.dictionary().live == 1U && copy.dictionary().live == 2U));
+    CHECK(vm::dictionary_entry(std::as_const(copy), vm::make_string("a"), {}).integer() == 2);
+}
+
+TEST_CASE("a copy of a Shared box shares its referent") {
+    const vm::Value shared = vm::make_box(number(7));
+    std::vector<vm::Value> stack{shared};
+    vm::run_builtin(builtin(Builtin::shared_clone), stack, ir::Module{});
+    REQUIRE(stack.size() == 1);
+    CHECK(stack.back().boxed().integer() == 7);
+    stack.back().boxed_mut() = number(9);
+    CHECK(shared.boxed().integer() == 9);
+    CHECK(vm::values_equal(shared, stack.back()));
+}

@@ -137,7 +137,7 @@ Outcome unsigned_exact(Op op, std::uint64_t a, std::uint64_t b) {
 }
 
 void require_same_integer(const Value& left, const Value& right) {
-    if (left.kind != right.kind || !is_integer(left.kind)) {
+    if (left.kind() != right.kind() || !is_integer(left.kind())) {
         fault("integer operands of one type expected");
     }
 }
@@ -145,27 +145,28 @@ void require_same_integer(const Value& left, const Value& right) {
 // The plain operator result, or why it panics (§6.2).
 Outcome exact_binary(Op op, const Value& left, const Value& right) {
     require_same_integer(left, right);
-    if (left.kind == Kind::uint64) {
-        return unsigned_exact(op, left.natural, right.natural);
+    if (left.kind() == Kind::uint64) {
+        return unsigned_exact(op, left.natural(), right.natural());
     }
-    return signed_exact(op, left.kind, left.integer, right.integer);
+    return signed_exact(op, left.kind(), left.integer(), right.integer());
 }
 
 Outcome negate_exact(const Value& operand) {
-    if (operand.kind == Kind::uint64) {
-        return operand.natural == 0 ? success(make_unsigned(0)) : failure(Status::overflow);
+    if (operand.kind() == Kind::uint64) {
+        return operand.natural() == 0 ? success(make_unsigned(0)) : failure(Status::overflow);
     }
-    if (!is_signed(operand.kind)) {
+    if (!is_signed(operand.kind())) {
         fault("integer operand expected");
     }
-    if (operand.integer == signed_range(operand.kind).low) {
+    if (operand.integer() == signed_range(operand.kind()).low) {
         return failure(Status::overflow);
     }
-    return success(make_signed(signed_num(operand.kind), -operand.integer));
+    return success(make_signed(signed_num(operand.kind()), -operand.integer()));
 }
 
 std::uint64_t bits_of(const Value& value) {
-    return value.kind == Kind::uint64 ? value.natural : static_cast<std::uint64_t>(value.integer);
+    return value.kind() == Kind::uint64 ? value.natural()
+                                        : static_cast<std::uint64_t>(value.integer());
 }
 
 // The value of `kind` whose two's complement bits are the low bits of `bits`.
@@ -187,22 +188,22 @@ Value wrapping_binary(Op op, const Value& left, const Value& right) {
     const std::uint64_t b = bits_of(right);
     switch (op) {
         case Op::add:
-            return from_bits(left.kind, a + b);
+            return from_bits(left.kind(), a + b);
         case Op::sub:
-            return from_bits(left.kind, a - b);
+            return from_bits(left.kind(), a - b);
         case Op::mul:
-            return from_bits(left.kind, a * b);
+            return from_bits(left.kind(), a * b);
         default:
             fault("not a wrapping operator");
     }
 }
 
 Outcome bitwise(Op op, const Value& left, const Value& right) {
-    if (left.kind != Kind::uint64 || right.kind != Kind::uint64) {
+    if (left.kind() != Kind::uint64 || right.kind() != Kind::uint64) {
         fault("bitwise and shift operands must be UInt64");
     }
-    const std::uint64_t a = left.natural;
-    const std::uint64_t b = right.natural;
+    const std::uint64_t a = left.natural();
+    const std::uint64_t b = right.natural();
     switch (op) {
         case Op::bit_and:
             return success(make_unsigned(a & b));
@@ -258,16 +259,16 @@ Value pop(std::vector<Value>& stack) {
 }
 
 std::string to_text(const Value& value) {
-    switch (value.kind) {
+    switch (value.kind()) {
         case Kind::int32:
         case Kind::int64:
-            return std::to_string(value.integer);
+            return std::to_string(value.integer());
         case Kind::uint64:
-            return std::to_string(value.natural);
+            return std::to_string(value.natural());
         case Kind::float64:
-            return float_to_string(value.real);
+            return float_to_string(value.real());
         case Kind::boolean:
-            return value.flag ? "true" : "false";
+            return value.flag() ? "true" : "false";
         default:
             fault("to_string on a value without it");
     }
@@ -302,21 +303,21 @@ Value float_to_integer(Num target, double value) {
 
 // I.checked_from(x): None when x is out of range of I (§4.6).
 Value checked_from(Num target, const Value& value) {
-    if (value.kind == Kind::float64) {
-        return float_to_integer(target, value.real);
+    if (value.kind() == Kind::float64) {
+        return float_to_integer(target, value.real());
     }
-    if (!is_integer(value.kind) || target == Num::float64) {
+    if (!is_integer(value.kind()) || target == Num::float64) {
         fault("checked_from converts an integer or Float64 to an integer type");
     }
-    const bool negative = value.kind != Kind::uint64 && value.integer < 0;
+    const bool negative = value.kind() != Kind::uint64 && value.integer() < 0;
     const std::uint64_t magnitude = bits_of(value);
     if (target == Num::uint64) {
         return negative ? make_none() : make_some(make_unsigned(magnitude));
     }
     const Range range = signed_range(target == Num::int32 ? Kind::int32 : Kind::int64);
     if (negative) {
-        return value.integer < range.low ? make_none()
-                                         : make_some(make_signed(target, value.integer));
+        return value.integer() < range.low ? make_none()
+                                           : make_some(make_signed(target, value.integer()));
     }
     if (magnitude > static_cast<std::uint64_t>(range.high)) {
         return make_none();
@@ -330,16 +331,16 @@ Value conversion_builtin(const ir::Instruction& in, const Value& operand) {
         case Builtin::to_string:
             return make_string(to_text(value));
         case Builtin::int64_from_int32:
-            return make_signed(Num::int64, value.integer);
+            return make_signed(Num::int64, value.integer());
         case Builtin::float64_from_int32:
-            return make_float(static_cast<double>(value.integer));
+            return make_float(static_cast<double>(value.integer()));
         case Builtin::checked_from:
             return checked_from(in.num, value);
         case Builtin::round_from:
-            if (value.kind == Kind::uint64) {
-                return make_float(static_cast<double>(value.natural));
+            if (value.kind() == Kind::uint64) {
+                return make_float(static_cast<double>(value.natural()));
             }
-            return make_float(static_cast<double>(value.integer));
+            return make_float(static_cast<double>(value.integer()));
         default:
             fault("unknown conversion built-in");
     }
@@ -395,13 +396,13 @@ Value numeric_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             const Value operand = pop(stack);
             const Value& value = view(operand);
             require_same_integer(value, value);
-            return from_bits(value.kind, std::uint64_t{0} - bits_of(value));
+            return from_bits(value.kind(), std::uint64_t{0} - bits_of(value));
         }
         case Builtin::is_ascii_digit:
         case Builtin::is_ascii_letter:
         case Builtin::is_ascii_space: {
             const Value operand = pop(stack);
-            const std::int64_t byte = view(operand).integer;
+            const std::int64_t byte = view(operand).integer();
             if (in.builtin == Builtin::is_ascii_digit) {
                 return make_bool(byte >= 48 && byte <= 57);
             }
@@ -521,23 +522,23 @@ Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             const Value end = pop(stack);
             const Value start = pop(stack);
             const Value text = pop(stack);
-            return slice(view(text).text, start.integer, end.integer, in.span);
+            return slice(view(text).text(), start.integer(), end.integer(), in.span);
         }
         case Builtin::string_byte_at: {
             const Value index = pop(stack);
             const Value text = pop(stack);
-            return byte_at(view(text).text, index.integer, in.span);
+            return byte_at(view(text).text(), index.integer(), in.span);
         }
         case Builtin::string_concat: {
             const Value other = pop(stack);
             const Value text = pop(stack);
-            return make_string(view(text).text + view(other).text);
+            return make_string(view(text).text() + view(other).text());
         }
         default:
             break;
     }
     const Value operand = pop(stack);
-    const std::string& text = view(operand).text;
+    const std::string& text = view(operand).text();
     switch (in.builtin) {
         case Builtin::string_length:
             return make_signed(Num::int64, static_cast<std::int64_t>(text.size()));
@@ -552,18 +553,13 @@ Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
     }
 }
 
+// The vector a mutating built-in changes, through its address (the write path).
 Value& vector_place(const Value& address) {
-    if (address.kind != Kind::address || address.target == nullptr ||
-        address.target->kind != Kind::vector) {
+    if (address.kind() != Kind::address || address.target() == nullptr ||
+        address.target()->kind() != Kind::vector) {
         fault("a mutating vector built-in needs the address of a vector");
     }
-    return *address.target;
-}
-
-Value empty_vector() {
-    Value vector;
-    vector.kind = Kind::vector;
-    return vector;
+    return *address.target();
 }
 
 std::string_view variant_name(const ir::Module& module, std::uint32_t decl, std::uint32_t tag) {
@@ -578,30 +574,31 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
                         const ir::Module& module) {
     switch (in.builtin) {
         case Builtin::vector_empty:
-            return empty_vector();
+            return make_vector({});
         case Builtin::vector_push: {
             Value element = pop(stack);
-            vector_place(pop(stack)).items.push_back(std::move(element));
+            vector_place(pop(stack)).items_mut().push_back(std::move(element));
             return make_unit();
         }
         case Builtin::vector_pop: {
             const Value address = pop(stack);
             Value& vector = vector_place(address);
-            if (vector.items.empty()) {
+            if (vector.items().empty()) {
                 return make_none();
             }
-            Value last = std::move(vector.items.back());
-            vector.items.pop_back();
+            std::vector<Value>& items = vector.items_mut();
+            Value last = std::move(items.back());
+            items.pop_back();
             return make_some(std::move(last));
         }
         case Builtin::ok_or: {
             Value error = pop(stack);
             Value option = pop(stack);
-            if (option.kind == Kind::address) {
+            if (option.kind() == Kind::address) {
                 option = Value(view(option));  // an address receiver is read through
             }
-            if (option.tag == ir::kSomeTag) {
-                return make_aggregate(ir::kOkTag, std::move(option.items));
+            if (option.tag() == ir::kSomeTag) {
+                return make_aggregate(ir::kOkTag, std::move(option.items_mut()));  // owned
             }
             std::vector<Value> payload;
             payload.push_back(std::move(error));
@@ -614,17 +611,17 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
     const Value& value = view(operand);
     switch (in.builtin) {
         case Builtin::vector_length:
-            return make_signed(Num::int64, static_cast<std::int64_t>(value.items.size()));
+            return make_signed(Num::int64, static_cast<std::int64_t>(value.items().size()));
         case Builtin::is_some:
-            return make_bool(value.tag == ir::kSomeTag);
+            return make_bool(value.tag() == ir::kSomeTag);
         case Builtin::is_none:
-            return make_bool(value.tag == ir::kNoneTag);
+            return make_bool(value.tag() == ir::kNoneTag);
         case Builtin::is_ok:
-            return make_bool(value.tag == ir::kOkTag);
+            return make_bool(value.tag() == ir::kOkTag);
         case Builtin::is_error:
-            return make_bool(value.tag == ir::kErrorTag);
+            return make_bool(value.tag() == ir::kErrorTag);
         case Builtin::enum_name:
-            return make_string(std::string(variant_name(module, in.a, value.tag)));
+            return make_string(std::string(variant_name(module, in.a, value.tag())));
         case Builtin::shared_clone:
             return value;  // copying the handle adds one reference
         default:
@@ -670,14 +667,14 @@ void fault(std::string_view problem) {
 }
 
 const Value& view(const Value& value) {
-    if (value.kind == Kind::address && value.target != nullptr) {
-        return *value.target;
+    if (value.kind() == Kind::address && value.target() != nullptr) {
+        return *value.target();
     }
     return value;
 }
 
 Value apply_binary(const ir::Instruction& instruction, const Value& left, const Value& right) {
-    if (left.kind != right.kind) {
+    if (left.kind() != right.kind()) {
         fault("operands of different types");
     }
     switch (instruction.op) {
@@ -686,8 +683,8 @@ Value apply_binary(const ir::Instruction& instruction, const Value& left, const 
         case Op::mul:
         case Op::div:
         case Op::rem:
-            if (left.kind == Kind::float64) {
-                return float_binary(instruction.op, left.real, right.real);
+            if (left.kind() == Kind::float64) {
+                return float_binary(instruction.op, left.real(), right.real());
             }
             return settle(exact_binary(instruction.op, left, right), instruction.span);
         case Op::bit_and:
@@ -704,20 +701,20 @@ Value apply_binary(const ir::Instruction& instruction, const Value& left, const 
 Value apply_unary(const ir::Instruction& instruction, const Value& operand) {
     switch (instruction.op) {
         case Op::neg:
-            if (operand.kind == Kind::float64) {
-                return make_float(-operand.real);
+            if (operand.kind() == Kind::float64) {
+                return make_float(-operand.real());
             }
             return settle(negate_exact(operand), instruction.span);
         case Op::bit_not:
-            if (operand.kind != Kind::uint64) {
+            if (operand.kind() != Kind::uint64) {
                 fault("~ needs UInt64");
             }
-            return make_unsigned(~operand.natural);
+            return make_unsigned(~operand.natural());
         case Op::logic_not:
-            if (operand.kind != Kind::boolean) {
+            if (operand.kind() != Kind::boolean) {
                 fault("! needs Bool");
             }
-            return make_bool(!operand.flag);
+            return make_bool(!operand.flag());
         default:
             fault("not a unary operator");
     }

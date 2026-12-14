@@ -51,28 +51,28 @@ Value split(const std::string& text, const std::string& separator, Span span) {
     if (separator.empty()) {
         raise_panic(kEmptySeparator, span);
     }
-    Value pieces;
-    pieces.kind = Value::Kind::vector;
+    std::vector<Value> pieces;
     std::size_t start = 0;
     for (;;) {
         const std::size_t at = text.find(separator, start);
         if (at == std::string::npos) {
             break;
         }
-        pieces.items.push_back(make_string(text.substr(start, at - start)));
+        pieces.push_back(make_string(text.substr(start, at - start)));
         start = at + separator.size();
     }
-    pieces.items.push_back(make_string(text.substr(start)));
-    return pieces;
+    pieces.push_back(make_string(text.substr(start)));
+    return make_vector(std::move(pieces));
 }
 
 Value join(const Value& vector, const std::string& separator) {
+    const std::vector<Value>& items = vector.items();
     std::string out;
-    for (std::size_t index = 0; index < vector.items.size(); ++index) {
+    for (std::size_t index = 0; index < items.size(); ++index) {
         if (index != 0) {
             out += separator;
         }
-        out += view(vector.items[index]).text;
+        out += view(items[index]).text();
     }
     return make_string(std::move(out));
 }
@@ -90,15 +90,15 @@ Value find(const std::string& text, const std::string& part) {
 Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack) {
     if (instruction.builtin == Builtin::string_trim) {
         const Value operand = pop(stack);
-        return trim(view(operand).text);
+        return trim(view(operand).text());
     }
     const Value argument = pop(stack);
     const Value receiver = pop(stack);
-    const std::string& other = view(argument).text;
+    const std::string& other = view(argument).text();
     if (instruction.builtin == Builtin::vector_join) {
         return join(view(receiver), other);
     }
-    const std::string& text = view(receiver).text;
+    const std::string& text = view(receiver).text();
     switch (instruction.builtin) {
         case Builtin::string_split:
             return split(text, other, instruction.span);

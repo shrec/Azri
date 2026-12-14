@@ -11,12 +11,15 @@
 // The list methods insert, remove_at, clear, contains and index_of, and
 // Dictionary<K, V> (Docs/specs/2026-12-09-azri-collections-col1.md C2-C5).
 //
-// A dictionary keeps its entries in `items` as key, value pairs in insertion
+// A dictionary keeps its entries in its cell's `items` (DictionaryCell,
+// vm_value.hpp) as key, value pairs in insertion
 // order. Removing an entry leaves a tombstone (its key becomes unit, which is
 // never a key type), so every other entry keeps its position: a replaced value
 // keeps its place, and a key added again after a removal goes to the end.
 // `slots` is an open-addressing hash index over the entry positions: linear
 // probing, a power-of-two capacity, at most 3/4 full counting tombstones.
+// Mutating built-ins reach the cell through dictionary_mut(), reading ones
+// through dictionary().
 //
 // Complexity: a lookup (`d[key]`, contains_key, add, `d[key] = v`, remove) is
 // O(1) on average. `for`, keys() and clear() are O(entries); remove compacts
@@ -52,20 +55,25 @@ Value take(std::vector<Value>& stack) {
 
 // The collection a mutating built-in changes, through its address.
 Value& place_of(const Value& address, Kind kind) {
-    if (address.kind != Kind::address || address.target == nullptr ||
-        address.target->kind != kind) {
+    if (address.kind() != Kind::address || address.target() == nullptr ||
+        address.target()->kind() != kind) {
         fault("a mutating collection built-in needs the address of its collection");
     }
-    return *address.target;
+    return *address.target();
 }
 
 // The collection a reading built-in reads, passed as a value or an address.
 const Value& read_as(const Value& operand, Kind kind) {
     const Value& value = view(operand);
-    if (value.kind != kind) {
+    if (value.kind() != kind) {
         fault("a collection built-in on a value of another kind");
     }
     return value;
+}
+
+// The cell of a dictionary a reading built-in reads (the read path).
+const DictionaryCell& read_cell(const Value& operand) {
+    return read_as(operand, Kind::dictionary).dictionary();
 }
 
 // The 64-bit finalizer of SplitMix64.
@@ -82,19 +90,19 @@ std::uint64_t mix(std::uint64_t x) {
 // semantic key has its base's representation). Strings hash by FNV-1a, so the
 // index never depends on the C++ library.
 std::uint64_t key_hash(const Value& key) {
-    switch (key.kind) {
+    switch (key.kind()) {
         case Kind::int32:
         case Kind::int64:
-            return mix(static_cast<std::uint64_t>(key.integer));
+            return mix(static_cast<std::uint64_t>(key.integer()));
         case Kind::uint64:
-            return mix(key.natural);
+            return mix(key.natural());
         case Kind::boolean:
-            return mix(key.flag ? 1U : 0U);
+            return mix(key.flag() ? 1U : 0U);
         case Kind::aggregate:
-            return mix(key.tag);
+            return mix(key.tag());
         case Kind::string: {
             std::uint64_t hash = 14695981039346656037ULL;
-            for (const char c : key.text) {
+            for (const char c : key.text()) {
                 hash ^= static_cast<std::uint64_t>(static_cast<unsigned char>(c));
                 hash *= 1099511628211ULL;
             }
@@ -105,24 +113,24 @@ std::uint64_t key_hash(const Value& key) {
     }
 }
 
-std::size_t entry_count(const Value& d) {
+std::size_t entry_count(const DictionaryCell& d) {
     return d.items.size() / 2;
 }
 
-std::size_t live_count(const Value& d) {
-    return static_cast<std::size_t>(d.natural);
+std::size_t live_count(const DictionaryCell& d) {
+    return d.live;
 }
 
-bool removed(const Value& d, std::size_t entry) {
-    return d.items[2 * entry].kind == Kind::unit;
+bool removed(const DictionaryCell& d, std::size_t entry) {
+    return d.items[2 * entry].kind() == Kind::unit;
 }
 
-std::size_t home(const Value& d, const Value& key) {
+std::size_t home(const DictionaryCell& d, const Value& key) {
     return static_cast<std::size_t>(key_hash(key)) & (d.slots.size() - 1);
 }
 
 // The position of the live entry whose key equals `key`, if any.
-std::optional<std::size_t> find(const Value& d, const Value& key) {
+std::optional<std::size_t> find(const DictionaryCell& d, const Value& key) {
     if (d.slots.empty()) {
         return std::nullopt;
     }
@@ -139,7 +147,7 @@ std::optional<std::size_t> find(const Value& d, const Value& key) {
     }
 }
 
-void index_entry(Value& d, std::size_t entry) {
+void index_entry(DictionaryCell& d, std::size_t entry) {
     const std::size_t mask = d.slots.size() - 1;
     std::size_t at = home(d, d.items[2 * entry]);
     while (d.slots[at] != 0) {
@@ -150,7 +158,7 @@ void index_entry(Value& d, std::size_t entry) {
 
 // Drops the tombstones, keeping the order of the live entries, and rebuilds
 // the index with room for `extra` more entries.
-void rebuild(Value& d, std::size_t extra) {
+void rebuild(DictionaryCell& d, std::size_t extra) {
     if (entry_count(d) != live_count(d)) {
         std::vector<Value> kept;
         kept.reserve(2 * live_count(d));
@@ -173,7 +181,7 @@ void rebuild(Value& d, std::size_t extra) {
 }
 
 // Appends an entry for a key the caller found absent.
-void append(Value& d, Value key, Value value) {
+void append(DictionaryCell& d, Value key, Value value) {
     if (entry_count(d) >= kMaxEntries) {
         fault("a dictionary over 2147483647 entries");
     }
@@ -182,15 +190,15 @@ void append(Value& d, Value key, Value value) {
     }
     d.items.push_back(std::move(key));
     d.items.push_back(std::move(value));
-    ++d.natural;
+    ++d.live;
     index_entry(d, entry_count(d) - 1);
 }
 
-Value remove_entry(Value& d, std::size_t entry) {
+Value remove_entry(DictionaryCell& d, std::size_t entry) {
     Value value = std::move(d.items[2 * entry + 1]);
     d.items[2 * entry] = Value{};
     d.items[2 * entry + 1] = Value{};
-    --d.natural;
+    --d.live;
     const std::size_t dead = entry_count(d) - live_count(d);
     if (dead > live_count(d) && dead >= kCompactAt) {
         rebuild(d, 0);
@@ -199,7 +207,7 @@ Value remove_entry(Value& d, std::size_t entry) {
 }
 
 // The first live entry position at or after `from`, or -1.
-std::int64_t next_entry(const Value& d, std::int64_t from) {
+std::int64_t next_entry(const DictionaryCell& d, std::int64_t from) {
     for (auto entry = static_cast<std::size_t>(from < 0 ? 0 : from); entry < entry_count(d);
          ++entry) {
         if (!removed(d, entry)) {
@@ -209,24 +217,24 @@ std::int64_t next_entry(const Value& d, std::int64_t from) {
     return -1;
 }
 
-Value keys_of(const Value& d) {
-    Value list;
-    list.kind = Kind::vector;
-    list.items.reserve(live_count(d));
+Value keys_of(const DictionaryCell& d) {
+    std::vector<Value> keys;
+    keys.reserve(live_count(d));
     for (std::size_t entry = 0; entry < entry_count(d); ++entry) {
         if (!removed(d, entry)) {
-            list.items.push_back(d.items[2 * entry]);
+            keys.push_back(d.items[2 * entry]);
         }
     }
-    return list;
+    return make_vector(std::move(keys));
 }
 
 // add (AZ-P0012 on a present key) and `d[key] = v` (insert or replace).
 Value put(const ir::Instruction& in, std::vector<Value>& stack) {
     Value value = take(stack);
     const Value key = take(stack);
-    Value& d = place_of(take(stack), Kind::dictionary);
+    Value& place = place_of(take(stack), Kind::dictionary);
     Value stored = view(key);
+    DictionaryCell& d = place.dictionary_mut();
     if (const std::optional<std::size_t> entry = find(d, stored)) {
         if (in.builtin == Builtin::dictionary_add) {
             raise_panic(kKeyPresent, in.span);
@@ -245,26 +253,27 @@ Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
             return put(in, stack);
         case Builtin::dictionary_remove: {
             const Value key = take(stack);
-            Value& d = place_of(take(stack), Kind::dictionary);
+            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
             const std::optional<std::size_t> entry = find(d, view(key));
             return entry ? make_some(remove_entry(d, *entry)) : make_none();
         }
         case Builtin::dictionary_clear: {
-            Value& d = place_of(take(stack), Kind::dictionary);
+            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
             d.items.clear();
             d.slots.clear();
-            d.natural = 0;
+            d.live = 0;
             return make_unit();
         }
         case Builtin::dictionary_key_at: {
+            // The address of a key, for `for` over the dictionary: the write path.
             const Value position = take(stack);
-            Value& d = place_of(take(stack), Kind::dictionary);
-            if (position.kind != Kind::int64 || position.integer < 0 ||
-                static_cast<std::size_t>(position.integer) >= entry_count(d) ||
-                removed(d, static_cast<std::size_t>(position.integer))) {
+            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
+            if (position.kind() != Kind::int64 || position.integer() < 0 ||
+                static_cast<std::size_t>(position.integer()) >= entry_count(d) ||
+                removed(d, static_cast<std::size_t>(position.integer()))) {
                 fault("dictionary_key_at needs the position of a live entry");
             }
-            return make_address(&d.items[2 * static_cast<std::size_t>(position.integer)]);
+            return make_address(&d.items[2 * static_cast<std::size_t>(position.integer())]);
         }
         default:
             fault("not a mutating dictionary built-in");
@@ -273,29 +282,26 @@ Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
 
 Value dictionary_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
     switch (in.builtin) {
-        case Builtin::dictionary_empty: {
-            Value d;
-            d.kind = Kind::dictionary;
-            return d;
-        }
+        case Builtin::dictionary_empty:
+            return make_dictionary();
         case Builtin::dictionary_length: {
             const Value d = take(stack);
             return make_signed(Num::int64,
-                               static_cast<std::int64_t>(live_count(read_as(d, Kind::dictionary))));
+                               static_cast<std::int64_t>(live_count(read_cell(d))));
         }
         case Builtin::dictionary_contains_key: {
             const Value key = take(stack);
             const Value d = take(stack);
-            return make_bool(find(read_as(d, Kind::dictionary), view(key)).has_value());
+            return make_bool(find(read_cell(d), view(key)).has_value());
         }
         case Builtin::dictionary_keys: {
             const Value d = take(stack);
-            return keys_of(read_as(d, Kind::dictionary));
+            return keys_of(read_cell(d));
         }
         case Builtin::dictionary_next: {
             const Value from = take(stack);
             const Value d = take(stack);
-            return make_signed(Num::int64, next_entry(read_as(d, Kind::dictionary), from.integer));
+            return make_signed(Num::int64, next_entry(read_cell(d), from.integer()));
         }
         default:
             return dictionary_change(in, stack);
@@ -310,36 +316,40 @@ Value list_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             Value item = take(stack);
             const Value index = take(stack);
             Value& list = place_of(take(stack), Kind::vector);
-            if (index.integer < 0 || index.integer > static_cast<std::int64_t>(list.items.size())) {
+            if (index.integer() < 0 ||
+                index.integer() > static_cast<std::int64_t>(list.items().size())) {
                 raise_panic(kOutOfBounds, in.span);
             }
-            list.items.insert(list.items.begin() + static_cast<std::ptrdiff_t>(index.integer),
-                              std::move(item));
+            std::vector<Value>& items = list.items_mut();
+            items.insert(items.begin() + static_cast<std::ptrdiff_t>(index.integer()),
+                         std::move(item));
             return make_unit();
         }
         case Builtin::vector_remove_at: {
             const Value index = take(stack);
             Value& list = place_of(take(stack), Kind::vector);
-            if (index.integer < 0 || index.integer >= static_cast<std::int64_t>(list.items.size())) {
+            if (index.integer() < 0 ||
+                index.integer() >= static_cast<std::int64_t>(list.items().size())) {
                 raise_panic(kOutOfBounds, in.span);
             }
-            const auto at = list.items.begin() + static_cast<std::ptrdiff_t>(index.integer);
+            std::vector<Value>& items = list.items_mut();
+            const auto at = items.begin() + static_cast<std::ptrdiff_t>(index.integer());
             Value item = std::move(*at);
-            list.items.erase(at);
+            items.erase(at);
             return item;
         }
         case Builtin::vector_clear:
-            place_of(take(stack), Kind::vector).items.clear();
+            place_of(take(stack), Kind::vector).items_mut().clear();
             return make_unit();
         default:
             break;
     }
     const Value item = take(stack);
     const Value operand = take(stack);
-    const Value& list = read_as(operand, Kind::vector);
+    const std::vector<Value>& items = read_as(operand, Kind::vector).items();
     const Value& wanted = view(item);
-    for (std::size_t i = 0; i < list.items.size(); ++i) {
-        if (values_equal(list.items[i], wanted)) {
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        if (values_equal(items[i], wanted)) {
             return in.builtin == Builtin::vector_contains
                        ? make_bool(true)
                        : make_some(make_signed(Num::int64, static_cast<std::int64_t>(i)));
@@ -362,25 +372,40 @@ Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>&
     fault("not a collection built-in");
 }
 
+// The position is found on the read path; only the write path's reference
+// comes from dictionary_mut().
 Value& dictionary_entry(Value& dictionary, const Value& key, Span span) {
-    const std::optional<std::size_t> entry = find(dictionary, view(key));
+    const std::optional<std::size_t> entry = find(dictionary.dictionary(), view(key));
     if (!entry) {
         raise_panic(kKeyAbsent, span);
     }
-    return dictionary.items[2 * *entry + 1];
+    return dictionary.dictionary_mut().items[2 * *entry + 1];
+}
+
+const Value& dictionary_entry(const Value& dictionary, const Value& key, Span span) {
+    const DictionaryCell& d = dictionary.dictionary();
+    const std::optional<std::size_t> entry = find(d, view(key));
+    if (!entry) {
+        raise_panic(kKeyAbsent, span);
+    }
+    return d.items[2 * *entry + 1];
 }
 
 bool dictionaries_equal(const Value& left, const Value& right) {
-    if (left.kind != Kind::dictionary || right.kind != Kind::dictionary ||
-        left.natural != right.natural) {
+    if (left.kind() != Kind::dictionary || right.kind() != Kind::dictionary) {
         return false;
     }
-    for (std::size_t entry = 0; entry < entry_count(left); ++entry) {
-        if (removed(left, entry)) {
+    const DictionaryCell& l = left.dictionary();
+    const DictionaryCell& r = right.dictionary();
+    if (l.live != r.live) {
+        return false;
+    }
+    for (std::size_t entry = 0; entry < entry_count(l); ++entry) {
+        if (removed(l, entry)) {
             continue;
         }
-        const std::optional<std::size_t> other = find(right, left.items[2 * entry]);
-        if (!other || !values_equal(left.items[2 * entry + 1], right.items[2 * *other + 1])) {
+        const std::optional<std::size_t> other = find(r, l.items[2 * entry]);
+        if (!other || !values_equal(l.items[2 * entry + 1], r.items[2 * *other + 1])) {
             return false;
         }
     }

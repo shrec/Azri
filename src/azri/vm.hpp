@@ -15,6 +15,7 @@
 #include "azri/diag.hpp"
 #include "azri/ir.hpp"
 #include "azri/source.hpp"
+#include "azri/vm_value.hpp"
 
 // Bytecode VM for ir::Module (reference §6). It depends on no parser or AST
 // header, so the JIT and native phases can reuse it.
@@ -82,105 +83,9 @@ TestCaseResult run_test_case(const ir::Module& module, std::size_t case_index,
                              std::ostream& out, std::ostream& err,
                              const RunHooks& hooks = {});
 
-// Shared by vm.cpp and vm_builtins.cpp; not part of the public contract.
+// Shared by the vm*.cpp files; not part of the public contract. Value, its
+// make_* constructors and fault() are in vm_value.hpp.
 namespace vm_detail {
-
-struct Value {
-    enum class Kind : std::uint8_t {
-        unit,
-        boolean,
-        int32,
-        int64,
-        uint64,
-        float64,
-        string,
-        aggregate,  // struct, enum, Option, Result, ExitCode, IoError
-        vector,
-        address,    // Ref<T>, Mut<T>, and addresses produced by addr_*
-        box,        // Own<T>, Shared<T>
-        dictionary,  // Dictionary<K, V>, see vm_collections.cpp
-    };
-
-    Kind kind = Kind::unit;
-    bool flag = false;           // boolean
-    std::int64_t integer = 0;    // int32, int64
-    std::uint64_t natural = 0;   // uint64; a dictionary's live entry count
-    double real = 0.0;           // float64
-    std::uint32_t tag = 0;       // aggregate variant
-    std::string text;            // string
-    // aggregate fields or payload, vector elements; a dictionary's entries as
-    // key, value pairs in insertion order (a removed entry's key is unit)
-    std::vector<Value> items;
-    Value* target = nullptr;     // address
-    std::shared_ptr<Value> box;  // box
-    // A dictionary's hash index: 0 is an empty slot, n is entry n - 1. It is
-    // copied with the value, like `items`, so a copy never shares it.
-    std::vector<std::uint32_t> slots;
-};
-
-inline Value make_unit() {
-    return Value{};
-}
-
-inline Value make_bool(bool value) {
-    Value out;
-    out.kind = Value::Kind::boolean;
-    out.flag = value;
-    return out;
-}
-
-inline Value make_signed(ir::Num num, std::int64_t value) {
-    Value out;
-    out.kind = num == ir::Num::int32 ? Value::Kind::int32 : Value::Kind::int64;
-    out.integer = value;
-    return out;
-}
-
-inline Value make_unsigned(std::uint64_t value) {
-    Value out;
-    out.kind = Value::Kind::uint64;
-    out.natural = value;
-    return out;
-}
-
-inline Value make_float(double value) {
-    Value out;
-    out.kind = Value::Kind::float64;
-    out.real = value;
-    return out;
-}
-
-inline Value make_string(std::string text) {
-    Value out;
-    out.kind = Value::Kind::string;
-    out.text = std::move(text);
-    return out;
-}
-
-inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
-    Value out;
-    out.kind = Value::Kind::aggregate;
-    out.tag = tag;
-    out.items = std::move(items);
-    return out;
-}
-
-inline Value make_address(Value* target) {
-    Value out;
-    out.kind = Value::Kind::address;
-    out.target = target;
-    return out;
-}
-
-inline Value make_some(Value payload) {
-    std::vector<Value> items;
-    items.push_back(std::move(payload));
-    return make_aggregate(ir::kSomeTag, std::move(items));
-}
-
-inline Value make_none() {
-    return make_aggregate(ir::kNoneTag, {});
-}
 
 // A runtime panic in flight (reference §6.3); vm.cpp turns it into the report.
 struct Panic {
@@ -200,9 +105,6 @@ struct Exit {
 std::string_view panic_message(std::string_view code);
 
 [[noreturn]] void raise_panic(std::string_view code, Span span);
-
-// Faults are malformed IR, never program behavior.
-[[noreturn]] void fault(std::string_view problem);
 
 // A value passed as an address is read through it.
 const Value& view(const Value& value);
@@ -234,8 +136,10 @@ Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack
 Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
 
 // `d[key]` as a place: the value stored under `key` (a key or the address of
-// one); AZ-P0013 at `span` when there is none.
+// one); AZ-P0013 at `span` when there is none. The const overload is the read
+// path (`d[key]` as a value), the other the write path (an address into `d`).
 Value& dictionary_entry(Value& dictionary, const Value& key, Span span);
+const Value& dictionary_entry(const Value& dictionary, const Value& key, Span span);
 
 // The host file built-ins of reference §4.6, in vm_files.cpp: the
 // Result<String, IoError> of reading `path` and the Result<Unit, IoError> of

@@ -12,38 +12,37 @@ namespace azri {
 namespace vm_detail {
 
 bool values_equal(const Value& left, const Value& right) {
-    if (left.kind != right.kind) {
+    if (left.kind() != right.kind()) {
         return false;
     }
-    switch (left.kind) {
+    switch (left.kind()) {
         case Value::Kind::unit:
             return true;
         case Value::Kind::boolean:
-            return left.flag == right.flag;
+            return left.flag() == right.flag();
         case Value::Kind::int32:
         case Value::Kind::int64:
-            return left.integer == right.integer;
+            return left.integer() == right.integer();
         case Value::Kind::uint64:
-            return left.natural == right.natural;
+            return left.natural() == right.natural();
         case Value::Kind::float64:
-            return left.real == right.real;  // NaN is unequal (§6.2)
+            return left.real() == right.real();  // NaN is unequal (§6.2)
         case Value::Kind::string:
-            return left.text == right.text;
+            return left.text() == right.text();
         case Value::Kind::aggregate:
-        case Value::Kind::vector:
-            return left.tag == right.tag &&
-                   std::equal(left.items.begin(), left.items.end(), right.items.begin(),
-                              right.items.end(), values_equal);
+        case Value::Kind::vector: {
+            const std::vector<Value>& a = left.items();
+            const std::vector<Value>& b = right.items();
+            return left.tag() == right.tag() &&
+                   std::equal(a.begin(), a.end(), b.begin(), b.end(), values_equal);
+        }
         case Value::Kind::address:  // Ref/Mut compare the places' values (§4.2)
-            if (left.target == nullptr || right.target == nullptr) {
-                return left.target == right.target;
+            if (left.target() == nullptr || right.target() == nullptr) {
+                return left.target() == right.target();
             }
-            return values_equal(*left.target, *right.target);
+            return values_equal(*left.target(), *right.target());
         case Value::Kind::box:  // Own/Shared compare the boxed values (§4.2)
-            if (left.box == nullptr || right.box == nullptr) {
-                return left.box == right.box;
-            }
-            return values_equal(*left.box, *right.box);
+            return values_equal(left.boxed(), right.boxed());
         case Value::Kind::dictionary:
             return dictionaries_equal(left, right);
     }
@@ -51,19 +50,19 @@ bool values_equal(const Value& left, const Value& right) {
 }
 
 bool values_less(const Value& left, const Value& right) {
-    if (left.kind != right.kind) {
+    if (left.kind() != right.kind()) {
         fault("ordering between different types");
     }
-    switch (left.kind) {
+    switch (left.kind()) {
         case Value::Kind::int32:
         case Value::Kind::int64:
-            return left.integer < right.integer;
+            return left.integer() < right.integer();
         case Value::Kind::uint64:
-            return left.natural < right.natural;
+            return left.natural() < right.natural();
         case Value::Kind::float64:
-            return left.real < right.real;
+            return left.real() < right.real();
         case Value::Kind::string:
-            return left.text < right.text;  // char_traits<char> compares bytes as unsigned
+            return left.text() < right.text();  // char_traits<char> compares bytes as unsigned
         default:
             fault("ordering on a type without it");
     }
@@ -86,56 +85,80 @@ constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
 // read_text_file and write_text_file are in vm_files.cpp.
 
 bool truth(const Value& value) {
-    if (value.kind != Kind::boolean) {
+    if (value.kind() != Kind::boolean) {
         fault("Bool operand expected");
     }
-    return value.flag;
+    return value.flag();
 }
 
 Value& target_of(const Value& address) {
-    if (address.kind != Kind::address || address.target == nullptr) {
+    if (address.kind() != Kind::address || address.target() == nullptr) {
         fault("address operand expected");
     }
-    return *address.target;
+    return *address.target();
 }
 
-// The referent of a Ref, Mut, Own or Shared value (§4.4).
+// The referent of a Ref, Mut, Own or Shared value (§4.4), for writing.
 Value& referent(Value& handle) {
-    if (handle.kind == Kind::address && handle.target != nullptr) {
-        return *handle.target;
+    if (handle.kind() == Kind::address && handle.target() != nullptr) {
+        return *handle.target();
     }
-    if (handle.kind == Kind::box && handle.box) {
-        return *handle.box;
+    if (handle.kind() == Kind::box) {
+        return handle.boxed_mut();
     }
     fault("deref of a value that is not a reference or box");
 }
 
-Value& field(Value& aggregate, std::uint32_t index) {
-    if (aggregate.kind != Kind::aggregate || index >= aggregate.items.size()) {
+void require_field(const Value& aggregate, std::uint32_t index) {
+    if (aggregate.kind() != Kind::aggregate || index >= aggregate.items().size()) {
         fault("field access on a value without that field");
     }
-    return aggregate.items[index];
 }
 
-// v[i]: AZ-P0003 unless 0 <= i < length (§4.6); d[key]: AZ-P0013 if absent.
-Value& element(Value& vector, const Value& index, Span span) {
-    if (vector.kind == Kind::dictionary) {
-        return vm_detail::dictionary_entry(vector, index, span);
-    }
-    if (vector.kind != Kind::vector || !(index.kind == Kind::int64)) {
+// A field through the read path (field_of) and the write path (field).
+const Value& field_of(const Value& aggregate, std::uint32_t index) {
+    require_field(aggregate, index);
+    return aggregate.items()[index];
+}
+
+Value& field(Value& aggregate, std::uint32_t index) {
+    require_field(aggregate, index);
+    return aggregate.items_mut()[index];
+}
+
+// v[i]: AZ-P0003 unless 0 <= i < length (§4.6).
+std::size_t vector_position(const Value& vector, const Value& index, Span span) {
+    if (vector.kind() != Kind::vector || !(index.kind() == Kind::int64)) {
         fault("indexing needs a vector and an Int64");
     }
-    if (index.integer < 0 || index.integer >= static_cast<std::int64_t>(vector.items.size())) {
+    if (index.integer() < 0 ||
+        index.integer() >= static_cast<std::int64_t>(vector.items().size())) {
         vm_detail::raise_panic("AZ-P0003", span);
     }
-    return vector.items[static_cast<std::size_t>(index.integer)];
+    return static_cast<std::size_t>(index.integer());
+}
+
+// v[i] or d[key] (AZ-P0013 if absent) through the read path (element_of) and
+// the write path (element).
+const Value& element_of(const Value& vector, const Value& index, Span span) {
+    if (vector.kind() == Kind::dictionary) {
+        return vm_detail::dictionary_entry(vector, index, span);
+    }
+    return vector.items()[vector_position(vector, index, span)];
+}
+
+Value& element(Value& vector, const Value& index, Span span) {
+    if (vector.kind() == Kind::dictionary) {
+        return vm_detail::dictionary_entry(vector, index, span);
+    }
+    return vector.items_mut()[vector_position(vector, index, span)];
 }
 
 int exit_code_of(const Value& code) {
-    if (code.kind == Kind::aggregate && code.tag == ir::kExitSuccessTag) {
+    if (code.kind() == Kind::aggregate && code.tag() == ir::kExitSuccessTag) {
         return 0;
     }
-    if (code.kind == Kind::aggregate && code.tag == ir::kExitFailureTag) {
+    if (code.kind() == Kind::aggregate && code.tag() == ir::kExitFailureTag) {
         return 1;
     }
     fault("entry main must return an ExitCode");
@@ -373,6 +396,8 @@ void Machine::local_op(const ir::Instruction& in) {
     }
 }
 
+// addr_field, addr_index, deref and store reach their place through the write
+// path; get_field and get_index read through the read path.
 void Machine::place_op(const ir::Instruction& in) {
     switch (in.op) {
         case Op::addr_field:
@@ -391,15 +416,15 @@ void Machine::place_op(const ir::Instruction& in) {
             return;
         }
         case Op::get_field: {
-            Value value = pop();
-            Value& aggregate = value.kind == Kind::address ? target_of(value) : value;
-            return push(field(aggregate, in.a));
+            const Value value = pop();
+            const Value& aggregate = value.kind() == Kind::address ? target_of(value) : value;
+            return push(field_of(aggregate, in.a));
         }
         case Op::get_index: {
             const Value index = pop();
-            Value value = pop();
-            Value& vector = value.kind == Kind::address ? target_of(value) : value;
-            return push(element(vector, index, in.span));
+            const Value value = pop();
+            const Value& vector = value.kind() == Kind::address ? target_of(value) : value;
+            return push(element_of(vector, index, in.span));
         }
         case Op::pop:
             pop();
@@ -507,26 +532,23 @@ void Machine::aggregate_op(const ir::Instruction& in) {
             }
             return push(vm_detail::make_aggregate(in.a, std::move(payload)));
         }
-        case Op::make_box: {
-            Value box;
-            box.kind = Kind::box;
-            box.box = std::make_shared<Value>(pop());
-            return push(std::move(box));
-        }
+        case Op::make_box:
+            return push(vm_detail::make_box(pop()));
         case Op::branch_tag: {
             const Value& value = vm_detail::view(top());
-            if (value.kind != Kind::aggregate || value.tag >= in.targets.size()) {
+            if (value.kind() != Kind::aggregate || value.tag() >= in.targets.size()) {
                 fault("branch_tag on a value without a matching target");
             }
-            frame().pc = in.targets[value.tag];
+            frame().pc = in.targets[value.tag()];
             return;
         }
         case Op::unwrap_payload: {
             Value value = pop();
-            if (value.kind == Kind::address) {
+            if (value.kind() == Kind::address) {
+                // An address into the payload: the write path, like addr_field.
                 return push(vm_detail::make_address(&field(target_of(value), 0)));
             }
-            return push(std::move(field(value, 0)));
+            return push(std::move(field(value, 0)));  // the popped value is owned
         }
         default:
             fault("not an aggregate operation");
@@ -538,40 +560,40 @@ void Machine::host_builtin(const ir::Instruction& in) {
         case Builtin::print:
         case Builtin::print_error: {
             const Value text = pop();
-            (in.builtin == Builtin::print ? out_ : err_) << vm_detail::view(text).text << '\n';
+            (in.builtin == Builtin::print ? out_ : err_) << vm_detail::view(text).text() << '\n';
             return push(vm_detail::make_unit());
         }
         case Builtin::read_text_file: {
             const Value path = pop();
-            return push(vm_detail::read_text_file(vm_detail::view(path).text));
+            return push(vm_detail::read_text_file(vm_detail::view(path).text()));
         }
         case Builtin::write_text_file: {
             const Value text = pop();
             const Value path = pop();
-            return push(vm_detail::write_text_file(vm_detail::view(path).text,
-                                                   vm_detail::view(text).text));
+            return push(vm_detail::write_text_file(vm_detail::view(path).text(),
+                                                   vm_detail::view(text).text()));
         }
         case Builtin::args: {
-            Value list;
-            list.kind = Kind::vector;
+            std::vector<Value> list;
+            list.reserve(args_.size());
             for (const std::string_view arg : args_) {
-                list.items.push_back(vm_detail::make_string(std::string(arg)));
+                list.push_back(vm_detail::make_string(std::string(arg)));
             }
-            return push(std::move(list));
+            return push(vm_detail::make_vector(std::move(list)));
         }
         case Builtin::panic: {
             const Value message = pop();
-            throw vm_detail::Panic{"AZ-P0006", vm_detail::view(message).text, in.span};
+            throw vm_detail::Panic{"AZ-P0006", vm_detail::view(message).text(), in.span};
         }
         case Builtin::exit: {
             const Value& code = vm_detail::view(top());
-            if (code.kind != Kind::int32) {
+            if (code.kind() != Kind::int32) {
                 fault("exit needs an Int32 code");
             }
-            if (code.integer < 0 || code.integer > kMaxExitCode) {
+            if (code.integer() < 0 || code.integer() > kMaxExitCode) {
                 vm_detail::raise_panic("AZ-P0014", in.span);
             }
-            throw vm_detail::Exit{static_cast<int>(code.integer)};
+            throw vm_detail::Exit{static_cast<int>(code.integer())};
         }
         case Builtin::read_stdin: {
             // Only the first call reads the input; a later one, or a run without a
