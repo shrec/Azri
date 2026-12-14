@@ -1,13 +1,14 @@
-# Every tests/*.cpp but ai_suites_test.cpp, ai_suite_run_test.cpp and ai_probe_test.cpp belongs
-# to azri_tests (globbed so parallel cards never collide on one source list). The call-rule
-# experiment's tests are gone (R1-3d); its process-environment tests of the runner live in
-# tests/ai_process_test.cpp. ai_suites_test.cpp, ai_suite_run_test.cpp and ai_probe_test.cpp
-# are the executables azri_suites_tests, azri_suite_run_tests and azri_probe_tests (below):
-# their own mains skip with SKIP_RETURN_CODE when pytest is not importable, which doctest's
-# main cannot do.
+# Every tests/*.cpp but ai_suites_test.cpp, ai_suite_run_test.cpp, ai_suite_start_test.cpp and
+# ai_probe_test.cpp belongs to azri_tests (globbed so parallel cards never collide on one source
+# list). The call-rule experiment's tests are gone (R1-3d); its process-environment tests of the
+# runner live in tests/ai_process_test.cpp. ai_suites_test.cpp, ai_suite_run_test.cpp (with
+# ai_suite_start_test.cpp) and ai_probe_test.cpp are the executables azri_suites_tests,
+# azri_suite_run_tests and azri_probe_tests (below): their own mains skip with SKIP_RETURN_CODE
+# when pytest is not importable, which doctest's main cannot do.
 file(GLOB AZRI_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suites_test\\.cpp$")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suite_run_test\\.cpp$")
+list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_suite_start_test\\.cpp$")
 list(FILTER AZRI_TEST_SOURCES EXCLUDE REGEX "/ai_probe_test\\.cpp$")
 add_executable(azri_tests ${AZRI_TEST_SOURCES})
 target_link_libraries(azri_tests PRIVATE azri_core azri_ai)
@@ -70,10 +71,12 @@ add_test(NAME azri_tests_probe COMMAND azri_probe_tests)
 set_tests_properties(azri_tests_probe PROPERTIES SKIP_RETURN_CODE 77)
 
 # azri_suite_run_tests: `run --suites` (tests/ai_suite_run_test.cpp, SCB-2), with the same
-# skipping main. It starts azri_ai_bench with azri_ai_fake_claude in place of claude, so both
-# are built first and their paths are compiled in. Its `suite run*` cases run pytest 14 times
-# on the 2-checkpoint fixture (13 rounds of `run --suites` and one judgement), and run.sh once
-# under bash. Its time is not measured yet; it is measured at review.
+# skipping main, and start suites (tests/ai_suite_start_test.cpp, OWN-5, no main of its own). It
+# starts azri_ai_bench with azri_ai_fake_claude in place of claude, so both are built first and
+# their paths are compiled in. Its `suite run*` cases run pytest 22 times: 14 on the
+# 2-checkpoint fixture (13 rounds of `run --suites` and one judgement) and 8 on the 3-checkpoint
+# start fixture (6 rounds and two judgements); and run.sh once under bash. Its time is not
+# measured yet; it is measured at review.
 # AZRI_TEST_BASH is the bash of that `bash run.sh` check: on Windows the bash of Git for Windows
 # next to git (never System32's WSL launcher, which cannot run a Windows path), elsewhere bash on
 # PATH. Not found: it is empty and that check fails with the reason.
@@ -98,7 +101,7 @@ endif()
 if(AZRI_TEST_BASH)
   set(AZRI_TEST_BASH_PATH "${AZRI_TEST_BASH}")
 endif()
-add_executable(azri_suite_run_tests ai_suite_run_test.cpp)
+add_executable(azri_suite_run_tests ai_suite_run_test.cpp ai_suite_start_test.cpp)
 target_link_libraries(azri_suite_run_tests PRIVATE azri_core azri_ai)
 target_compile_options(azri_suite_run_tests PRIVATE ${AZRI_WARNING_OPTIONS})
 target_compile_definitions(azri_suite_run_tests PRIVATE

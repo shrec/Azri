@@ -132,13 +132,16 @@ std::optional<std::string> run_unit_steps(const Planned& unit, std::size_t first
                                           const UnitSteps& steps, const RunSettings& settings,
                                           const StepSink& sink);
 
-// The steps 1..j that runs.jsonl records for the unit `key` (`<model>/<arm>/<id>`; a gap ends
-// the prefix) and what a resume needs of them.
+// The steps first..j that runs.jsonl records for the unit `key` (`<model>/<arm>/<id>`; a step
+// before `first` is ignored and a gap ends the prefix) and what a resume needs of them. `first`
+// is 1 for every chain and suite unit but a start suite's (suite_start.hpp, card OWN-5), whose
+// steps begin at its start step.
 struct RecordedPrefix {
-    std::size_t steps = 0;     // j
-    bool after_reset = false;  // step j+1 is after_reset: some step of 1..j was not green
+    std::size_t steps = 0;     // j; first - 1 when step `first` has no record
+    bool after_reset = false;  // step j+1 is after_reset: some step of first..j was not green
     bool last_green = false;   // step j was green
 };
-RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key);
+RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key,
+                               std::size_t first = 1);
 
 }  // namespace azri::ai

@@ -45,18 +45,26 @@ RunSettings suite_settings(const RunSettings& settings);
 struct PendingSuite {
     Planned unit;
     const Suite* suite = nullptr;
-    std::size_t first_step = 1;  // 1-based: the first step without a record
-    bool after_reset = false;    // an earlier step of the unit ended without green
+    // 1-based: the first step without a record; for a start suite never before its start step.
+    std::size_t first_step = 1;
+    bool after_reset = false;  // an earlier step of the unit ended without green
 };
 
 // The step k of a suite unit: task `<suite>-<k>`, key `<model>/<arm>/<suite>-<k>`.
 Planned suite_step_planned(const Planned& unit, const Suite& suite, std::size_t k);
 
 // The units that still have a step without a record, in schedule order (recorded_prefix of
-// chain_run.hpp); a unit whose suite is not in `suites` is left out.
+// chain_run.hpp, from the suite's first_suite_step); a unit whose suite is not in `suites` is
+// left out.
 std::vector<PendingSuite> pending_suites(const std::vector<Planned>& units,
                                          const std::vector<Suite>& suites,
                                          const RecordedRuns& recorded);
+
+// The refusal of `run --suites` before any run (card OWN-5): the read_start_program error of
+// the first pending unit that begins at its suite's start step and whose start program of the
+// arm's language cannot be read; nullopt when there is none.
+std::optional<std::string> start_program_refusal(const std::vector<PendingSuite>& pending,
+                                                 const std::filesystem::path& data);
 
 // The first message of step k: for an AZRI arm the reference part of every first message,
 // then `checkpoint` (the text of checkpoint_k.md), the fixed suite part and the arm's tool
@@ -74,10 +82,11 @@ std::string suite_repair_message(const SuiteJudgement& judgement);
 RoundRecord suite_round_fields(const SuiteJudgement& judgement, std::size_t k);
 
 // Runs the steps of `pending` from its first step on (run_unit_steps): the workspace starts
-// empty at step 1 and with the saved program of step first_step - 1 after a resume. The
-// program is the directory form; every step saves it, also when it is empty, and nothing is
-// reset. Returns the reason the unit stopped early (a checkpoint text or a saved program that
-// cannot be read, or the reasons of run_unit_steps), or nullopt.
+// empty at step 1, with the start program of the arm's language at the start step of a start
+// suite (suite_start.hpp), and with the saved program of step first_step - 1 after a resume.
+// The program is the directory form; every step saves it, also when it is empty, and nothing
+// is reset. Returns the reason the unit stopped early (a checkpoint text, a start program or a
+// saved program that cannot be read, or the reasons of run_unit_steps), or nullopt.
 std::optional<std::string> run_suite_unit(const PendingSuite& pending, const RunSettings& settings,
                                           const std::filesystem::path& data, const StepSink& sink);
 

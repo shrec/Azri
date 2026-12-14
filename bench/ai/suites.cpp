@@ -13,6 +13,7 @@
 #include "cases.hpp"
 #include "files.hpp"
 #include "sanitize.hpp"
+#include "suite_start.hpp"
 
 // bench/ai/CMakeLists.txt compiles the source tree in (the plugin directory).
 #if !defined(AZRI_SOURCE_DIR)
@@ -30,7 +31,7 @@ constexpr std::array<std::string_view, 6> suite_keys{"id",      "source",  "comm
 // The local form (OWN-1): `local` takes the place of source, commit and problem.
 constexpr std::array<std::string_view, 4> local_keys{"id", "local", "command", "steps"};
 constexpr std::string_view local_key = "local";
-constexpr std::string_view stdin_key = "stdin";  // the one optional key (a boolean)
+constexpr std::string_view stdin_key = "stdin";  // optional, a boolean ("start": suite_start.hpp)
 
 fs::path absolute_path(const fs::path& path) {
     std::error_code error;
@@ -66,30 +67,12 @@ fs::path local_problem_dir(std::string_view local) {
     return utf8_path(AZRI_SOURCE_DIR) / utf8_path(local);
 }
 
-// Plain names (plain_file_name, and not `.`) joined by `/`: a directory inside the source tree,
-// never absolute and never above it.
-bool is_source_relative_dir(std::string_view text) {
-    std::size_t begin = 0;
-    while (true) {
-        const std::size_t end = text.find('/', begin);
-        const std::string_view part = text.substr(
-            begin, end == std::string_view::npos ? std::string_view::npos : end - begin);
-        if (part == "." || !plain_file_name(part)) {
-            return false;
-        }
-        if (end == std::string_view::npos) {
-            return true;
-        }
-        begin = end + 1;
-    }
-}
-
-// Why the members of `value` are not exactly `keys` (stdin may be among them too); nullopt
-// when they are.
+// Why the members of `value` are not exactly `keys` (stdin and start may be among them too:
+// read_suite_start refuses a start outside the local form); nullopt when they are.
 std::optional<std::string> key_error(const Json& value, std::span<const std::string_view> keys) {
     for (const Json::Member& member : value.members()) {
         if (std::find(keys.begin(), keys.end(), member.first) == keys.end() &&
-            member.first != stdin_key) {
+            member.first != stdin_key && member.first != "start") {
             return "unknown key '" + member.first + "'";
         }
     }
@@ -120,7 +103,7 @@ std::optional<std::string> read_texts(const Json& value, std::span<const TextFie
 // or local of a local one (its existence is checked last).
 std::optional<std::string> origin_error(const Suite& suite, bool local) {
     if (local) {
-        if (!is_source_relative_dir(suite.local)) {
+        if (!is_plain_relative_dir(suite.local)) {  // never absolute, never above the tree
             return "local '" + suite.local + "' is not a relative path of plain names joined by /";
         }
         return std::nullopt;
@@ -189,7 +172,7 @@ std::optional<std::string> suite_error(const Json& value, std::string_view name,
     if (local && !fs::is_directory(local_problem_dir(suite.local), ignored)) {
         return "local directory '" + suite.local + "' does not exist";
     }
-    return std::nullopt;
+    return read_suite_start(value.find("start"), local, local_problem_dir(suite.local), suite);
 }
 
 // Copies the directory `from` into `to` (created): every regular file and directory, except
@@ -436,6 +419,11 @@ bool refuse(const JudgeRequest& request, SuiteJudgement& judgement) {
         judgement.failure = JudgeFailure::refused;
         judgement.error = "step " + std::to_string(request.step) + " is outside 1.." +
                           std::to_string(suite.steps) + " of " + suite.id;
+        return true;
+    }
+    if (request.step < first_suite_step(suite)) {  // a start suite never runs these (OWN-5)
+        judgement.failure = JudgeFailure::refused;
+        judgement.error = before_start_message(suite, request.step);
         return true;
     }
     if (missing_suite_file(suite, request.data)) {

@@ -282,13 +282,18 @@ std::optional<std::string> run_unit_steps(const Planned& unit, std::size_t first
     return failure;
 }
 
-RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key) {
+RecordedPrefix recorded_prefix(const RecordedRuns& recorded, std::string_view key,
+                               std::size_t first) {
     RecordedPrefix prefix;
+    prefix.steps = first - 1;
     const auto found = recorded.chain_steps.find(key);
     if (found == recorded.chain_steps.end()) {
         return prefix;
     }
     for (const RecordedStep& step : found->second) {
+        if (step.step < first) {
+            continue;  // before the unit's first step: never part of the prefix
+        }
         if (step.step != prefix.steps + 1) {
             break;  // a gap: the steps after it are not a prefix
         }

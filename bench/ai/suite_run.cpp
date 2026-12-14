@@ -12,6 +12,7 @@
 #include "process.hpp"
 #include "program.hpp"
 #include "sanitize.hpp"
+#include "suite_start.hpp"
 #include "tasks.hpp"
 
 namespace azri::ai {
@@ -140,13 +141,18 @@ JudgedRound judge_step_round(const StepJudge& judge, const fs::path& workspace,
     return judged;
 }
 
-// The workspace program before the first pending step: none at step 1, else the saved
-// program of the step before it, which must exist (a step that left no program saved an
-// empty directory); `error` says why not.
+// The workspace program before the first pending step: none at step 1, the start program of
+// the arm's language at the start step of a start suite (read_start_program, card OWN-5), else
+// the saved program of the step before it, which must exist (a step that left no program saved
+// an empty directory); `error` says why not.
 std::optional<ProgramFiles> suite_start(const PendingSuite& pending, const RunSettings& settings,
-                                        std::string& error) {
+                                        const fs::path& data, std::string& error) {
     if (pending.first_step <= 1) {
         return ProgramFiles{};
+    }
+    const Suite& suite = *pending.suite;
+    if (suite.start && pending.first_step == suite.start->step) {
+        return read_start_program(suite, data, arm_lang(pending.unit.arm), error);
     }
     const Planned previous =
         suite_step_planned(pending.unit, *pending.suite, pending.first_step - 1);
@@ -188,12 +194,28 @@ std::vector<PendingSuite> pending_suites(const std::vector<Planned>& units,
         if (suite == suites.end()) {
             continue;
         }
-        const RecordedPrefix prefix = recorded_prefix(recorded, unit.key);
+        // A start suite (OWN-5) never runs a step before its start: the first pending step is
+        // the larger of the start step and the step after the last recorded one.
+        const RecordedPrefix prefix =
+            recorded_prefix(recorded, unit.key, first_suite_step(*suite));
         if (prefix.steps < suite->steps) {
             pending.push_back(PendingSuite{unit, &*suite, prefix.steps + 1, prefix.after_reset});
         }
     }
     return pending;
+}
+
+std::optional<std::string> start_program_refusal(const std::vector<PendingSuite>& pending,
+                                                 const fs::path& data) {
+    for (const PendingSuite& unit : pending) {
+        const Suite& suite = *unit.suite;
+        std::string error;
+        if (suite.start && unit.first_step == suite.start->step &&
+            !read_start_program(suite, data, arm_lang(unit.unit.arm), error)) {
+            return error;
+        }
+    }
+    return std::nullopt;
 }
 
 std::string suite_first_message(Arm arm, const Suite& suite, std::size_t k,
@@ -277,7 +299,7 @@ std::optional<std::string> run_suite_unit(const PendingSuite& pending, const Run
         checkpoints.push_back(std::move(*text));
     }
     std::string error;
-    const std::optional<ProgramFiles> start = suite_start(pending, settings, error);
+    const std::optional<ProgramFiles> start = suite_start(pending, settings, data, error);
     if (!start) {
         return error;
     }

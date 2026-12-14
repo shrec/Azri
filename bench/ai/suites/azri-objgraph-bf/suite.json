@@ -1,0 +1,8 @@
+{
+  "id": "azri-objgraph-bf",
+  "local": "bench/ai/problems/azri-objgraph",
+  "command": "objgraph",
+  "steps": 5,
+  "stdin": true,
+  "start": {"step": 4, "dir": "starts"}
+}

@@ -11,7 +11,9 @@
 // - fetched: exactly {"id", "source", "commit", "problem", "command", "steps"}; source is an
 //   https URL, commit 40 lowercase hex digits, problem a plain name;
 // - local (card OWN-1): exactly {"id", "local", "command", "steps"}; local is a directory of
-//   the source tree, given relative to it as plain names joined by `/`, that must exist.
+//   the source tree, given relative to it as plain names joined by `/`, that must exist. It
+//   may also hold "start" (card OWN-5, suite_start.hpp): the suite then begins at step s from
+//   a given program per language, and judge_suite refuses a step before s by name.
 // In both, id is the name of its directory, command a plain name (plain_file_name of
 // cases.hpp), steps an integer 1..max_suite_steps, and stdin a boolean (default false; true:
 // the program reads standard input, and the first message of a step says how to feed it
@@ -56,12 +58,19 @@ inline constexpr std::size_t max_program_entries = 10000;
 // The probe's test file in <problem>/probe; its node ids are `test_probe.py::test_probe[<seed>]`.
 inline constexpr std::string_view probe_test_file = "test_probe.py";
 
+// suite.json's optional "start" of a local suite (suite_start.hpp, card OWN-5).
+struct SuiteStart {
+    std::size_t step = 0;  // s, 2..steps: the first step that runs and is judged
+    std::string dir;       // relative to the problem directory; holds <python|cpp|azri>/
+};
+
 struct Suite {
     std::filesystem::path dir;  // the directory holding suite.json
     std::string id, source, commit, problem, command;  // source, commit, problem: fetched form
     std::size_t steps = 0;
     bool reads_stdin = false;  // suite.json's optional "stdin": the program reads standard input
     std::string local;  // the local form's directory, relative to the source tree; empty: fetched
+    std::optional<SuiteStart> start;  // absent: the suite starts at step 1 with no program
 };
 
 // The UTF-8 text of `path` with `/` separators on every platform.

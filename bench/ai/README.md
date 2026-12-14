@@ -98,8 +98,8 @@ each come from the problem's `config.yaml` and `checkpoint_k.md` files at that c
 A suite of our own lives in the source tree, in SlopCodeBench's layout, and is never fetched
 (card OWN-1). Its suite.json has `local` in place of `source`, `commit` and `problem`: it
 holds exactly `id`, `local`, `command` and `steps`, and may hold `stdin`, with the same
-rules and refusals as above. The local form is chosen by the presence of `local`, so a
-`source`, `commit` or `problem` next to it is an unknown key.
+rules and refusals as above, and `start` (see "Start suites" below). The local form is chosen
+by the presence of `local`, so a `source`, `commit` or `problem` next to it is an unknown key.
 
 ```json
 {
@@ -138,6 +138,67 @@ decision speed is not a current target, so `scale` tests count as speed, separat
 correctness. They have a marker, so they are never core tests, and the per-test record keeps
 the marker, so a failed `scale` test (in practice a timeout at the 10 s case limit) can be
 told apart from a wrong output. Strict green still needs them.
+
+### Start suites
+
+A local suite.json may also hold `start` (card OWN-5). The suite's units then begin at step s
+from a given program per language instead of at step 1 with an empty directory:
+
+```json
+{
+  "id": "azri-objgraph-bf",
+  "local": "bench/ai/problems/azri-objgraph",
+  "command": "objgraph",
+  "steps": 5,
+  "stdin": true,
+  "start": {"step": 4, "dir": "starts"}
+}
+```
+
+- `start` holds exactly `step` and `dir`. `step` is an integer s from 2 to `steps`. `dir` is
+  plain names joined by `/`, relative to the problem directory (`local`), and must name a
+  directory there. `<problem>/<dir>/` holds one subdirectory per language, `python`, `cpp`
+  and `azri`, with that language's program files, read like a saved step program.
+- Each refusal names the field and its value: `start 2 is not an object`, `start: missing key
+  'dir'`, `start: unknown key '<key>'`, `start step "2" is not an integer`, `start step 1 is
+  outside 2..<steps>`, `start dir 3 is not a string`, `start dir '../x' is not a relative path
+  of plain names joined by /`, `start directory '<dir>' does not exist in '<local>'`. In a
+  fetched suite.json `start` is `unknown key 'start'`, as before. A suite without `start`
+  behaves exactly as before.
+- `run --suites` never runs or records a step before s. The first pending step of a unit is
+  the larger of s and the step after its last recorded one. When it is s, the workspace starts
+  with `<problem>/<dir>/<lang>/` of the arm's language. A start directory that is missing or
+  cannot be read, or that has no `main.<ext>`, ends `run` with exit 2 before any model runs:
+  `<id>: cannot read the start program directory <path>`, or `<id>: the start program
+  directory <path> holds no main.<ext>`. A resume after step s starts from the saved program
+  of the last recorded step, as in any suite.
+- Steps keep their checkpoint numbers. Step k is judged on the tests of checkpoints 1..k, its
+  task key is `<id>-<k>` and its record's `kind` is `brownfield`. Its first message is byte for
+  byte that of step k of the same suite without `start`: the fixed part already says "Earlier
+  parts are already in this directory."
+- `judge --suite <start suite> --step k`, with or without `--probe`, works for k >= s. For
+  k < s it is refused by name before anything runs, exit 2: `step <k> is before the start
+  step <s> of <id>`.
+- The report counts the steps that ran: a unit of a start suite has the rows of steps s..n in
+  `## Suites`, and its totals row counts only those.
+
+Why (manager measurement, 2026-12-14): `azri-objgraph` was built to force ownership work:
+stale handles, cycles of non-owning refs, deletes during walks, watchers that delete. Over 2
+Sonnet seeds and 1 Haiku seed, every C++ program chose an index design on its own: nodes in a
+vector or map, links as node ids (-1 for null). The result was 0 sanitizer failures in all C++
+steps, and `judge --probe` of all 48 Sonnet step programs (200 scripts each) gave 9600/9600 ok.
+Mutants of the reference (a stale handle accepted; a deleted node's incoming refs not cleared)
+were caught by the probe 200/200 and by the tests, so the probe is not blind. A greenfield spec
+cannot force the pointer design; an existing program can. So a start suite measures something
+a greenfield suite cannot: extending an existing codebase written in a stated design.
+
+The tracked start suite is `azri-objgraph-bf` (the JSON above): the problem of `azri-objgraph`
+with 5 steps. Each language begins at step 4 from a program of checkpoints 1-3 written in a
+stated design, and the model writes checkpoint 4 (snapshot and restore of a cyclic graph) and
+checkpoint 5 (watchers that delete). The start programs,
+`bench/ai/problems/azri-objgraph/starts/<python|cpp|azri>/`, come from cards OWN-4a and OWN-4b.
+Until `starts/` exists, loading the suite is refused with `start directory 'starts' does not
+exist in 'bench/ai/problems/azri-objgraph'`, so neither `run` nor `judge` takes it yet.
 
 ### The data directory
 
@@ -402,7 +463,8 @@ section "Suite units" of `Docs/measurements/2026-12-07-p3.md`; the code is `suit
   so suite runs before and after it are not byte-comparable in these parts.
 - Nothing is reset: every step continues from the program the step before it left, which is
   saved next to its transcript. Resume restarts a unit from the saved program of its last
-  recorded step.
+  recorded step. A start suite begins at its start step from its start program instead of
+  at step 1 (see "Start suites").
 - A suite step's round limit is 3600 s, and claude runs with `--max-turns 200`, for every
   arm. Tasks and chains keep 900 s and 40.
 - Each step's record has the chain fields: `chain` is the suite id, `carried_failed` lists
@@ -473,6 +535,21 @@ arrives unchanged, and `exec` with an empty stdin gives the program an empty one
 found at configure time (`AZRI_TEST_BASH`: Git for Windows' bash on Windows). The limits and
 the `run.sh` rule of the argv (a chain step's argv unchanged) are checked in azri_tests
 (`tests/ai_claude_argv_test.cpp`).
+
+`tests/ai_suite_start_test.cpp` is compiled into the same executable and checks start suites
+(section "Start suites") on a fake local 3-checkpoint problem under `.scratch` (a path with a
+space) with a fake start program `starts/python/main.py`, the checkpoint-1 program:
+
+- `start` is loaded, and each malformed `start` is refused with its field and value, including
+  `start` in a fetched suite.json; the tracked `azri-objgraph-bf` loads, or, while
+  `starts/` is not written, is refused by name;
+- `judge` refuses step 1 of a start suite by name with `--reference`, with `--probe` and with
+  a program, and step 2 gets past it (to the fake's own `no probe/`);
+- `run` refuses a missing `starts/cpp/` and one without `main.cpp` with exit 2, before any run;
+- with pytest, `run --suites` runs steps 2 and 3 only, and step 2's round 1 judges the start
+  program; a resume after step 2 starts from step 2's saved program; the first message of
+  step 2 is byte-identical to step 2 of the same suite without `start`; `judge` works on steps
+  2 and 3; and the report counts the 2 steps that ran.
 
 When `<python> -c "import pytest"` fails, each of the two prints why and exits 77, which
 ctest reports as skipped.

@@ -624,9 +624,9 @@ int load_chain_selection(const azri::ai::Corpus& corpus, const RunRequest& reque
 // `run`: exit 0 when every scheduled run has a record; 1 when the corpus or runs.jsonl is
 // unusable, a chain arm is refused (refs_through, lang_plan.hpp) or an append failed; 2
 // for a usage error, which includes a reference file that cannot be read and, with
-// `--suites`, a suite that cannot be loaded or is not fetched. With `--chains` the scheduled
-// runs are chain units (bench/ai/chain_run.hpp), with `--suites` suite units
-// (bench/ai/suite_run.hpp), which need no corpus.
+// `--suites`, a suite that cannot be loaded, is not fetched or has a start program that cannot
+// be read. With `--chains` the scheduled runs are chain units (bench/ai/chain_run.hpp), with
+// `--suites` suite units (bench/ai/suite_run.hpp), which need no corpus.
 int run(std::span<const std::string_view> args) {
     RunRequest request;
     if (const std::optional<std::string> reason = parse_run(args, request)) {
@@ -707,6 +707,15 @@ int run(std::span<const std::string_view> args) {
     if (!recorded) {
         return 1;
     }
+    std::vector<azri::ai::PendingSuite> suite_units;
+    if (suite_mode) {  // a start program that cannot be read: exit 2 before any run (OWN-5)
+        suite_units = azri::ai::pending_suites(planned, suites, *recorded);
+        if (const std::optional<std::string> refused =
+                azri::ai::start_program_refusal(suite_units, request.data)) {
+            std::cerr << *refused << '\n';
+            return 2;
+        }
+    }
     std::error_code ignored;
     std::filesystem::create_directories(settings.work, ignored);
     std::filesystem::create_directories(settings.transcripts, ignored);
@@ -720,7 +729,7 @@ int run(std::span<const std::string_view> args) {
         }
     }
     if (suite_mode) {
-        return run_suites(azri::ai::pending_suites(planned, suites, *recorded), request) ? 0 : 1;
+        return run_suites(suite_units, request) ? 0 : 1;
     }
     if (chain_mode) {
         return run_chains(*corpus, azri::ai::pending_chains(planned, chains, *recorded), request)
