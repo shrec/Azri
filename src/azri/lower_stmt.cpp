@@ -18,6 +18,22 @@ namespace {
 
 constexpr std::uint32_t kUnset = std::numeric_limits<std::uint32_t>::max();
 
+// True when the statement itself emits a bind_local into the enclosing scope:
+// a `let` with a name. Nested blocks bind into their own scopes.
+bool binds_local(const ast::Stmt& stmt) {
+    const auto* let = std::get_if<ast::LetStmt>(&stmt.node);
+    return let != nullptr && static_cast<bool>(let->name);
+}
+
+bool binds_local(const std::vector<ast::StmtPtr>& stmts) {
+    for (const ast::StmtPtr& each : stmts) {
+        if (binds_local(*each)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 void FunctionLowerer::contracts(const ast::Clauses& clauses) {
@@ -64,10 +80,18 @@ void FunctionLowerer::stmt(const ast::Stmt& stmt) {
     std::visit([&](const auto& node) { stmt_node(node, stmt); }, stmt.node);
 }
 
+// A scope only matters to the locals bound directly in it: scope_end destroys
+// what was bound since scope_begin, so a block without a named `let` needs no
+// pair. Locals of nested blocks belong to the nested block's own scope.
 void FunctionLowerer::block(const ast::Block& block) {
-    emit(ir::make(Op::scope_begin));
+    const bool scoped = binds_local(block.stmts);
+    if (scoped) {
+        emit(ir::make(Op::scope_begin));
+    }
     statements(block.stmts);
-    emit(ir::make(Op::scope_end));
+    if (scoped) {
+        emit(ir::make(Op::scope_end));
+    }
 }
 
 void FunctionLowerer::stmt_node(const ast::LetStmt& node, const ast::Stmt&) {
@@ -255,20 +279,29 @@ void FunctionLowerer::stmt_node(const ast::MatchStmt& node, const ast::Stmt&) {
 }
 
 void FunctionLowerer::arm(const ast::MatchArm& each) {
-    emit(ir::make(Op::scope_begin));
     const std::optional<ast::Binder>& binder = each.pattern.binder;
-    if (binder && binder->name) {
+    const bool binds_payload = binder && binder->name;
+    const auto* body = std::get_if<ast::Block>(&each.body);
+    const bool scoped =
+        binds_payload || (body != nullptr ? binds_local(body->stmts)
+                                          : binds_local(*std::get<ast::StmtPtr>(each.body)));
+    if (scoped) {
+        emit(ir::make(Op::scope_begin));
+    }
+    if (binds_payload) {
         emit(ir::make(Op::unwrap_payload));
         emit(ir::make_operand(Op::bind_local, declare(local_index(cx_.resolved.local(*binder)))));
     } else {
         emit(ir::make(Op::pop));
     }
-    if (const auto* body = std::get_if<ast::Block>(&each.body)) {
+    if (body != nullptr) {
         statements(body->stmts);
     } else {
         stmt(*std::get<ast::StmtPtr>(each.body));
     }
-    emit(ir::make(Op::scope_end));
+    if (scoped) {
+        emit(ir::make(Op::scope_end));
+    }
 }
 
 // `return name` of a whole non-copy local moves it (§5.5).

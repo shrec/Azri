@@ -29,8 +29,10 @@
 //   name and `label` the decoded case label (without the quotes).
 //
 // Code shape (reference §6):
-// - every block is a scope (scope_begin/scope_end); a function body and a
-//   case body are the function scope, destroyed by `ret`;
+// - a block that binds a local of its own (a named `let`; a match arm's payload
+//   or a `for` variable) is a scope (scope_begin/scope_end); a block that binds
+//   none emits no pair, since its scope_end would destroy nothing; a function
+//   body and a case body are the function scope, destroyed by `ret`;
 // - `requires` checks follow the entry; every return site (a `return`, a
 //   `try` that propagates, the end of a Unit function) binds the value to the
 //   local `result`, runs the `ensures` checks, moves it out and returns;
