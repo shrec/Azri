@@ -1,0 +1,57 @@
+module Strings
+
+// VM hot path: String values and the string built-ins. Each iteration builds a
+// line with concat and to_string, then split, join, contains and length.
+// N is the number of lines; prints one checksum line.
+fn make_line(base: Int64) -> String
+effects: none
+{
+    let mut line: String = ""
+    let mut j: Int64 = 0
+    while j < 10 {
+        line = line.concat(other: ((base + j) % 100).to_string()).concat(other: ",")
+        j = j + 1
+    }
+    return line
+}
+
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut hits: Int64 = 0
+    let mut i: Int64 = 0
+    while i < n {
+        let line: String = make_line(base: i)
+        let parts: List<String> = line.split(separator: ",")
+        let joined: String = parts.join(separator: "-")
+        if joined.contains(part: "7-8") {
+            hits = hits + 1
+        }
+        total = total + joined.length() + parts.length()
+        i = i + 1
+    }
+    return total * 31 + hits
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run strings.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

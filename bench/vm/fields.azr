@@ -1,0 +1,48 @@
+module Fields
+
+// VM hot path: struct field reads and writes through a Mut reference (field
+// access and store on a referent, reference passing) inside a loop.
+// N is the iteration count; prints one checksum line.
+struct Counter { count: Int64, total: Int64, last: Int64 }
+
+fn step(counter: Mut<Counter>, i: Int64) -> Unit
+effects: none
+{
+    counter.count = counter.count + 1
+    counter.total = counter.total + (i % 13)
+    counter.last = i
+}
+
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut counter: Counter = Counter { count: 0, total: 0, last: 0 }
+    let mut i: Int64 = 0
+    while i < n {
+        step(counter: mut counter, i: i)
+        i = i + 1
+    }
+    return counter.total + counter.count + counter.last
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run fields.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

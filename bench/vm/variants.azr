@@ -1,0 +1,63 @@
+module Variants
+
+// VM hot path: enum values with and without a payload, built and then matched
+// in a loop (variant construction, match dispatch, payload binders).
+// N is the iteration count; prints one checksum line.
+enum Token { Skip, Add(Int64), Sub(Int64) }
+
+fn make(i: Int64) -> Token
+effects: none
+{
+    let kind: Int64 = i % 3
+    if kind == 0 {
+        return Token.Skip
+    }
+    if kind == 1 {
+        return Token.Add(i % 11)
+    }
+    return Token.Sub(i % 7)
+}
+
+fn apply(acc: Int64, token: Token) -> Int64
+effects: none
+{
+    match token {
+        Token.Skip => return acc
+        Token.Add(amount) => return acc + amount
+        Token.Sub(amount) => return acc - amount
+    }
+}
+
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut acc: Int64 = 0
+    let mut i: Int64 = 0
+    while i < n {
+        acc = apply(acc: acc, token: make(i: i))
+        i = i + 1
+    }
+    return acc
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run variants.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

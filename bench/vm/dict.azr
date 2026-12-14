@@ -1,0 +1,51 @@
+module Dict
+
+// VM hot path: Dictionary<String, Int64> insert, lookup, contains_key and
+// remove with freshly built String keys (hashing, key moves, Option results).
+// N is the iteration count; prints one checksum line.
+fn key_for(slot: Int64) -> String
+effects: none
+{
+    return "k".concat(other: slot.to_string())
+}
+
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut table: Dictionary<String, Int64> = Dictionary<String, Int64>.empty()
+    let mut hits: Int64 = 0
+    let mut i: Int64 = 0
+    while i < n {
+        let slot: Int64 = i % 512
+        if table.contains_key(key: key_for(slot: slot)) {
+            hits = hits + table[key_for(slot: slot)]
+            let removed: Option<Int64> = table.remove(key: key_for(slot: slot))
+        } else {
+            table[key_for(slot: slot)] = i
+        }
+        i = i + 1
+    }
+    return hits + table.length()
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run dict.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

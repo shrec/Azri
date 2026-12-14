@@ -1,0 +1,87 @@
+module Copies
+
+// VM hot path: copying aggregate values. A List has no clone in AZRI and only
+// moves, so the copies here are of the copy-type struct Point: every
+// points[k] read copies one Point out of the list (today each struct copy
+// allocates its fields; copy-on-write would share them), and each round moves
+// a 32-element List<Point> through three functions that rewrite one element.
+// N is the number of rounds; prints one checksum line.
+struct Point { x: Int64, y: Int64 }
+
+fn build(count: Int64) -> List<Point>
+effects: none
+{
+    let mut points: List<Point> = List<Point>.empty()
+    let mut i: Int64 = 0
+    while i < count {
+        points.add(item: Point { x: i, y: i * 2 })
+        i = i + 1
+    }
+    return points
+}
+
+fn bump(points: List<Point>, delta: Int64) -> List<Point>
+effects: none
+{
+    let mut local: List<Point> = move points
+    let head: Point = local[0]
+    local[0] = Point { x: head.x + delta, y: head.y }
+    return local
+}
+
+fn scan(points: Ref<List<Point>>) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut k: Int64 = 0
+    while k < points.length() {
+        let p: Point = points[k]
+        total = total + p.x + p.y
+        k = k + 1
+    }
+    return total
+}
+
+fn round_sum(round: Int64) -> Int64
+effects: none
+{
+    let first: List<Point> = build(count: 32)
+    let second: List<Point> = bump(points: move first, delta: round % 3)
+    let third: List<Point> = bump(points: move second, delta: round % 5)
+    let fourth: List<Point> = bump(points: move third, delta: round % 7)
+    return scan(points: ref fourth)
+}
+
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut total: Int64 = 0
+    let mut r: Int64 = 0
+    while r < n {
+        total = total + round_sum(round: r)
+        r = r + 1
+    }
+    return total
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run copies.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

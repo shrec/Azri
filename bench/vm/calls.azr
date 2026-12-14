@@ -1,0 +1,35 @@
+module Calls
+
+// VM hot path: user function call and return (frame setup, argument passing,
+// call depth bookkeeping) through naive recursive Fibonacci.
+// N is the Fibonacci index; prints one checksum line.
+fn fib(n: Int64) -> Int64
+effects: none
+{
+    if n < 2 {
+        return n
+    }
+    return fib(n: n - 1) + fib(n: n - 2)
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run calls.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: fib(n: n).to_string())
+    return ExitCode.Success
+}

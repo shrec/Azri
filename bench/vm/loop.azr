@@ -1,0 +1,38 @@
+module Loop
+
+// VM hot path: Int64 arithmetic, comparison and modulo on locals inside a while
+// loop (dispatch and local_op, no calls and no allocation).
+// N is the iteration count; prints one checksum line.
+fn work(n: Int64) -> Int64
+effects: none
+{
+    let mut sum: Int64 = 0
+    let mut i: Int64 = 0
+    while i < n {
+        sum = sum + (i % 7)
+        i = i + 1
+    }
+    return sum
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run loop.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}
