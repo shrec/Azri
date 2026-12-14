@@ -1,0 +1,798 @@
+module Main
+
+// objgraph, checkpoints 1 to 3 of azri-objgraph: it runs the command script on standard input
+// and exits 0, 1 for a malformed script, or 2 when it is given any argument. Ref fields may
+// link any two nodes, cycles included; AZRI keeps references local, so the graph holds its
+// nodes by id: parents, children and ref targets are ids (a ref keeps the generation too).
+struct Handle { id: Int64, gen: Int64 }
+
+// A field value; its type is its variant name. A ref holds the handle of the node it links
+// to, or None for null; a link to a node that was deleted since reads as null.
+enum Value { Int(Int64), Text(String), Link(Option<Handle>) }
+
+// The value argument of set: a reference keeps its handle until the command runs.
+enum Input { Plain(Value), At(Handle) }
+
+// A prune predicate; a comparison keeps its operator as the script writes it.
+enum Predicate { OfType(String), Has(String), Compare(Comparison) }
+
+struct Comparison { field: String, op: String, wanted: Value }
+
+struct Named { node: Handle, name: String }
+
+struct Assign { node: Handle, field: String, input: Input }
+
+struct Increment { node: Handle, field: String, delta: Int64 }
+
+struct Walk { node: Handle, fields: List<String> }
+
+struct Relocate { node: Handle, parent: Handle }
+
+struct Pruning { node: Handle, predicate: Predicate }
+
+// One command line of the script, parsed.
+enum Command { New(Named), Del(Handle), Set(Assign), Get(Named), Add(Increment), Show(Handle), Children(Handle), Parent(Handle), Count, Incoming(Handle), Follow(Walk), Move(Relocate), Path(Handle), Prune(Pruning) }
+
+enum Failure { UnknownHandle, StaleHandle, RootNode, NoField, TypeMismatch, Overflow, NullRef, Cycle }
+
+// A live node: the keys of children are its child ids in child order, and refs counts the
+// ref fields that link to it.
+struct Node { gen: Int64, type_name: String, parent: Option<Int64>, children: Dictionary<Int64, Bool>, fields: Dictionary<String, Value>, refs: Int64 }
+
+// given[id] counts the nodes given that id, so its length is the next unused id. Every id
+// from 1 to below low is live, so a new node takes the first id from low on that is not.
+struct Graph { nodes: Dictionary<Int64, Node>, given: List<Int64>, low: Int64 }
+
+// A node that show has still to print, with the indent of its line.
+struct Visit { id: Int64, indent: String }
+
+// Parsing: the whole script becomes commands before any of them runs, so that a malformed
+// line stops the script before it has any output.
+// True when every byte of text from start to end is one of allowed.
+fn all_in(text: Ref<String>, start: Int64, end: Int64, allowed: String) -> Bool
+effects: none
+{
+    let mut index: Int64 = start
+    while index < end {
+        if !allowed.contains(part: text.slice(start: index, end: index + 1)) {
+            return false
+        }
+        index = index + 1
+    }
+    return true
+}
+
+// The number in text, whose bytes from start on are 1 to most digits.
+fn parse_digits(text: String, start: Int64, most: Int64) -> Option<Int64>
+effects: none
+{
+    let length: Int64 = text.length()
+    if (length <= start) || ((length - start) > most) || !all_in(text: ref text, start: start, end: length, allowed: "0123456789") {
+        return None
+    }
+    return text.to_int64()
+}
+
+// A handle: two numbers of 1 to 9 digits around a hash sign.
+fn parse_handle(token: Ref<String>) -> Option<Handle>
+effects: none
+{
+    let mark: Int64 = try token.find(part: "#")
+    let id: Int64 = try parse_digits(text: token.slice(start: 0, end: mark), start: 0, most: 9)
+    let gen: Int64 = try parse_digits(text: token.slice(start: mark + 1, end: token.length()), start: 0, most: 9)
+    return Some(Handle { id: id, gen: gen })
+}
+
+// A name: a lowercase letter, then at most 31 of a-z, 0-9 and the underscore.
+fn parse_name(token: Ref<String>) -> Option<String>
+effects: none
+{
+    if (token.length() == 0) || (token.length() > 32) || !all_in(text: token, start: 0, end: 1, allowed: "abcdefghijklmnopqrstuvwxyz") || !all_in(text: token, start: 1, end: token.length(), allowed: "abcdefghijklmnopqrstuvwxyz0123456789_") {
+        return None
+    }
+    return Some(token.value.clone())
+}
+
+// An int: an optional minus, then 1 to 19 digits, within the Int64 range.
+fn parse_int(token: Ref<String>) -> Option<Int64>
+effects: none
+{
+    let mut start: Int64 = 0
+    if token.starts_with(prefix: "-") {
+        start = 1
+    }
+    return parse_digits(text: token.value.clone(), start: start, most: 19)
+}
+
+// A literal: null, a string between quotes (letters, digits, underscores, dots and minus
+// signs), or an int.
+fn parse_literal(token: Ref<String>) -> Option<Value>
+effects: none
+{
+    let last: Int64 = token.length() - 1
+    if token.value == "null" {
+        return Some(Value.Link(None))
+    } else if (last < 1) || !token.starts_with(prefix: "\"") || !token.ends_with(suffix: "\"") {
+        let number: Int64 = try parse_int(token: token)
+        return Some(Value.Int(number))
+    } else if !all_in(text: token, start: 1, end: last, allowed: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") {
+        return None
+    }
+    return Some(Value.Text(token.slice(start: 1, end: last)))
+}
+
+// The predicate after where: type and a name, has and a field, or a field, an operator and a
+// literal; null takes only the operators = and !=.
+fn parse_predicate(tokens: Ref<List<String>>) -> Option<Predicate>
+effects: none
+{
+    let count: Int64 = tokens.length() - 3
+    if (count == 2) && (tokens[3] == "type") {
+        let wanted: String = try parse_name(token: ref tokens[4])
+        return Some(Predicate.OfType(move wanted))
+    } else if (count == 2) && (tokens[3] == "has") {
+        let field: String = try parse_name(token: ref tokens[4])
+        return Some(Predicate.Has(move field))
+    } else if count != 3 {
+        return None
+    }
+    let field: String = try parse_name(token: ref tokens[3])
+    let wanted: Value = try parse_literal(token: ref tokens[5])
+    let ops: List<String> = "= != < <= > >=".split(separator: " ")
+    if !ops.contains(item: tokens[4]) || ((wanted == Value.Link(None)) && (tokens[4] != "=") && (tokens[4] != "!=")) {
+        return None
+    }
+    return Some(Predicate.Compare(Comparison { field: move field, op: tokens[4].clone(), wanted: move wanted }))
+}
+
+// One command line split into tokens, or None when it is malformed. Every command but count
+// starts with a node; the name and the number of arguments select the other forms.
+fn parse_command(tokens: Ref<List<String>>) -> Option<Command>
+effects: none
+{
+    let arity: Int64 = tokens.length() - 1
+    if (tokens[0] == "count") && (arity == 0) {
+        return Some(Command.Count)
+    } else if arity == 0 {
+        return None
+    }
+    let node: Handle = try parse_handle(token: ref tokens[1])
+    if (arity == 1) && (tokens[0] == "del") {
+        return Some(Command.Del(node))
+    } else if (arity == 1) && (tokens[0] == "show") {
+        return Some(Command.Show(node))
+    } else if (arity == 1) && (tokens[0] == "children") {
+        return Some(Command.Children(node))
+    } else if (arity == 1) && (tokens[0] == "parent") {
+        return Some(Command.Parent(node))
+    } else if (arity == 1) && (tokens[0] == "incoming") {
+        return Some(Command.Incoming(node))
+    } else if (arity == 1) && (tokens[0] == "path") {
+        return Some(Command.Path(node))
+    } else if arity == 1 {
+        return None
+    } else if (tokens[0] == "prune") && (tokens[2] == "where") {
+        let predicate: Predicate = try parse_predicate(tokens: tokens)
+        return Some(Command.Prune(Pruning { node: node, predicate: move predicate }))
+    } else if (tokens[0] == "move") && (arity == 2) {
+        let parent: Handle = try parse_handle(token: ref tokens[2])
+        return Some(Command.Move(Relocate { node: node, parent: parent }))
+    } else if (tokens[0] == "follow") && (arity <= 17) {
+        return parse_follow(tokens: tokens, node: node)
+    }
+    let field: String = try parse_name(token: ref tokens[2])
+    if (tokens[0] == "new") && (arity == 2) {
+        return Some(Command.New(Named { node: node, name: move field }))
+    } else if (tokens[0] == "get") && (arity == 2) {
+        return Some(Command.Get(Named { node: node, name: move field }))
+    } else if (tokens[0] == "add") && (arity == 3) {
+        let delta: Int64 = try parse_int(token: ref tokens[3])
+        return Some(Command.Add(Increment { node: node, field: move field, delta: delta }))
+    } else if (tokens[0] != "set") || (arity != 3) {
+        return None
+    } else if tokens[3].starts_with(prefix: "@") {
+        let rest: String = tokens[3].slice(start: 1, end: tokens[3].length())
+        let target: Handle = try parse_handle(token: ref rest)
+        return Some(Command.Set(Assign { node: node, field: move field, input: Input.At(target) }))
+    }
+    let plain: Value = try parse_literal(token: ref tokens[3])
+    return Some(Command.Set(Assign { node: node, field: move field, input: Input.Plain(move plain) }))
+}
+
+// The 1 to 16 field names of follow.
+fn parse_follow(tokens: Ref<List<String>>, node: Handle) -> Option<Command>
+effects: none
+{
+    let mut fields: List<String> = List<String>.empty()
+    let mut index: Int64 = 2
+    while index < tokens.length() {
+        let field: String = try parse_name(token: ref tokens[index])
+        fields.add(item: move field)
+        index = index + 1
+    }
+    return Some(Command.Follow(Walk { node: node, fields: move fields }))
+}
+
+// The tokens of a line without its final carriage return: its runs of bytes other than spaces
+// and tabs. None when the line holds a byte that is neither a tab nor printable ASCII.
+fn split_tokens(line: Ref<String>) -> Option<List<String>>
+effects: none
+{
+    let mut end: Int64 = line.length()
+    if line.ends_with(suffix: "\r") {
+        end = end - 1
+    }
+    let mut tokens: List<String> = List<String>.empty()
+    let mut start: Int64 = 0
+    let mut index: Int64 = 0
+    while index <= end {
+        // the end of the line ends a token as a space does
+        let mut byte: Int64 = 32
+        if index < end {
+            byte = line.byte_at(index: index)
+        }
+        if (byte != 9) && ((byte < 32) || (byte > 126)) {
+            return None
+        } else if (byte == 32) || (byte == 9) {
+            if index > start {
+                tokens.add(item: line.slice(start: start, end: index))
+            }
+            start = index + 1
+        }
+        index = index + 1
+    }
+    return Some(move tokens)
+}
+
+// The commands of the script, or the number of its first malformed line. A line without
+// tokens, or whose first token starts with a hash sign, is blank or a comment.
+fn parse_script(data: Ref<String>) -> Result<List<Command>, Int64>
+effects: none
+{
+    let mut commands: List<Command> = List<Command>.empty()
+    let lines: List<String> = data.split(separator: "\n")
+    let mut number: Int64 = 0
+    for line: Ref<String> in lines {
+        number = number + 1
+        let tokens: List<String> = try split_tokens(line: line).ok_or(e: number)
+        if (tokens.length() > 0) && !tokens[0].starts_with(prefix: "#") {
+            let command: Command = try parse_command(tokens: ref tokens).ok_or(e: number)
+            commands.add(item: move command)
+        }
+    }
+    return Ok(move commands)
+}
+
+// The graph. The live node a handle names; a handle that is not live is stale when a node
+// with its id and generation was created before, and unknown otherwise.
+fn resolve(graph: Ref<Graph>, handle: Handle) -> Result<Int64, Failure>
+effects: none
+{
+    if graph.nodes.contains_key(key: handle.id) && (graph.nodes[handle.id].gen == handle.gen) {
+        return Ok(handle.id)
+    } else if (handle.id > 0) && (handle.id < graph.given.length()) && (handle.gen >= 1) && (handle.gen <= graph.given[handle.id]) {
+        return Error(Failure.StaleHandle)
+    }
+    return Error(Failure.UnknownHandle)
+}
+
+// The live node a ref value links to: None for null, for a link to a node deleted since, and
+// for an int or a string.
+fn live_link(graph: Ref<Graph>, value: Ref<Value>) -> Option<Int64>
+effects: none
+{
+    match ref value {
+        Value.Int(_) => return None
+        Value.Text(_) => return None
+        Value.Link(link) => {
+            let target: Handle = try link.value
+            if graph.nodes.contains_key(key: target.id) && (graph.nodes[target.id].gen == target.gen) {
+                return Some(target.id)
+            }
+            return None
+        }
+    }
+}
+
+// The handle of the live node id, as the output prints it.
+fn handle_of(graph: Ref<Graph>, id: Int64) -> String
+effects: none
+{
+    let gen: Int64 = graph.nodes[id].gen
+    return id.to_string().concat(other: "#").concat(other: gen.to_string())
+}
+
+// The parent of id, which is not the root.
+fn parent_of(graph: Ref<Graph>, id: Int64) -> Int64
+requires: id != 0
+effects: none
+{
+    match graph.nodes[id].parent {
+        Some(above) => return above
+        None => panic(message: "objgraph: only the root has no parent")
+    }
+}
+
+// Adds delta to the count of ref fields that link to target, when there is a target.
+fn add_refs(graph: Mut<Graph>, target: Option<Int64>, delta: Int64) -> Unit
+effects: none
+{
+    match target {
+        Some(id) => graph.nodes[id].refs = graph.nodes[id].refs + delta
+        None => return
+    }
+}
+
+// Deletes top with its subtree, as del and prune do, and returns how many ref fields of the
+// other nodes link into it: they read as null from now on.
+fn delete(graph: Mut<Graph>, top: Int64) -> Int64
+effects: none
+{
+    let parent: Int64 = parent_of(graph: ref graph, id: top)
+    let _: Option<Bool> = graph.nodes[parent].children.remove(key: top)
+    let mut doomed: List<Int64> = List<Int64>.empty()
+    doomed.add(item: top)
+    let mut index: Int64 = 0
+    while index < doomed.length() {
+        let id: Int64 = doomed[index]
+        for child: Ref<Int64> in graph.nodes[id].children {
+            doomed.add(item: child.value)
+        }
+        let names: List<String> = graph.nodes[id].fields.keys()
+        for name: Ref<String> in names {
+            let target: Option<Int64> = live_link(graph: ref graph, value: ref graph.nodes[id].fields[name])
+            add_refs(graph: mut graph, target: target, delta: -1)
+        }
+        index = index + 1
+    }
+    let mut cleared: Int64 = 0
+    for id: Ref<Int64> in doomed {
+        cleared = cleared + graph.nodes[id.value].refs
+        let _: Option<Node> = graph.nodes.remove(key: id.value)
+        if id.value < graph.low {
+            graph.low = id.value
+        }
+    }
+    return cleared
+}
+
+// The report of a deletion; cleared and a count follow when some field became null.
+fn deleted_text(head: String, count: Int64, cleared: Int64) -> String
+effects: none
+{
+    let text: String = head.concat(other: " ").concat(other: count.to_string())
+    if cleared == 0 {
+        return text
+    }
+    return text.concat(other: " cleared ").concat(other: cleared.to_string())
+}
+
+// A copy of a value: a string is not a copy type.
+fn copy_value(value: Ref<Value>) -> Value
+effects: none
+{
+    match ref value {
+        Value.Int(number) => return Value.Int(number.value)
+        Value.Text(text) => return Value.Text(text.value.clone())
+        Value.Link(link) => return Value.Link(link.value)
+    }
+}
+
+// A value as the output prints it: a string with its quotes, a live link as an at sign and
+// the handle of its target, any other ref as null.
+fn value_text(graph: Ref<Graph>, value: Ref<Value>) -> String
+effects: none
+{
+    match ref value {
+        Value.Int(number) => return number.value.to_string()
+        Value.Text(text) => return "\"".concat(other: text.value).concat(other: "\"")
+        Value.Link(_) => {
+            match live_link(graph: graph, value: value) {
+                Some(id) => return "@".concat(other: handle_of(graph: graph, id: id))
+                None => return "null"
+            }
+        }
+    }
+}
+
+// The field names of node id in byte order: an insertion sort, as a node has few fields.
+fn sorted_names(graph: Ref<Graph>, id: Int64) -> List<String>
+effects: none
+{
+    let mut names: List<String> = List<String>.empty()
+    for name: Ref<String> in graph.nodes[id].fields {
+        let mut at: Int64 = names.length()
+        while (at > 0) && (names[at - 1] > name.value) {
+            at = at - 1
+        }
+        names.insert(index: at, item: name.value.clone())
+    }
+    return names
+}
+
+// The items separated by spaces, or a minus sign when there are none.
+fn joined(items: List<String>) -> String
+effects: none
+{
+    if items.length() == 0 {
+        return "-"
+    }
+    return items.join(separator: " ")
+}
+
+// Prune predicates. Whether op holds between two values, given whether the first is less
+// than the second and whether they are equal.
+fn op_holds(op: Ref<String>, less: Bool, equal: Bool) -> Bool
+effects: none
+{
+    if op.value == "=" {
+        return equal
+    } else if op.value == "!=" {
+        return !equal
+    } else if op.value == "<" {
+        return less
+    } else if op.value == "<=" {
+        return less || equal
+    } else if op.value == ">" {
+        return !less && !equal
+    }
+    return !less
+}
+
+// A comparison holds when the field has the type of the literal and compares true; a ref
+// field is = null when it reads as null.
+fn holds(graph: Ref<Graph>, current: Ref<Value>, comparison: Ref<Comparison>) -> Bool
+effects: none
+{
+    match ref current {
+        Value.Int(number) => {
+            match ref comparison.wanted {
+                Value.Int(wanted) => return op_holds(op: ref comparison.op, less: number.value < wanted.value, equal: number.value == wanted.value)
+                Value.Text(_) => return false
+                Value.Link(_) => return false
+            }
+        }
+        Value.Text(text) => {
+            match ref comparison.wanted {
+                Value.Int(_) => return false
+                Value.Text(wanted) => return op_holds(op: ref comparison.op, less: text.value < wanted.value, equal: text.value == wanted.value)
+                Value.Link(_) => return false
+            }
+        }
+        Value.Link(_) => return (comparison.wanted.name() == "Link") && op_holds(op: ref comparison.op, less: false, equal: live_link(graph: graph, value: current).is_none())
+    }
+}
+
+// Whether node id matches the predicate, with its fields as they are now.
+fn matches(graph: Ref<Graph>, id: Int64, predicate: Ref<Predicate>) -> Bool
+effects: none
+{
+    match ref predicate {
+        Predicate.OfType(wanted) => return graph.nodes[id].type_name == wanted.value
+        Predicate.Has(field) => return graph.nodes[id].fields.contains_key(key: field.value)
+        Predicate.Compare(comparison) => {
+            if !graph.nodes[id].fields.contains_key(key: comparison.field) {
+                return false
+            }
+            return holds(graph: graph, current: ref graph.nodes[id].fields[comparison.field], comparison: comparison)
+        }
+    }
+}
+
+// The commands. Each returns its output, empty when it prints nothing; it checks its handles
+// first, from left to right, then its own errors, and when it fails it changes nothing.
+fn run_new(graph: Mut<Graph>, named: Ref<Named>) -> Result<String, Failure>
+effects: none
+{
+    let parent: Int64 = try resolve(graph: ref graph, handle: named.node)
+    let mut id: Int64 = graph.low
+    while graph.nodes.contains_key(key: id) {
+        id = id + 1
+    }
+    if id == graph.given.length() {
+        graph.given.add(item: 0)
+    }
+    graph.low = id + 1
+    graph.given[id] = graph.given[id] + 1
+    let gen: Int64 = graph.given[id]
+    graph.nodes.add(key: id, value: Node { gen: gen, type_name: named.name.clone(), parent: Some(parent), children: Dictionary<Int64, Bool>.empty(), fields: Dictionary<String, Value>.empty(), refs: 0 })
+    graph.nodes[parent].children.add(key: id, value: true)
+    return Ok(handle_of(graph: ref graph, id: id))
+}
+
+fn run_del(graph: Mut<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: ref graph, handle: node)
+    if id == 0 {
+        return Error(Failure.RootNode)
+    }
+    let before: Int64 = graph.nodes.length()
+    let cleared: Int64 = delete(graph: mut graph, top: id)
+    return Ok(deleted_text(head: "deleted", count: before - graph.nodes.length(), cleared: cleared))
+}
+
+// set: the target of a reference is a handle argument too, checked before the type of the
+// field, which never changes.
+fn run_set(graph: Mut<Graph>, assign: Ref<Assign>) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: ref graph, handle: assign.node)
+    let mut new_value: Value = Value.Link(None)
+    match ref assign.input {
+        Input.Plain(plain) => new_value = copy_value(value: plain)
+        Input.At(target) => {
+            let _: Int64 = try resolve(graph: ref graph, handle: target.value)
+            new_value = Value.Link(Some(target.value))
+        }
+    }
+    if graph.nodes[id].fields.contains_key(key: assign.field) {
+        if graph.nodes[id].fields[assign.field].name() != new_value.name() {
+            return Error(Failure.TypeMismatch)
+        }
+        let old: Option<Int64> = live_link(graph: ref graph, value: ref graph.nodes[id].fields[assign.field])
+        add_refs(graph: mut graph, target: old, delta: -1)
+    }
+    let linked: Option<Int64> = live_link(graph: ref graph, value: ref new_value)
+    add_refs(graph: mut graph, target: linked, delta: 1)
+    graph.nodes[id].fields[assign.field] = move new_value
+    return Ok("")
+}
+
+fn run_get(graph: Ref<Graph>, named: Ref<Named>) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: graph, handle: named.node)
+    if !graph.nodes[id].fields.contains_key(key: named.name) {
+        return Error(Failure.NoField)
+    }
+    return Ok(value_text(graph: graph, value: ref graph.nodes[id].fields[named.name]))
+}
+
+fn run_add(graph: Mut<Graph>, increment: Ref<Increment>) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: ref graph, handle: increment.node)
+    if !graph.nodes[id].fields.contains_key(key: increment.field) {
+        return Error(Failure.NoField)
+    }
+    let mut current: Int64 = 0
+    match ref graph.nodes[id].fields[increment.field] {
+        Value.Int(number) => current = number.value
+        Value.Text(_) => return Error(Failure.TypeMismatch)
+        Value.Link(_) => return Error(Failure.TypeMismatch)
+    }
+    let total: Int64 = try checked_add(a: current, b: increment.delta).ok_or(e: Failure.Overflow)
+    graph.nodes[id].fields[increment.field] = Value.Int(total)
+    return Ok(total.to_string())
+}
+
+// show: the subtree in pre-order, two spaces of indent per level, then name=value for each
+// field in byte order of the names.
+fn run_show(graph: Ref<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let top: Int64 = try resolve(graph: graph, handle: node)
+    let mut lines: List<String> = List<String>.empty()
+    let mut stack: List<Visit> = List<Visit>.empty()
+    stack.add(item: Visit { id: top, indent: "" })
+    while stack.length() > 0 {
+        let end: Int64 = stack.length() - 1
+        let visit: Visit = stack.remove_at(index: end)
+        let mut line: String = visit.indent.concat(other: handle_of(graph: graph, id: visit.id)).concat(other: " ").concat(other: graph.nodes[visit.id].type_name)
+        let names: List<String> = sorted_names(graph: graph, id: visit.id)
+        for name: Ref<String> in names {
+            let shown: String = value_text(graph: graph, value: ref graph.nodes[visit.id].fields[name])
+            line = line.concat(other: " ").concat(other: name.value).concat(other: "=").concat(other: shown)
+        }
+        lines.add(item: move line)
+        let kids: List<Int64> = graph.nodes[visit.id].children.keys()
+        let mut index: Int64 = kids.length()
+        while index > 0 {
+            index = index - 1
+            stack.add(item: Visit { id: kids[index], indent: visit.indent.concat(other: "  ") })
+        }
+    }
+    return Ok(lines.join(separator: "\n"))
+}
+
+fn run_children(graph: Ref<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: graph, handle: node)
+    let mut handles: List<String> = List<String>.empty()
+    for child: Ref<Int64> in graph.nodes[id].children {
+        handles.add(item: handle_of(graph: graph, id: child.value))
+    }
+    return Ok(joined(items: move handles))
+}
+
+fn run_parent(graph: Ref<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: graph, handle: node)
+    match graph.nodes[id].parent {
+        Some(above) => return Ok(handle_of(graph: graph, id: above))
+        None => return Ok("-")
+    }
+}
+
+// incoming: the ref fields that link to the node, ordered by holder id, then field name.
+fn run_incoming(graph: Ref<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let target: Int64 = try resolve(graph: graph, handle: node)
+    let mut entries: List<String> = List<String>.empty()
+    let mut id: Int64 = 0
+    while id < graph.given.length() {
+        if graph.nodes.contains_key(key: id) {
+            let names: List<String> = sorted_names(graph: graph, id: id)
+            for name: Ref<String> in names {
+                if live_link(graph: graph, value: ref graph.nodes[id].fields[name]) == Some(target) {
+                    entries.add(item: handle_of(graph: graph, id: id).concat(other: ".").concat(other: name.value))
+                }
+            }
+        }
+        id = id + 1
+    }
+    return Ok(joined(items: move entries))
+}
+
+// follow: goes through the ref fields in turn; its output is the handle of the node reached.
+fn run_follow(graph: Ref<Graph>, walk: Ref<Walk>) -> Result<String, Failure>
+effects: none
+{
+    let mut current: Int64 = try resolve(graph: graph, handle: walk.node)
+    for field: Ref<String> in walk.fields {
+        if !graph.nodes[current].fields.contains_key(key: field.value) {
+            return Error(Failure.NoField)
+        } else if graph.nodes[current].fields[field].name() != "Link" {
+            return Error(Failure.TypeMismatch)
+        }
+        let next: Option<Int64> = live_link(graph: graph, value: ref graph.nodes[current].fields[field])
+        current = try next.ok_or(e: Failure.NullRef)
+    }
+    return Ok(handle_of(graph: graph, id: current))
+}
+
+// move: appends the node, with its subtree, as the last child of a parent outside it.
+fn run_move(graph: Mut<Graph>, relocate: Ref<Relocate>) -> Result<String, Failure>
+effects: none
+{
+    let id: Int64 = try resolve(graph: ref graph, handle: relocate.node)
+    let parent: Int64 = try resolve(graph: ref graph, handle: relocate.parent)
+    let mut above: Int64 = parent
+    while (above != id) && (above != 0) {
+        above = parent_of(graph: ref graph, id: above)
+    }
+    if id == 0 {
+        return Error(Failure.RootNode)
+    } else if above == id {
+        return Error(Failure.Cycle)
+    }
+    let old: Int64 = parent_of(graph: ref graph, id: id)
+    let _: Option<Bool> = graph.nodes[old].children.remove(key: id)
+    graph.nodes[parent].children.add(key: id, value: true)
+    graph.nodes[id].parent = Some(parent)
+    return Ok("")
+}
+
+// path: the handles from the root down to the node, joined by slashes.
+fn run_path(graph: Ref<Graph>, node: Handle) -> Result<String, Failure>
+effects: none
+{
+    let mut current: Int64 = try resolve(graph: graph, handle: node)
+    let mut steps: List<String> = List<String>.empty()
+    steps.add(item: handle_of(graph: graph, id: current))
+    while current != 0 {
+        current = parent_of(graph: graph, id: current)
+        steps.add(item: handle_of(graph: graph, id: current))
+    }
+    let mut down: List<String> = List<String>.empty()
+    while steps.length() > 0 {
+        let end: Int64 = steps.length() - 1
+        down.add(item: steps.remove_at(index: end))
+    }
+    return Ok(down.join(separator: "/"))
+}
+
+// prune: walks the nodes below the node in pre-order and deletes each matching one at once,
+// with its subtree, whose nodes are then not visited.
+fn run_prune(graph: Mut<Graph>, pruning: Ref<Pruning>) -> Result<String, Failure>
+effects: none
+{
+    let top: Int64 = try resolve(graph: ref graph, handle: pruning.node)
+    let before: Int64 = graph.nodes.length()
+    let mut matched: Int64 = 0
+    let mut cleared: Int64 = 0
+    let mut stack: List<Int64> = List<Int64>.empty()
+    stack.add(item: top)
+    while stack.length() > 0 {
+        let end: Int64 = stack.length() - 1
+        let id: Int64 = stack.remove_at(index: end)
+        let hit: Bool = (id != top) && matches(graph: ref graph, id: id, predicate: ref pruning.predicate)
+        if hit {
+            matched = matched + 1
+            cleared = cleared + delete(graph: mut graph, top: id)
+        } else {
+            let kids: List<Int64> = graph.nodes[id].children.keys()
+            let mut index: Int64 = kids.length()
+            while index > 0 {
+                index = index - 1
+                stack.add(item: kids[index])
+            }
+        }
+    }
+    let head: String = "pruned ".concat(other: matched.to_string()).concat(other: " deleted")
+    return Ok(deleted_text(head: move head, count: before - graph.nodes.length(), cleared: cleared))
+}
+
+// Runs one command and returns its output.
+fn execute(graph: Mut<Graph>, command: Ref<Command>) -> Result<String, Failure>
+effects: none
+{
+    match ref command {
+        Command.New(named) => return run_new(graph: mut graph, named: named)
+        Command.Del(node) => return run_del(graph: mut graph, node: node.value)
+        Command.Set(assign) => return run_set(graph: mut graph, assign: assign)
+        Command.Get(named) => return run_get(graph: ref graph, named: named)
+        Command.Add(increment) => return run_add(graph: mut graph, increment: increment)
+        Command.Show(node) => return run_show(graph: ref graph, node: node.value)
+        Command.Children(node) => return run_children(graph: ref graph, node: node.value)
+        Command.Parent(node) => return run_parent(graph: ref graph, node: node.value)
+        Command.Count => return Ok(graph.nodes.length().to_string())
+        Command.Incoming(node) => return run_incoming(graph: ref graph, node: node.value)
+        Command.Follow(walk) => return run_follow(graph: ref graph, walk: walk)
+        Command.Move(relocate) => return run_move(graph: mut graph, relocate: relocate)
+        Command.Path(node) => return run_path(graph: ref graph, node: node.value)
+        Command.Prune(pruning) => return run_prune(graph: mut graph, pruning: pruning)
+    }
+}
+
+// Parses the whole script, then runs its commands in order on a graph that holds the root
+// alone, with id 0 and generation 0; a failing command prints error and its kind.
+fn run_script(data: Ref<String>) -> ExitCode
+effects: io.stdout
+{
+    match parse_script(data: data) {
+        Ok(commands) => {
+            let mut nodes: Dictionary<Int64, Node> = Dictionary<Int64, Node>.empty()
+            nodes.add(key: 0, value: Node { gen: 0, type_name: "root", parent: None, children: Dictionary<Int64, Bool>.empty(), fields: Dictionary<String, Value>.empty(), refs: 0 })
+            let mut graph: Graph = Graph { nodes: move nodes, given: List<Int64>.empty(), low: 1 }
+            graph.given.add(item: 0)
+            for command: Ref<Command> in commands {
+                match execute(graph: mut graph, command: command) {
+                    Ok(text) => {
+                        if text.length() > 0 {
+                            print(text: text)
+                        }
+                    }
+                    Error(failure) => print(text: "error ".concat(other: failure.name()))
+                }
+            }
+            return ExitCode.Success
+        }
+        Error(number) => {
+            print(text: "malformed line ".concat(other: number.to_string()))
+            return ExitCode.Failure
+        }
+    }
+}
+
+// objgraph takes no arguments. A script that is not UTF-8 cannot be read as a String; it is
+// refused on stderr with exit code 1.
+entry main() -> ExitCode
+effects: io.stdout, io.stderr, process
+{
+    if args().length() > 0 {
+        print_error(text: "usage: objgraph < script (objgraph takes no arguments)")
+        exit(code: 2)
+    }
+    match read_stdin() {
+        Ok(data) => return run_script(data: ref data)
+        Error(problem) => {
+            print_error(text: "objgraph: cannot read the script: ".concat(other: problem.name()))
+            return ExitCode.Failure
+        }
+    }
+}
