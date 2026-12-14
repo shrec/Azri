@@ -164,11 +164,33 @@ int exit_code_of(const Value& code) {
     fault("entry main must return an ExitCode");
 }
 
+// The runtime moved flags of a frame's locals (§6.5), one bit per local in 64-bit
+// words. Every reader and writer of a moved flag goes through test and set.
+class MovedBits {
+public:
+    // `count` flags, all false: a word fill that keeps the vector's capacity.
+    void reset(std::size_t count) {
+        words_.assign((count + kBits - 1) / kBits, std::uint64_t{0});
+    }
+    bool test(std::uint32_t slot) const {
+        return ((words_[slot / kBits] >> (slot % kBits)) & 1U) != 0;
+    }
+    void set(std::uint32_t slot, bool value) {
+        const std::uint64_t bit = std::uint64_t{1} << (slot % kBits);
+        std::uint64_t& word = words_[slot / kBits];
+        word = value ? (word | bit) : (word & ~bit);
+    }
+
+private:
+    static constexpr std::size_t kBits = 64;
+    std::vector<std::uint64_t> words_;
+};
+
 struct Frame {
     const ir::Function* function = nullptr;
     std::size_t pc = 0;
-    std::vector<Value> locals;  // sized once, so addresses stay valid for the call
-    std::vector<bool> moved;    // runtime moved flags (§6.5)
+    std::vector<Value> locals;  // sized in enter, cleared in ret: never resized while live
+    MovedBits moved;            // runtime moved flags (§6.5)
     std::vector<std::uint32_t> live;   // bound locals in binding order
     std::vector<std::size_t> scopes;   // live.size() at each open scope_begin
     std::size_t stack_base = 0;        // operand stack height at entry
@@ -212,7 +234,10 @@ private:
     std::ostream& out_;
     std::ostream& err_;
     const RunHooks& hooks_;
-    std::vector<std::unique_ptr<Frame>> frames_;  // explicit, never the C++ stack
+    // The live call stack only (report() and AZ-P0009 read it); explicit, never the C++ stack.
+    std::vector<std::unique_ptr<Frame>> frames_;
+    // Frames that returned, kept for enter to reuse; at most kMaxFrames (ret).
+    std::vector<std::unique_ptr<Frame>> free_frames_;
     std::vector<Value> stack_;
     std::optional<Value> finished_;
     std::optional<Span> failed_expect_;
@@ -374,14 +399,14 @@ void Machine::local_op(const ir::Instruction& in) {
         case Op::move_local:
             push(std::move(slot));
             slot = Value{};
-            current.moved[in.a] = true;
+            current.moved.set(in.a, true);
             return;
         case Op::bind_local:
             if (std::find(current.live.begin(), current.live.end(), in.a) != current.live.end()) {
                 fault("local bound twice in one scope");
             }
             slot = pop();
-            current.moved[in.a] = false;
+            current.moved.set(in.a, false);
             current.live.push_back(in.a);
             return;
         case Op::store_local: {
@@ -390,7 +415,7 @@ void Machine::local_op(const ir::Instruction& in) {
                 destroy(current, in.a);  // §6.1 step 3: the old value goes first
             }
             slot = std::move(value);
-            current.moved[in.a] = false;
+            current.moved.set(in.a, false);
             return;
         }
         case Op::addr_local:
@@ -621,16 +646,30 @@ void Machine::call(const ir::Instruction& in) {
 }
 
 // Binds the arguments to fresh parameters (§6.1); requires checks follow in code.
+// The Frame is one ret kept in free_frames_ when there is one, else a new one;
+// either way every field is reset and the vectors keep their capacity. locals is
+// sized here and cleared only in ret, after the frame returned, so it is never
+// resized while the frame is live and the addresses addr_local produces stay
+// valid for the whole call.
 void Machine::enter(const ir::Function& function, Span call_span) {
-    auto next = std::make_unique<Frame>();
-    next->function = &function;
-    next->call_span = call_span;
-    next->locals.resize(function.locals.size());
-    next->moved.assign(function.locals.size(), false);
     const std::size_t floor = frames_.empty() ? 0 : frame().stack_base;
     if (stack_.size() < floor + function.param_count) {
         fault("call without its arguments");
     }
+    std::unique_ptr<Frame> next;
+    if (free_frames_.empty()) {
+        next = std::make_unique<Frame>();
+    } else {
+        next = std::move(free_frames_.back());
+        free_frames_.pop_back();
+    }
+    next->function = &function;
+    next->pc = 0;
+    next->call_span = call_span;
+    next->locals.resize(function.locals.size());  // empty since ret, so all unit
+    next->moved.reset(function.locals.size());
+    next->live.clear();
+    next->scopes.clear();  // a return inside a block leaves its scopes open
     const std::size_t first = stack_.size() - function.param_count;
     for (std::uint32_t i = 0; i < function.param_count; ++i) {
         next->locals[i] = std::move(stack_[first + i]);
@@ -642,11 +681,18 @@ void Machine::enter(const ir::Function& function, Span call_span) {
 }
 
 // The ensures checks already ran in code; now every live local goes (§6.5).
+// The returned Frame goes to free_frames_ (at most kMaxFrames) for a later enter.
+// Reusing it is safe only because it already returned: no address into its locals
+// can outlive the call (AZ-E0606: no call result holds a reference).
 void Machine::ret() {
     Value result = pop();
     Frame& current = frame();
     destroy_from(current, 0);
     stack_.resize(current.stack_base);
+    current.locals.clear();  // values never bound (store_local) go here, as before
+    if (free_frames_.size() < kMaxFrames) {
+        free_frames_.push_back(std::move(frames_.back()));
+    }
     frames_.pop_back();
     if (frames_.empty()) {
         finished_ = std::move(result);
@@ -656,12 +702,12 @@ void Machine::ret() {
 }
 
 void Machine::destroy(Frame& current, std::uint32_t slot) {
-    if (!current.moved[slot] && hooks_.on_destroy) {
+    if (!current.moved.test(slot) && hooks_.on_destroy) {
         hooks_.on_destroy(
             DestroyEvent{current.function->name, current.function->locals[slot].name});
     }
     current.locals[slot] = Value{};
-    current.moved[slot] = false;
+    current.moved.set(slot, false);
 }
 
 // Destroys the locals bound since live index `first`, newest first (§6.5).
