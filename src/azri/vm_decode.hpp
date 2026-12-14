@@ -1,0 +1,84 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "azri/ir.hpp"
+#include "azri/vm_value.hpp"
+
+// The VM's private decoded form of an ir::Function (VM-5). Shared by vm.cpp and
+// vm_decode.cpp; not part of the public contract. ir::Instruction, ir::verify and
+// everything outside the VM are unchanged.
+//
+// The Machine decodes a function the first time it enters it and keeps the result
+// for the rest of the run. The decoded code has one slot per ir pc plus a trap slot
+// after the last instruction, so every jump, and_then, or_else and branch_tag
+// target, every return pc and Frame::pc mean the same pc in both forms: the jump
+// target remapping is the identity. A fused instruction sits in the slot of the
+// first instruction of its sequence and continues past the whole sequence; the
+// slots it covers keep their plain form and are reached only by a jump, which the
+// decoder rules out (see decode).
+namespace azri::vm_detail {
+
+// A compact opcode: 0 .. ir::kOpCount - 1 are the ir::Op of the same number, the
+// fused ones and the trap follow.
+using Code = std::uint16_t;
+
+constexpr Code code_of(ir::Op op) noexcept {
+    return static_cast<Code>(op);
+}
+
+// load_local x; push_int k; OP with OP in add, sub, mul, rem, lt, le, gt, ge, eq,
+// ne on an integer num shared by push_int and OP: pushes x OP k.
+inline constexpr Code kLocalConstOp = static_cast<Code>(ir::kOpCount);
+// load_local x; load_local y; CMP; jump_if_false t with CMP in lt, le, gt, ge, eq,
+// ne: continues at t unless x CMP y, pushes nothing.
+inline constexpr Code kLocalsBranch = kLocalConstOp + 1;
+// load_local x; push_int k; CMP; jump_if_false t, k as in kLocalConstOp: continues
+// at t unless x CMP k, pushes nothing.
+inline constexpr Code kLocalConstBranch = kLocalConstOp + 2;
+// The slot after the last instruction: running into it faults as running past the
+// end of the code always did.
+inline constexpr Code kTrap = kLocalConstOp + 3;
+
+// One decoded instruction, at most 32 bytes (static_asserted below); an
+// ir::Instruction also carries a std::string and a std::vector.
+// - code: the compact opcode.
+// - op: the instruction's ir::Op; for a fused one the operator's (OP or CMP).
+// - num: the instruction's num; for a fused one the push_int's.
+// - a, b: the instruction's operands (slot, jump target, count, function, tag);
+//   a fused one has slot x in a and, for kLocalsBranch, slot y in b.
+// - target: the jump_if_false target of kLocalsBranch and kLocalConstBranch.
+// - imm: the constant of push_int, push_bool and the fused ones with a constant:
+//   the integer, or a UInt64's bits.
+// - source: the ir instruction of this pc, whose fields (text, targets, builtin)
+//   and span the cold instructions read; for a fused one the operator, so its
+//   panics carry the operator's span; null for the trap.
+struct Decoded {
+    Code code = kTrap;
+    ir::Op op = ir::Op::push_unit;
+    ir::Num num = ir::Num::int64;
+    std::uint32_t a = 0;
+    std::uint32_t b = 0;
+    std::uint32_t target = 0;
+    std::int64_t imm = 0;
+    const ir::Instruction* source = nullptr;
+};
+
+static_assert(sizeof(Decoded) <= 32, "a decoded instruction stays compact");
+static_assert(ir::kOpCount + 3 <= 0xFFFF, "every compact opcode fits a Code");
+
+// The decoded code of `function`: code.size() + 1 slots, the last the trap. With
+// `fuse`, the slot of the first instruction of each kLocalConstOp, kLocalsBranch or
+// kLocalConstBranch sequence holds the fused instruction, the longest sequence
+// first, but only when no instruction of the sequence after the first is a target
+// of a jump, jump_if_false, and_then, or_else or branch_tag. Without `fuse` every
+// slot is its own instruction (RunHooks::step_limit and RunHooks::flow count ir
+// instructions, so the Machine decodes so when either is set).
+std::vector<Decoded> decode(const ir::Function& function, bool fuse);
+
+// The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
+// values_equal and values_less, exactly as the plain comparison instructions do.
+bool compare(ir::Op op, const Value& left, const Value& right);
+
+}  // namespace azri::vm_detail

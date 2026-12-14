@@ -1,74 +1,21 @@
 #include "azri/vm.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
-// The execution engine: frames, locals and destruction, control flow, calls,
-// contracts, host built-ins (streams, files, args, panic) and the panic report.
+#include "azri/vm_internal.hpp"
+
+// The execution engine: frames, locals and destruction, calls, contracts, host
+// built-ins (streams, files, args, panic), the panic report and the ir-level
+// semantics of every instruction the run loop (vm_decode.cpp) does not run itself.
+// values_equal and values_less are in vm_decode.cpp.
 namespace azri {
-
-namespace vm_detail {
-
-bool values_equal(const Value& left, const Value& right) {
-    if (left.kind() != right.kind()) {
-        return false;
-    }
-    switch (left.kind()) {
-        case Value::Kind::unit:
-            return true;
-        case Value::Kind::boolean:
-            return left.flag() == right.flag();
-        case Value::Kind::int32:
-        case Value::Kind::int64:
-            return left.integer() == right.integer();
-        case Value::Kind::uint64:
-            return left.natural() == right.natural();
-        case Value::Kind::float64:
-            return left.real() == right.real();  // NaN is unequal (§6.2)
-        case Value::Kind::string:
-            return left.text() == right.text();
-        case Value::Kind::aggregate:
-        case Value::Kind::vector: {
-            const std::vector<Value>& a = left.items();
-            const std::vector<Value>& b = right.items();
-            return left.tag() == right.tag() &&
-                   std::equal(a.begin(), a.end(), b.begin(), b.end(), values_equal);
-        }
-        case Value::Kind::address:  // Ref/Mut compare the places' values (§4.2)
-            if (left.target() == nullptr || right.target() == nullptr) {
-                return left.target() == right.target();
-            }
-            return values_equal(*left.target(), *right.target());
-        case Value::Kind::box:  // Own/Shared compare the boxed values (§4.2)
-            return values_equal(left.boxed(), right.boxed());
-        case Value::Kind::dictionary:
-            return dictionaries_equal(left, right);
-    }
-    return false;
-}
-
-bool values_less(const Value& left, const Value& right) {
-    if (left.kind() != right.kind()) {
-        fault("ordering between different types");
-    }
-    switch (left.kind()) {
-        case Value::Kind::int32:
-        case Value::Kind::int64:
-            return left.integer() < right.integer();
-        case Value::Kind::uint64:
-            return left.natural() < right.natural();
-        case Value::Kind::float64:
-            return left.real() < right.real();
-        case Value::Kind::string:
-            return left.text() < right.text();  // char_traits<char> compares bytes as unsigned
-        default:
-            fault("ordering on a type without it");
-    }
-}
-
-}  // namespace vm_detail
 
 namespace {
 
@@ -83,13 +30,6 @@ constexpr int kPanicExit = 4;              // reference §8.2
 constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
 
 // read_text_file and write_text_file are in vm_files.cpp.
-
-bool truth(const Value& value) {
-    if (value.kind() != Kind::boolean) {
-        fault("Bool operand expected");
-    }
-    return value.flag();
-}
 
 Value& target_of(const Value& address) {
     if (address.kind() != Kind::address || address.target() == nullptr) {
@@ -164,111 +104,10 @@ int exit_code_of(const Value& code) {
     fault("entry main must return an ExitCode");
 }
 
-// The runtime moved flags of a frame's locals (§6.5), one bit per local in 64-bit
-// words. Every reader and writer of a moved flag goes through test and set.
-class MovedBits {
-public:
-    // `count` flags, all false: a word fill that keeps the vector's capacity.
-    void reset(std::size_t count) {
-        words_.assign((count + kBits - 1) / kBits, std::uint64_t{0});
-    }
-    bool test(std::uint32_t slot) const {
-        return ((words_[slot / kBits] >> (slot % kBits)) & 1U) != 0;
-    }
-    void set(std::uint32_t slot, bool value) {
-        const std::uint64_t bit = std::uint64_t{1} << (slot % kBits);
-        std::uint64_t& word = words_[slot / kBits];
-        word = value ? (word | bit) : (word & ~bit);
-    }
+}  // namespace
 
-private:
-    static constexpr std::size_t kBits = 64;
-    std::vector<std::uint64_t> words_;
-};
-
-struct Frame {
-    const ir::Function* function = nullptr;
-    std::size_t pc = 0;
-    std::vector<Value> locals;  // sized in enter, cleared in ret: never resized while live
-    MovedBits moved;            // runtime moved flags (§6.5)
-    std::vector<std::uint32_t> live;   // bound locals in binding order
-    std::vector<std::size_t> scopes;   // live.size() at each open scope_begin
-    std::size_t stack_base = 0;        // operand stack height at entry
-    Span call_span{};                  // the call site in the caller
-};
-
-class Machine {
-public:
-    Machine(const ir::Module& module, std::span<const std::string_view> args,
-            std::ostream& out, std::ostream& err, const RunHooks& hooks)
-        : module_(module), args_(args), out_(out), err_(err), hooks_(hooks) {}
-
-    // Runs a function without parameters until it returns or an expect fails.
-    Value execute(std::uint32_t function);
-
-    const std::optional<Span>& failed_expect() const { return failed_expect_; }
-
-    // Reference §6.3: flush stdout, then one report on stderr.
-    Diagnostic report(const vm_detail::Panic& panic);
-
-private:
-    void step(const ir::Instruction& in);
-    void local_op(const ir::Instruction& in);
-    void place_op(const ir::Instruction& in);
-    void operator_op(const ir::Instruction& in);
-    void control_op(const ir::Instruction& in);
-    void aggregate_op(const ir::Instruction& in);
-    void host_builtin(const ir::Instruction& in);
-    void call(const ir::Instruction& in);
-    void enter(const ir::Function& function, Span call_span);
-    void ret();
-    void destroy(Frame& frame, std::uint32_t slot);
-    void destroy_from(Frame& frame, std::size_t first);
-    Value pop();
-    Value& top();
-    void push(Value value) { stack_.push_back(std::move(value)); }
-    Frame& frame() { return *frames_.back(); }
-
-    const ir::Module& module_;
-    std::span<const std::string_view> args_;
-    std::ostream& out_;
-    std::ostream& err_;
-    const RunHooks& hooks_;
-    // The live call stack only (report() and AZ-P0009 read it); explicit, never the C++ stack.
-    std::vector<std::unique_ptr<Frame>> frames_;
-    // Frames that returned, kept for enter to reuse; at most kMaxFrames (ret).
-    std::vector<std::unique_ptr<Frame>> free_frames_;
-    std::vector<Value> stack_;
-    std::optional<Value> finished_;
-    std::optional<Span> failed_expect_;
-    std::uint64_t steps_ = 0;  // instructions executed, for RunHooks::step_limit
-    bool stdin_read_ = false;  // a `read_stdin()` already ran
-};
-
-Value Machine::execute(std::uint32_t function) {
-    enter(module_.functions[function], Span{0, 0});
-    VmFlow* const flow = hooks_.flow;  // null: the one extra test per instruction
-    while (!finished_ && !failed_expect_) {
-        Frame& current = frame();
-        if (current.pc >= current.function->code.size()) {
-            fault("function '" + current.function->name + "' ran past its last instruction");
-        }
-        const ir::Instruction& in = current.function->code[current.pc];
-        if (hooks_.step_limit != 0 && steps_ == hooks_.step_limit) {
-            vm_detail::raise_panic("AZ-P0010", in.span);  // the next one would pass the limit
-        }
-        ++steps_;
-        ++current.pc;
-        if (flow != nullptr) {
-            flow->record(*current.function, frames_.size(), in);
-        }
-        step(in);
-    }
-    if (finished_) {
-        return std::move(*finished_);
-    }
-    return Value{};
-}
+// The Machine (vm_internal.hpp): execute and the run loop are in vm_decode.cpp.
+namespace vm_detail {
 
 Diagnostic Machine::report(const vm_detail::Panic& panic) {
     out_.flush();
@@ -409,20 +248,23 @@ void Machine::local_op(const ir::Instruction& in) {
             current.moved.set(in.a, false);
             current.live.push_back(in.a);
             return;
-        case Op::store_local: {
-            Value value = pop();
-            if (std::find(current.live.begin(), current.live.end(), in.a) != current.live.end()) {
-                destroy(current, in.a);  // §6.1 step 3: the old value goes first
-            }
-            slot = std::move(value);
-            current.moved.set(in.a, false);
-            return;
-        }
+        case Op::store_local:
+            return store_local(current, in.a);
         case Op::addr_local:
             return push(vm_detail::make_address(&slot));
         default:
             fault("not a local operation");
     }
+}
+
+// Assignment to the whole local `slot` (store_local); the run loop calls it directly.
+void Machine::store_local(Frame& current, std::uint32_t slot) {
+    Value value = pop();
+    if (std::find(current.live.begin(), current.live.end(), slot) != current.live.end()) {
+        destroy(current, slot);  // §6.1 step 3: the old value goes first
+    }
+    current.locals[slot] = std::move(value);
+    current.moved.set(slot, false);
 }
 
 // addr_field, addr_index, deref and store reach their place through the write
@@ -465,30 +307,22 @@ void Machine::place_op(const ir::Instruction& in) {
     }
 }
 
+// The run loop dispatches the binary operators itself; this is the same code.
 void Machine::operator_op(const ir::Instruction& in) {
     if (in.op == Op::neg || in.op == Op::bit_not || in.op == Op::logic_not) {
         const Value operand = pop();
         return push(vm_detail::apply_unary(in, operand));
     }
-    const Value right = pop();
-    const Value left = pop();
     switch (in.op) {
         case Op::eq:
-            return push(vm_detail::make_bool(vm_detail::values_equal(left, right)));
         case Op::ne:
-            return push(vm_detail::make_bool(!vm_detail::values_equal(left, right)));
         case Op::lt:
-            return push(vm_detail::make_bool(vm_detail::values_less(left, right)));
         case Op::le:
-            return push(vm_detail::make_bool(vm_detail::values_less(left, right) ||
-                                             vm_detail::values_equal(left, right)));
         case Op::gt:
-            return push(vm_detail::make_bool(vm_detail::values_less(right, left)));
         case Op::ge:
-            return push(vm_detail::make_bool(vm_detail::values_less(right, left) ||
-                                             vm_detail::values_equal(left, right)));
+            return comparison(in.op);
         default:
-            return push(vm_detail::apply_binary(in, left, right));
+            return binary(in);
     }
 }
 
@@ -642,7 +476,7 @@ void Machine::call(const ir::Instruction& in) {
     if (frames_.size() >= kMaxFrames) {
         vm_detail::raise_panic("AZ-P0009", in.span);
     }
-    enter(module_.functions[in.a], in.span);
+    enter(in.a, in.span);
 }
 
 // Binds the arguments to fresh parameters (§6.1); requires checks follow in code.
@@ -650,8 +484,10 @@ void Machine::call(const ir::Instruction& in) {
 // either way every field is reset and the vectors keep their capacity. locals is
 // sized here and cleared only in ret, after the frame returned, so it is never
 // resized while the frame is live and the addresses addr_local produces stay
-// valid for the whole call.
-void Machine::enter(const ir::Function& function, Span call_span) {
+// valid for the whole call. The function's decoded code comes from the cache,
+// decoded on its first enter in the run (vm_decode.cpp).
+void Machine::enter(std::uint32_t index, Span call_span) {
+    const ir::Function& function = module_.functions[index];
     const std::size_t floor = frames_.empty() ? 0 : frame().stack_base;
     if (stack_.size() < floor + function.param_count) {
         fault("call without its arguments");
@@ -664,6 +500,7 @@ void Machine::enter(const ir::Function& function, Span call_span) {
         free_frames_.pop_back();
     }
     next->function = &function;
+    next->code = decoded(index);
     next->pc = 0;
     next->call_span = call_span;
     next->locals.resize(function.locals.size());  // empty since ret, so all unit
@@ -719,21 +556,11 @@ void Machine::destroy_from(Frame& current, std::size_t first) {
     }
 }
 
-Value Machine::pop() {
-    if (frames_.empty() || stack_.size() <= frame().stack_base) {
-        fault("operand stack underflow");
-    }
-    Value value = std::move(stack_.back());
-    stack_.pop_back();
-    return value;
-}
+}  // namespace vm_detail
 
-Value& Machine::top() {
-    if (frames_.empty() || stack_.size() <= frame().stack_base) {
-        fault("operand stack underflow");
-    }
-    return stack_.back();
-}
+namespace {
+
+using vm_detail::Machine;
 
 void require_valid(const ir::Module& module) {
     if (auto problem = ir::verify(module)) {

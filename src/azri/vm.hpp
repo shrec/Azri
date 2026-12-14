@@ -81,7 +81,10 @@ private:
 // empty standard input. `azri run` installs read_process_stdin, the `azri mcp` run
 // tool its `stdin` text; the VM calls it at most once per run.
 // flow: when set, the VM counts every instruction it executes into this VmFlow
-// (VM-2); null, the default, costs one pointer test per instruction.
+// (VM-2). A run with a step_limit or a flow decodes every ir instruction as itself
+// and checks the limit and records the flow before each one, so both count ir
+// instructions exactly as before; a run with neither (the default) fuses the hot
+// sequences of vm_decode.hpp and its loop tests neither (VM-5).
 struct RunHooks {
     std::function<void(const DestroyEvent&)> on_destroy;
     bool json_panic = false;
