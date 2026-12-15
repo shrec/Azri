@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <new>
 #include <span>
 #include <string>
 #include <string_view>
@@ -12,13 +13,14 @@
 
 #include "azri/ir.hpp"
 
-// The runtime value of the bytecode VM (reference §6). Shared by the vm*.cpp
-// files; not part of the public contract.
+// The runtime value of the bytecode VM (reference §6) and the Machine's operand stack
+// (OperandStack, below it). Shared by the vm*.cpp files; not part of the public
+// contract.
 //
-// A Value is 16 bytes, 8-byte aligned (static_asserted below):
-//   byte 0      header: bits 0-3 the Kind, bit 4 the Bool value, bits 5-7
-//               reserved (always zero)
-//   bytes 1-3   padding, reserved
+// A Value is 16 bytes, 8-byte aligned, its payload at offset 8 (static_asserted
+// below):
+//   bytes 0-3   header, one std::uint32_t: bits 0-3 the Kind, bit 4 the Bool value,
+//               bits 5-31 reserved (always zero). Not a character type (VM-15).
 //   bytes 4-7   the aggregate variant tag (zero for every other kind)
 //   bytes 8-15  payload: an Int32 or Int64 as int64, a UInt64, a Float64, an
 //               address's Value*, or the one pointer to the heap cell of a
@@ -165,53 +167,80 @@ public:
         dictionary,  // Dictionary<K, V>, see vm_collections.cpp
     };
 
+    // The tag of the relocating constructor.
+    struct Relocate {};
+
     Value() noexcept = default;  // unit
 
-    Value(const Value& other)
+    // The copy, move, assignment, destructor and reset are forced inline (VM-15): only
+    // their kind test is inline, the cell work stays out of line (copy_cell,
+    // release_cell). At -O2 the run loop called ~Value out of line at 21 sites (ea93a37:
+    // 3), each call around a test the caller could have made itself.
+    [[gnu::always_inline]] Value(const Value& other)
         : header_(other.header_), tag_(other.tag_), payload_(other.payload_) {
         if (owns_cell()) {
             copy_cell();
         }
     }
 
-    Value(Value&& other) noexcept
+    [[gnu::always_inline]] Value(Value&& other) noexcept
         : header_(other.header_), tag_(other.tag_), payload_(other.payload_) {
         other.header_ = 0;
         other.tag_ = 0;
         other.payload_ = Payload{};
     }
 
+    // Relocation (VM-15): the 16 bytes of `from`, whose storage the caller then
+    // abandons without running its destructor (OperandStack, enter_frame). The cell's
+    // reference moves with the bytes, so it costs no count change and no unit store.
+    [[gnu::always_inline]] Value(Relocate, const Value& from) noexcept
+        : header_(from.header_), tag_(from.tag_), payload_(from.payload_) {}
+
     // Copy or take the source first, then swap: it may live inside this value's cell.
-    Value& operator=(const Value& other) {
+    [[gnu::always_inline]] Value& operator=(const Value& other) {
         Value copy(other);
         swap(copy);
         return *this;
     }
 
-    Value& operator=(Value&& other) noexcept {
+    [[gnu::always_inline]] Value& operator=(Value&& other) noexcept {
         Value taken(std::move(other));
         swap(taken);
         return *this;
     }
 
-    ~Value() {
+    [[gnu::always_inline]] ~Value() {
         if (owns_cell()) {
             release_cell();
         }
     }
 
-    void swap(Value& other) noexcept {
+    // Unit again, the cell released first when there is one (LocalStack::give).
+    [[gnu::always_inline]] void reset() noexcept {
+        if (owns_cell()) {
+            release_cell();
+        }
+        header_ = 0;
+        tag_ = 0;
+        payload_ = Payload{};
+    }
+
+    [[gnu::always_inline]] void swap(Value& other) noexcept {
         std::swap(header_, other.header_);
         std::swap(tag_, other.tag_);
         std::swap(payload_, other.payload_);
     }
 
-    Kind kind() const noexcept { return static_cast<Kind>(header_ & kKindBits); }
+    // kind, flag and integer are forced inline (VM-15): every kind test of the run loop
+    // and of ~Value reads them, and a call would cost more than the load and mask.
+    [[gnu::always_inline]] Kind kind() const noexcept {
+        return static_cast<Kind>(header_ & kKindBits);
+    }
 
     // Scalars: a value of another kind reads as zero, false or nullptr.
-    bool flag() const noexcept { return (header_ & kFlagBit) != 0; }
+    [[gnu::always_inline]] bool flag() const noexcept { return (header_ & kFlagBit) != 0; }
     std::uint32_t tag() const noexcept { return tag_; }
-    std::int64_t integer() const noexcept {
+    [[gnu::always_inline]] std::int64_t integer() const noexcept {
         return kind() == Kind::int32 || kind() == Kind::int64 ? payload_.integer : 0;
     }
     std::uint64_t natural() const noexcept { return kind() == Kind::uint64 ? payload_.natural : 0; }
@@ -242,9 +271,9 @@ public:
     Value take_item(std::size_t index);
 
     // The text of a string that owns its cell alone (refs 1), for a built-in that
-    // owns this value (popped it, never through an address) to change in place
-    // (VM-12); nullptr for another kind, the empty string (no cell) or a shared
-    // cell, which the built-in leaves as it is and copies from instead.
+    // owns this value (moved it out of its operand slot, never through an address)
+    // to change in place (VM-12); nullptr for another kind, the empty string (no cell)
+    // or a shared cell, which the built-in leaves as it is and copies from instead.
     std::string* text_alone() noexcept;
 
     // Sets the variant tag of an aggregate. The tag is in the Value, not in its
@@ -258,6 +287,9 @@ public:
     const void* cell() const noexcept;
     std::size_t cell_refs() const noexcept;
     bool cell_pinned() const noexcept;
+
+    // Where the payload lies in the 16 bytes (static_asserted 8 below).
+    static constexpr std::size_t payload_offset() noexcept { return offsetof(Value, payload_); }
 
 private:
     friend Value make_bool(bool value) noexcept;
@@ -278,8 +310,8 @@ private:
     // make_vector); no cell for no items.
     static Value with_items(Kind which, std::uint32_t tag, std::vector<Value>& items);
 
-    static constexpr std::uint8_t kKindBits = 0x0F;  // header bits 0-3
-    static constexpr std::uint8_t kFlagBit = 0x10;   // header bit 4; bits 5-7 reserved
+    static constexpr std::uint32_t kKindBits = 0x0F;  // header bits 0-3
+    static constexpr std::uint32_t kFlagBit = 0x10;   // header bit 4; bits 5-31 reserved
 
     union Payload {
         std::int64_t integer;         // int32, int64
@@ -292,34 +324,135 @@ private:
         BoxCell* box;                 // box, never null
     };
 
-    static Value of_kind(Kind which) noexcept {
+    // of_kind and owns_cell are forced inline (VM-15): every make_* of the run loop and
+    // every inline copy, destructor and reset start with them; a call costs more.
+    [[gnu::always_inline]] static Value of_kind(Kind which) noexcept {
         Value out;
-        out.header_ = static_cast<std::uint8_t>(which);
+        out.header_ = static_cast<std::uint32_t>(which);
         return out;
     }
 
     // string, aggregate, vector, box and dictionary hold a cell pointer.
-    bool owns_cell() const noexcept {
+    [[gnu::always_inline]] bool owns_cell() const noexcept {
         const Kind current = kind();
         return current >= Kind::string && current != Kind::address;
     }
 
-    void copy_cell();              // in vm_value.cpp
-    void release_cell() noexcept;  // in vm_value.cpp
-    void unshare_cell();           // in vm_value.cpp; only on a cell with refs > 1
+    // In vm_value.cpp, never inlined: the cell work behind the inline kind test.
+    [[gnu::noinline]] void copy_cell();
+    [[gnu::noinline]] void release_cell() noexcept;
+    void unshare_cell();  // in vm_value.cpp; only on a cell with refs > 1
 
-    std::uint8_t header_ = 0;
+    // One std::uint32_t, not a character type (VM-15): a store through a std::uint8_t
+    // may alias any object, so after each header store the compiler reloaded Machine
+    // and Frame state it had in registers. It absorbs the 3 former padding bytes, which
+    // are now always written (zero), so equal scalars have equal first 8 bytes.
+    std::uint32_t header_ = 0;
     std::uint32_t tag_ = 0;
     Payload payload_{};
 };
 
 static_assert(sizeof(Value) == 16, "a Value is 16 bytes");
 static_assert(alignof(Value) == 8, "a Value is 8-byte aligned");
+static_assert(std::is_standard_layout_v<Value>, "offsetof applies to a Value");
+static_assert(Value::payload_offset() == 8, "the payload follows the header and the tag");
 static_assert(static_cast<unsigned>(Value::Kind::dictionary) <= 0x0F,
               "every Kind fits the 4 kind bits of the header");
 static_assert(std::is_nothrow_move_constructible_v<Value> &&
                   std::is_nothrow_move_assignable_v<Value>,
               "a vector<Value> moves its elements when it grows");
+
+// The Machine's operand stack (VM-15): raw base, top and end over one buffer instead
+// of a std::vector<Value>, whose out-of-line push_back was 3.7% of calls' Ir and 6.9%
+// of variants' at a5b9bcc. The hot members are forced inline: a push is one capacity
+// test and a 16-byte store, a pop or drop one pointer decrement and (drop) the inline
+// kind test of ~Value. Growth is cold and out of line (grow, push_grown in
+// vm_value.cpp) and relocates the Values bitwise, so no reference count changes. No
+// address into it outlives a push: a local's address points into the LocalStack and a
+// built-in reads its operands here only until the machine drops them. Bound: the
+// deepest operand stack of the run, kept until the Machine goes.
+class OperandStack {
+public:
+    OperandStack() noexcept = default;
+    OperandStack(const OperandStack&) = delete;
+    OperandStack& operator=(const OperandStack&) = delete;
+    // Releases what it still holds (a panic leaves the run's operands here).
+    ~OperandStack() {
+        drop(size());
+        ::operator delete(static_cast<void*>(base_));
+    }
+
+    [[gnu::always_inline]] std::size_t size() const noexcept {
+        return static_cast<std::size_t>(top_ - base_);
+    }
+    std::size_t capacity() const noexcept { return static_cast<std::size_t>(end_ - base_); }
+    [[gnu::always_inline]] Value& operator[](std::size_t index) noexcept { return base_[index]; }
+    [[gnu::always_inline]] Value& back() noexcept { return *(top_ - 1); }
+    // The Value `depth` under the top one: below(0) is back().
+    [[gnu::always_inline]] Value& below(std::size_t depth) noexcept { return *(top_ - 1 - depth); }
+    // The first (oldest) of the top `count` Values.
+    [[gnu::always_inline]] Value* last(std::size_t count) noexcept { return top_ - count; }
+
+    // A full buffer copies `value` before it grows (push_grown), so a push of one of
+    // its own Values (dup) holds its copy before the old buffer goes.
+    [[gnu::always_inline]] void push(const Value& value) {
+        if (top_ == end_) [[unlikely]] {
+            return push_grown(value);
+        }
+        push_unchecked(value);
+    }
+    [[gnu::always_inline]] void push(Value&& value) {
+        if (top_ == end_) [[unlikely]] {
+            return push_grown(std::move(value));
+        }
+        push_unchecked(std::move(value));
+    }
+    // push where the room is known (reserve; a verified code's max_depth): no test.
+    [[gnu::always_inline]] void push_unchecked(const Value& value) {
+        ::new (static_cast<void*>(top_)) Value(value);
+        ++top_;
+    }
+    [[gnu::always_inline]] void push_unchecked(Value&& value) noexcept {
+        ::new (static_cast<void*>(top_)) Value(std::move(value));
+        ++top_;
+    }
+    // The top Value, relocated out: its reference goes with it, no destructor runs.
+    [[gnu::always_inline]] Value pop() noexcept {
+        --top_;
+        return Value(Value::Relocate{}, *top_);
+    }
+    // Destroys the top `count` Values, the top one first.
+    [[gnu::always_inline]] void drop(std::size_t count) noexcept {
+        for (Value* const floor = top_ - count; top_ != floor;) {
+            --top_;
+            top_->~Value();
+        }
+    }
+    // Forgets the top Value without its destructor: the caller proved it owns no cell.
+    [[gnu::always_inline]] void drop_scalar() noexcept { --top_; }
+    // Forgets the top `count` Values, already relocated elsewhere (no destructor).
+    [[gnu::always_inline]] void abandon(std::size_t count) noexcept { top_ -= count; }
+    // Destroys every Value above the first `size`.
+    [[gnu::always_inline]] void truncate(std::size_t size) noexcept { drop(this->size() - size); }
+    // Room for `room` more Values above the top, so that many push_unchecked fit.
+    [[gnu::always_inline]] void reserve(std::size_t room) {
+        if (static_cast<std::size_t>(end_ - top_) < room) [[unlikely]] {
+            grow(room);
+        }
+    }
+
+private:
+    // Hypothesis, not measured: 64 Values (1 KiB) hold a shallow run's operands.
+    static constexpr std::size_t kFirstCapacity = 64;
+
+    [[gnu::noinline, gnu::cold]] void grow(std::size_t room);
+    [[gnu::noinline, gnu::cold]] void push_grown(Value&& value);
+    [[gnu::noinline, gnu::cold]] void push_grown(const Value& value);
+
+    Value* base_ = nullptr;
+    Value* top_ = nullptr;
+    Value* end_ = nullptr;
+};
 
 // `refs` is the number of Values that share the cell (see the Value class
 // comment); `pinned` marks a cell an address was handed into, which is never
@@ -476,7 +609,7 @@ inline Value make_unit() noexcept {
 inline Value make_bool(bool value) noexcept {
     Value out = Value::of_kind(Value::Kind::boolean);
     if (value) {
-        out.header_ = static_cast<std::uint8_t>(out.header_ | Value::kFlagBit);
+        out.header_ |= Value::kFlagBit;
     }
     return out;
 }

@@ -321,4 +321,41 @@ bool Value::cell_pinned() const noexcept {
     }
 }
 
+// The cold half of OperandStack (vm_value.hpp, VM-15). A buffer at least twice the
+// old one with `room` free Values above the top; the live Values relocate bitwise
+// (no reference count changes, no destructor) and the old buffer is freed. A failed
+// allocation leaves the stack as it was.
+void OperandStack::grow(std::size_t room) {
+    const std::size_t used = size();
+    std::size_t next = capacity() == 0 ? kFirstCapacity : 2 * capacity();
+    while (next - used < room) {
+        next *= 2;
+    }
+    auto* const fresh = static_cast<Value*>(::operator new(next * sizeof(Value)));
+    // __restrict: `fresh` was just allocated, so it cannot overlap the old buffer.
+    Value* __restrict to = fresh;
+    const Value* __restrict from = base_;
+    for (std::size_t index = 0; index < used; ++index) {
+        ::new (static_cast<void*>(to + index)) Value(Value::Relocate{}, from[index]);
+    }
+    ::operator delete(static_cast<void*>(base_));
+    base_ = fresh;
+    top_ = fresh + used;
+    end_ = fresh + next;
+}
+
+// push on a full buffer. `value` is taken or copied before the growth frees the old
+// buffer, which it may lie in (a dup pushes a copy of the top Value).
+void OperandStack::push_grown(Value&& value) {
+    Value taken(std::move(value));
+    grow(1);
+    push_unchecked(std::move(taken));
+}
+
+void OperandStack::push_grown(const Value& value) {
+    Value copy(value);
+    grow(1);
+    push_unchecked(std::move(copy));
+}
+
 }  // namespace azri::vm_detail

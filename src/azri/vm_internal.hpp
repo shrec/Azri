@@ -20,9 +20,17 @@
 #include "azri/vm_value.hpp"
 
 // The Machine, its frames and the helpers its parts share: vm.cpp holds the ir-level
-// semantics (cold instructions, calls, returns, destruction, the panic report),
-// vm_verify.cpp the decode-time work (the decoder, the verifier, decode_first) and
-// vm_decode.cpp the run loops over the decoded code. Not part of the public contract.
+// semantics of the cold instructions, vm_frames.cpp the checked calls and returns,
+// destruction, the frame and scope growth and the panic report, this header the fast
+// paths of every call and return (enter_frame, leave, leave_verified), vm_verify.cpp the
+// decode-time work (the decoder, the verifier, decode_first) and vm_decode.cpp the run
+// loops over the decoded code. Not part of the public contract.
+//
+// What the run loop's hot path calls is explicit (VM-15), the same at -O2 and -O3: its
+// helpers are forced inline ([[gnu::always_inline]]), every fault, panic, growth and
+// hook path it can reach is [[gnu::noinline, gnu::cold]], its fallbacks are
+// [[gnu::noinline]], and no store in it goes through a character type (Value's header
+// is a std::uint32_t), so the compiler need not reload Machine and Frame state after one.
 namespace azri::vm_detail {
 
 // The runtime moved flags of a frame's locals (§6.5), one bit per local: locals 0-63
@@ -69,21 +77,43 @@ private:
 // parameters first: a view of the frame's own live entries in the LocalStack, one
 // per local. bind_local faults on a local that is already live and store_local adds
 // none, so the list never holds more entries than the frame has locals.
+//
+// The parameters are taken by the size alone (VM-15): parameter i is entry i and its
+// own slot i, so reset stores no entry for them. That holds for the frame's whole
+// life: a scope_begin records a size of at least `params`, so scope_end never pops
+// below them, and only the frame's return (destroy_all) does. Only the entries from
+// index `params` on are kept in `entries`.
 class LiveList {
 public:
-    void reset(std::uint32_t* entries) {
+    void reset(std::uint32_t* entries, std::uint32_t params) {
         entries_ = entries;
-        size_ = 0;
+        params_ = params;
+        size_ = params;
     }
-    const std::uint32_t* begin() const { return entries_; }
-    const std::uint32_t* end() const { return entries_ + size_; }
     std::size_t size() const { return size_; }
-    std::uint32_t back() const { return entries_[size_ - 1]; }
+    std::uint32_t at(std::size_t index) const {
+        return index < params_ ? static_cast<std::uint32_t>(index) : entries_[index];
+    }
+    std::uint32_t back() const { return at(size_ - 1); }
+    // Whether local `slot` is live: a parameter while its entry is, another local once
+    // bound and until destroyed.
+    bool contains(std::uint32_t slot) const {
+        if (slot < params_) {
+            return slot < size_;
+        }
+        for (std::size_t index = params_; index < size_; ++index) {
+            if (entries_[index] == slot) {
+                return true;
+            }
+        }
+        return false;
+    }
     void push_back(std::uint32_t slot) { entries_[size_++] = slot; }
     void pop_back() { --size_; }
 
 private:
     std::uint32_t* entries_ = nullptr;
+    std::size_t params_ = 0;
     std::size_t size_ = 0;
 };
 
@@ -102,7 +132,8 @@ private:
 // at the next one, made (or remade larger) only while no frame holds a slot of it; its
 // Mark returns the stack to the earlier chunk. Bound: the chunks are kept for the run
 // and hold the slots of the deepest call stack it reached (at most kMaxFrames frames)
-// plus the unused tail of each chunk.
+// plus the unused tail of each chunk. take and give are forced inline into every call
+// and return; a chunk change is cold and out of line (open, use; VM-15).
 class LocalStack {
 public:
     struct Region {
@@ -116,7 +147,7 @@ public:
     };
 
     // `count` contiguous slots, every Value unit.
-    Region take(std::size_t count, Mark& before) {
+    [[gnu::always_inline]] Region take(std::size_t count, Mark& before) {
         before = Mark{next_, used_};
         if (size_ - used_ < count) [[unlikely]] {
             open(count);
@@ -126,11 +157,12 @@ public:
         return region;
     }
 
-    // Destroys the `count` values from `locals` (each slot is unit again) and returns
-    // the stack to `before`, the Mark of the take that gave them.
-    void give(Value* locals, std::size_t count, const Mark& before) {
+    // Destroys the `count` values from `locals` (each slot is unit again: Value::reset,
+    // a release only for a value that owns a cell) and returns the stack to `before`,
+    // the Mark of the take that gave them.
+    [[gnu::always_inline]] void give(Value* locals, std::size_t count, const Mark& before) {
         for (std::size_t slot = 0; slot < count; ++slot) {
-            locals[slot] = Value{};
+            locals[slot].reset();
         }
         if (before.next != next_) [[unlikely]] {
             use(before.next);
@@ -149,8 +181,8 @@ private:
         std::size_t size = 0;
     };
 
-    void open(std::size_t count);  // vm.cpp
-    void use(std::size_t next);    // vm.cpp
+    [[gnu::noinline, gnu::cold]] void open(std::size_t count);  // vm_frames.cpp
+    [[gnu::noinline, gnu::cold]] void use(std::size_t next);    // vm_frames.cpp
 
     std::vector<Chunk> chunks_;
     Value* values_ = nullptr;        // the last chunk in use, or null when none is
@@ -161,10 +193,11 @@ private:
 };
 
 // What enter needs of a function, read once (VM-10): Machine::decode_first fills it on
-// the function's first enter in the run, with its decoded code (null until then).
-// max_depth is the verifier's maximum operand depth of a function whose verified codes
-// run (0 for any other): enter_frame reserves that room on stack_ above the frame's
-// base once per call, so those codes push without a capacity test (push_reserved).
+// the function's first enter in the run, with its decoded code (null until then). A
+// Frame points to it (VM-15). max_depth is the verifier's maximum operand depth of a
+// function whose verified codes run (0 for any other): enter_frame reserves that room on
+// the operand stack above the frame's base once per call, so those codes push without a
+// capacity test (OperandStack::push_unchecked).
 struct FunctionInfo {
     const Decoded* code = nullptr;
     const ir::Function* function = nullptr;
@@ -175,11 +208,12 @@ struct FunctionInfo {
 
 // The operands built-in `builtin` takes off the operand stack (exit reads its one in
 // place); every built-in that returns pushes one result. As vm_builtins.cpp,
-// vm_text.cpp, vm_collections.cpp and Machine::host_builtin (vm_files.cpp) pop them:
-// keep them in step. The verifier counts a call_builtin with it (VM-10), and
-// Machine::step checks a value-level built-in of an unverified function with it before
-// the built-in runs, because run_builtin pops stack_ without a frame's base.
-inline std::uint32_t builtin_operands(ir::Builtin builtin) {
+// vm_text.cpp, vm_collections.cpp and Machine::host_builtin (vm_files.cpp) read them:
+// keep them in step. The verifier counts a call_builtin with it (VM-10), Machine::step
+// checks a value-level built-in of an unverified function with it before the built-in
+// runs, and Machine::value_builtin and run_builtin hand builtin_in_place exactly that
+// many (VM-15). Forced inline, so value_builtin adds no call for it to the run loop.
+[[gnu::always_inline]] inline std::uint32_t builtin_operands(ir::Builtin builtin) {
     using ir::Builtin;
     switch (builtin) {
         case Builtin::vector_empty:
@@ -257,8 +291,9 @@ inline std::uint32_t builtin_operands(ir::Builtin builtin) {
 }
 
 // The fault of a value-level built-in short of its operands, worded as its own pop
-// words an empty stack (the families as run_builtin dispatches them).
-[[noreturn]] inline void builtin_underflow(ir::Builtin builtin) {
+// words an empty stack (the families as run_builtin dispatches them). Cold and never
+// inlined (VM-15), like fault.
+[[noreturn, gnu::noinline, gnu::cold]] inline void builtin_underflow(ir::Builtin builtin) {
     using ir::Builtin;
     if (builtin > Builtin::string_to_float64 &&
         (builtin <= Builtin::string_trim || builtin == Builtin::vector_join)) {
@@ -270,22 +305,53 @@ inline std::uint32_t builtin_operands(ir::Builtin builtin) {
     fault("operand stack underflow in a built-in");
 }
 
-// A frame's layout: function, decoded code and pc; locals, the frame's local_count
-// (function->locals.size()) slots of the Machine's LocalStack (taken in enter, given
-// back in ret), with their moved flags (only with on_destroy, see MovedBits) and live
-// list; the open scopes, the operand stack height at entry and the call site.
+// A frame's open scopes: live.size() at each open scope_begin, newest last. Its own
+// buffer instead of a std::vector (VM-15), so enter resets it with one store and no
+// vector member call; it grows (cold) only when a function nests more scopes than any
+// earlier call at this depth did. Bound: the deepest scope nesting of a function.
+class ScopeStack {
+public:
+    void clear() { size_ = 0; }
+    bool empty() const { return size_ == 0; }
+    std::size_t back() const { return marks_[size_ - 1]; }
+    void pop_back() { --size_; }
+    void push_back(std::size_t live) {
+        if (size_ == capacity_) [[unlikely]] {
+            grow();
+        }
+        marks_[size_++] = live;
+    }
+
+private:
+    [[gnu::noinline, gnu::cold]] void grow();  // vm_frames.cpp
+
+    std::unique_ptr<std::size_t[]> marks_;
+    std::size_t size_ = 0;
+    std::size_t capacity_ = 0;
+};
+
+// A frame's layout: its function (through its FunctionInfo) and pc; locals, the
+// function's info->locals slots of the Machine's LocalStack (taken in enter, given back
+// in ret), with their live list and moved flags (only with on_destroy, see MovedBits);
+// the operand stack height at entry, the call site, the open scopes and the links to
+// the frames one depth below and above (Machine::top_).
 struct Frame {
-    const ir::Function* function = nullptr;
-    const Decoded* code = nullptr;  // the decoded function: one slot per pc, then the trap
+    // The function, its decoded code (one slot per pc, then the trap) and the constants
+    // enter reads (VM-15: one pointer instead of copies of its fields).
+    const FunctionInfo* info = nullptr;
     std::size_t pc = 0;
     Value* locals = nullptr;           // never moves while the frame is live (LocalStack)
-    std::uint32_t local_count = 0;     // function->locals.size()
-    MovedBits moved;                   // runtime moved flags (§6.5)
     LiveList live;                     // bound locals in binding order
-    std::vector<std::size_t> scopes;   // live.size() at each open scope_begin
     std::size_t stack_base = 0;        // operand stack height at entry
     LocalStack::Mark mark{};           // the LocalStack before enter took locals
-    Span call_span{};                  // the call site in the caller
+    const ir::Instruction* call_site = nullptr;  // the call in the caller; null for the entry
+    Frame* caller = nullptr;           // one depth below: set once, when the Frame is made
+    Frame* callee = nullptr;           // one depth above: null until a call first reaches it
+    ScopeStack scopes;                 // live.size() at each open scope_begin
+    MovedBits moved;                   // runtime moved flags (§6.5)
+
+    const ir::Function& function() const { return *info->function; }
+    const Decoded* code() const { return info->code; }
 };
 
 inline bool truth(const Value& value) {
@@ -295,257 +361,13 @@ inline bool truth(const Value& value) {
     return value.flag();
 }
 
-// The kernels of the uncounted loop (vm_decode.cpp), after LuaJIT's interpreter: the
-// operands' kinds are tested inline and the common case is computed in place, without
-// the generic helper. A kernel never raises a panic: where settle would raise one, or
-// where an operand is of another kind, it declines, and the caller runs the generic
-// helper on the untouched operands, which raises the same panic (AZ code and the
-// operator's span) or faults, exactly as before. An Int32 operand lies in the Int32
-// range, as signed_exact and multiply_fits assume too.
+// The deepest call stack (reference §6.1): call and call_verified raise AZ-P0009 before
+// an enter would pass it.
+inline constexpr std::size_t kMaxFrames = 10000;
 
-// The raw store (VM-8): `value` into `slot`. When the old value owns no cell (unit, a
-// Bool or a number) its destructor would do nothing, so `value` is built in its place,
-// header, tag and payload (16 bytes), without the generic assignment's construct, swap
-// and destruct. Otherwise it is assigned as before, which releases the old cell.
-inline void overwrite(Value& slot, Value&& value) noexcept {
-    if (slot.kind() <= Value::Kind::float64) [[likely]] {
-        ::new (static_cast<void*>(&slot)) Value(std::move(value));
-    } else {
-        slot = std::move(value);
-    }
-}
-
-// The raw store into a slot the verifier proved holds an Int64, Float64 or Bool
-// (VM-10): it owns no cell, so `value` is built in its place without a kind test.
-inline void overwrite_scalar(Value& slot, Value&& value) noexcept {
-    ::new (static_cast<void*>(&slot)) Value(std::move(value));
-}
-
-inline bool is_int64(const Value& value) noexcept {
-    return value.kind() == Value::Kind::int64;
-}
-
-// The integer of an operand or local the verifier proved Int64 (VM-10): the hint lets
-// the compiler drop integer()'s kind test. Only a verified function's codes call it,
-// at a pc whose facts prove the kind, so the hint holds.
-inline std::int64_t proven_int64(const Value& value) noexcept {
-    if (!is_int64(value)) {
-        std::unreachable();
-    }
-    return value.integer();
-}
-
-// The Int64 kernels (VM-8): both operands Int64, the operator a template argument, so
-// each compiles to the bare operation. int64_arith declines (false, nothing written)
-// exactly where signed_fast declines: on overflow, a zero divisor, MIN / -1 and
-// MIN % -1; div and rem compute a / b and a % b behind the same guards.
-template <ir::Op kOp>
-bool int64_arith(std::int64_t a, std::int64_t b, std::int64_t& result) noexcept {
-    if constexpr (kOp == ir::Op::add) {
-        return !__builtin_add_overflow(a, b, &result);
-    } else if constexpr (kOp == ir::Op::sub) {
-        return !__builtin_sub_overflow(a, b, &result);
-    } else if constexpr (kOp == ir::Op::mul) {
-        return !__builtin_mul_overflow(a, b, &result);
-    } else {
-        static_assert(kOp == ir::Op::div || kOp == ir::Op::rem, "an arithmetic operator");
-        if (b == 0 || (b == -1 && a == std::numeric_limits<std::int64_t>::min())) {
-            return false;
-        }
-        result = kOp == ir::Op::div ? a / b : a % b;
-        return true;
-    }
-}
-
-template <ir::Op kOp>
-bool int64_compare(std::int64_t a, std::int64_t b) noexcept {
-    if constexpr (kOp == ir::Op::eq) {
-        return a == b;
-    } else if constexpr (kOp == ir::Op::ne) {
-        return a != b;
-    } else if constexpr (kOp == ir::Op::lt) {
-        return a < b;
-    } else if constexpr (kOp == ir::Op::le) {
-        return a <= b;
-    } else if constexpr (kOp == ir::Op::gt) {
-        return a > b;
-    } else {
-        static_assert(kOp == ir::Op::ge, "a comparison operator");
-        return a >= b;
-    }
-}
-
-// The VM-6 kernels, every kind and the operator at run time: the fallbacks of the
-// Int64 ones and the fast paths of Int32, UInt64 and Float64.
-inline constexpr std::int64_t kInt64Low = std::numeric_limits<std::int64_t>::min();
-inline constexpr std::int64_t kInt32Low = std::numeric_limits<std::int32_t>::min();
-inline constexpr std::int64_t kInt32High = std::numeric_limits<std::int32_t>::max();
-
-// a OP b for two Int64 or two Int32 (`narrow`) values. Declines on overflow, on
-// MIN / -1 and MIN % -1 (AZ-P0001) and on a zero divisor (AZ-P0002), before any
-// C++ division could trap. Int32 operands cannot overflow an int64, so an Int32
-// result is range-checked afterwards. Any other operator declines.
-inline bool signed_fast(ir::Op op, bool narrow, std::int64_t a, std::int64_t b,
-                        std::int64_t& result) {
-    switch (op) {
-        case ir::Op::add:
-            if (__builtin_add_overflow(a, b, &result)) {
-                return false;
-            }
-            break;
-        case ir::Op::sub:
-            if (__builtin_sub_overflow(a, b, &result)) {
-                return false;
-            }
-            break;
-        case ir::Op::mul:
-            if (__builtin_mul_overflow(a, b, &result)) {
-                return false;
-            }
-            break;
-        case ir::Op::div:
-        case ir::Op::rem:
-            if (b == 0 || (b == -1 && a == (narrow ? kInt32Low : kInt64Low))) {
-                return false;
-            }
-            result = op == ir::Op::div ? a / b : a % b;
-            return true;  // in range: the operands are and MIN / -1 declined
-        default:
-            return false;
-    }
-    return !narrow || (result >= kInt32Low && result <= kInt32High);
-}
-
-// a OP b for two UInt64 values. Declines on overflow (AZ-P0001) and on a zero
-// divisor (AZ-P0002). Any other operator declines.
-inline bool unsigned_fast(ir::Op op, std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
-    switch (op) {
-        case ir::Op::add:
-            return !__builtin_add_overflow(a, b, &result);
-        case ir::Op::sub:
-            return !__builtin_sub_overflow(a, b, &result);
-        case ir::Op::mul:
-            return !__builtin_mul_overflow(a, b, &result);
-        case ir::Op::div:
-        case ir::Op::rem:
-            if (b == 0) {
-                return false;
-            }
-            result = op == ir::Op::div ? a / b : a % b;
-            return true;
-        default:
-            return false;
-    }
-}
-
-// a OP b for two Float64 values, IEEE 754 as float_binary computes it (a zero
-// divisor gives an infinity or NaN, no panic). Declines rem, on which float_binary
-// faults, and any other operator.
-inline bool float_fast(ir::Op op, double a, double b, double& result) {
-    switch (op) {
-        case ir::Op::add:
-            result = a + b;
-            return true;
-        case ir::Op::sub:
-            result = a - b;
-            return true;
-        case ir::Op::mul:
-            result = a * b;
-            return true;
-        case ir::Op::div:
-            result = a / b;
-            return true;
-        default:
-            return false;
-    }
-}
-
-// The arithmetic fast path of add, sub, mul, div and rem. Guard: left and right of
-// one kind among Int32, Int64, UInt64 and Float64, and a result settle would not
-// turn into a panic; the result, of the operands' kind, then goes over `out` by the
-// raw store, and `out` may be `left` itself (both operands are read first).
-// Fallback: false with nothing written, for the caller to run apply_binary unchanged
-// (mismatched or non-numeric kinds, Float64 rem, overflow, a zero divisor).
-inline bool fast_arith(ir::Op op, const Value& left, const Value& right, Value& out) {
-    const Value::Kind kind = left.kind();
-    if (kind != right.kind()) {
-        return false;
-    }
-    switch (kind) {
-        case Value::Kind::int32:
-        case Value::Kind::int64: {
-            const bool narrow = kind == Value::Kind::int32;
-            std::int64_t result = 0;
-            if (!signed_fast(op, narrow, left.integer(), right.integer(), result)) {
-                return false;
-            }
-            overwrite(out, make_signed(narrow ? ir::Num::int32 : ir::Num::int64, result));
-            return true;
-        }
-        case Value::Kind::uint64: {
-            std::uint64_t result = 0;
-            if (!unsigned_fast(op, left.natural(), right.natural(), result)) {
-                return false;
-            }
-            overwrite(out, make_unsigned(result));
-            return true;
-        }
-        case Value::Kind::float64: {
-            double result = 0.0;
-            if (!float_fast(op, left.real(), right.real(), result)) {
-                return false;
-            }
-            overwrite(out, make_float(result));
-            return true;
-        }
-        default:
-            return false;
-    }
-}
-
-// a CMP b on two numbers of one type. On Float64 the C++ operators agree with
-// values_equal and values_less: NaN is unequal and unordered, so <= is < or ==.
-template <typename T>
-bool ordered(ir::Op op, T a, T b) {
-    switch (op) {
-        case ir::Op::eq:
-            return a == b;
-        case ir::Op::ne:
-            return a != b;
-        case ir::Op::lt:
-            return a < b;
-        case ir::Op::le:
-            return a <= b;
-        case ir::Op::gt:
-            return a > b;
-        case ir::Op::ge:
-            return a >= b;
-        default:
-            fault("not a comparison operator");
-    }
-}
-
-// The comparison fast path of eq, ne, lt, le, gt and ge. Guard: left and right of
-// one kind among Int32, Int64, UInt64 and Float64, compared inline. Fallback: any
-// other pair goes through compare (values_equal, values_less) unchanged, so a
-// mismatch is unequal and unordered kinds fault as before.
-inline bool fast_compare(ir::Op op, const Value& left, const Value& right) {
-    const Value::Kind kind = left.kind();
-    if (kind == right.kind()) {
-        switch (kind) {
-            case Value::Kind::int32:
-            case Value::Kind::int64:
-                return ordered(op, left.integer(), right.integer());
-            case Value::Kind::uint64:
-                return ordered(op, left.natural(), right.natural());
-            case Value::Kind::float64:
-                return ordered(op, left.real(), right.real());
-            default:
-                break;
-        }
-    }
-    return compare(op, left, right);
-}
+// raise_panic (vm.hpp) behind a call that is cold and never inlined (VM-15): a panic
+// site in the run loop's reach keeps one call it never takes. In vm_frames.cpp.
+[[noreturn, gnu::noinline, gnu::cold]] void panic_at(std::string_view code, Span span);
 
 class Machine {
 public:
@@ -564,6 +386,8 @@ public:
           track_moved_(static_cast<bool>(hooks.on_destroy)),
           decoded_(module.functions.size()),
           info_(module.functions.size()) {}
+    Machine(const Machine&) = delete;
+    Machine& operator=(const Machine&) = delete;
 
     // Runs a function without parameters until it returns or an expect fails.
     // In vm_decode.cpp.
@@ -571,7 +395,7 @@ public:
 
     const std::optional<Span>& failed_expect() const { return failed_expect_; }
 
-    // Reference §6.3: flush stdout, then one report on stderr.
+    // Reference §6.3: flush stdout, then one report on stderr. In vm_frames.cpp.
     Diagnostic report(const Panic& panic);
 
 private:
@@ -608,15 +432,18 @@ private:
     template <ir::Op kOp>
     [[gnu::always_inline]] inline void int64_op_store(Frame& current, Value* locals,
                                                       const Decoded& in);
-    void local_const_op(const Value& left, const Decoded& in);
-    void arith_in_place(const Frame& current, const Decoded& in, bool checked);
-    void compare_in_place(const Frame& current, ir::Op op, bool checked);
-    void assign_local(Frame& current, std::uint32_t slot);
-    void op_into_local(Frame& current, const Decoded& in, const Value& left, const Value& right,
-                       bool fast_store);
-    void op_store(Frame& current, const Decoded& in, bool checked);
+    // The generic fallbacks of those (vm_decode.cpp), never inlined (VM-15): the run
+    // loop keeps one call per fallback at -O2 and -O3 alike, instead of each level's
+    // inliner deciding how much of them to copy into it.
+    [[gnu::noinline]] void local_const_op(const Value& left, const Decoded& in);
+    [[gnu::noinline]] void arith_in_place(const Frame& current, const Decoded& in, bool checked);
+    [[gnu::noinline]] void compare_in_place(const Frame& current, ir::Op op, bool checked);
+    [[gnu::noinline]] void assign_local(Frame& current, std::uint32_t slot);
+    [[gnu::noinline]] void op_into_local(Frame& current, const Decoded& in, const Value& left,
+                                         const Value& right, bool fast_store);
+    [[gnu::noinline]] void op_store(Frame& current, const Decoded& in, bool checked);
     // What enter needs of `function`: one load once enter met it, else decode_first
-    // decodes and verifies it (vm_verify.cpp).
+    // decodes and verifies it (vm_verify.cpp; once per function and run, so cold).
     const FunctionInfo& decoded(std::uint32_t function) {
         const FunctionInfo& info = info_[function];
         if (info.code == nullptr) [[unlikely]] {
@@ -624,25 +451,37 @@ private:
         }
         return info;
     }
-    const FunctionInfo& decode_first(std::uint32_t function);
+    [[gnu::noinline, gnu::cold]] const FunctionInfo& decode_first(std::uint32_t function);
 
     // The ir-level semantics (vm.cpp); the run loop calls step for the cold ones.
-    void step(const ir::Instruction& in);
+    [[gnu::noinline]] void step(const ir::Instruction& in);
     void local_op(const ir::Instruction& in);
-    void store_local(Frame& current, std::uint32_t slot);
+    [[gnu::noinline]] void store_local(Frame& current, std::uint32_t slot);
     void place_op(const ir::Instruction& in);
     void operator_op(const ir::Instruction& in);
     void control_op(const ir::Instruction& in);
     void aggregate_op(const ir::Instruction& in);
     void host_builtin(const ir::Instruction& in);  // vm_files.cpp
-    void call(const ir::Instruction& in);
-    void call_verified(const Decoded& in);
-    void enter(std::uint32_t function, Span call_span);
-    void enter_frame(const FunctionInfo& info, Span call_span);
-    void ret();
-    void leave(Value result);
-    void destroy(Frame& frame, std::uint32_t slot);
-    void destroy_from(Frame& frame, std::size_t first);
+    [[gnu::always_inline]] inline void value_builtin(const ir::Instruction& in);  // below
+
+    // Calls and returns. call, enter and ret are the checked ones (vm_frames.cpp), for
+    // an unverified function's code and the counted loop; enter_frame, leave and
+    // leave_verified are the fast paths every call and return runs (below the class),
+    // forced inline, their rare parts cold (VM-15).
+    [[gnu::noinline]] void call(const ir::Instruction& in);
+    [[gnu::always_inline]] inline void call_verified(const Decoded& in);
+    void enter(std::uint32_t function, const ir::Instruction* call_site);
+    [[gnu::always_inline]] inline void enter_frame(const FunctionInfo& info,
+                                                   const ir::Instruction* call_site);
+    [[gnu::noinline]] void ret();
+    [[gnu::always_inline]] inline void leave(Value result);
+    [[gnu::always_inline]] inline void leave_verified();
+    [[gnu::always_inline]] inline void pop_frame(Frame& current);
+    [[gnu::noinline, gnu::cold]] Frame* make_frame();
+    [[gnu::noinline, gnu::cold]] void start_tracking(Frame& frame);
+    [[gnu::noinline, gnu::cold]] void destroy_all(Frame& frame);
+    [[gnu::noinline]] void destroy(Frame& frame, std::uint32_t slot);
+    [[gnu::noinline]] void destroy_from(Frame& frame, std::size_t first);
 
     // [l, r] -> [l OP r] for the arithmetic and bitwise operators.
     void binary(const ir::Instruction& in) {
@@ -651,7 +490,7 @@ private:
         push(apply_binary(in, left, right));
     }
 
-    // [l, r] -> [l OP r] for eq, ne, lt, le, gt and ge.
+    // [l, r] -> [l CMP r] for eq, ne, lt, le, gt and ge.
     void comparison(ir::Op op) {
         const Value right = pop();
         const Value left = pop();
@@ -665,57 +504,38 @@ private:
     }
 
     Value pop() {
-        if (frames_.empty() || stack_.size() <= frame().stack_base) {
+        if (depth_ == 0 || stack_.size() <= top_->stack_base) [[unlikely]] {
             fault("operand stack underflow");
         }
-        return take();
+        return stack_.pop();
     }
 
     // pop without the underflow test, where the verifier counted the operand (VM-10).
-    Value take() {
-        Value value = std::move(stack_.back());
-        stack_.pop_back();
-        return value;
-    }
-
-    // pop_back of an operand the verifier proved Int64, Float64 or Bool (VM-10): it
-    // owns no cell, so the hint lets the compiler drop ~Value's kind test.
-    void drop_scalar() {
-        if (stack_.back().kind() > Value::Kind::float64) {
-            std::unreachable();
-        }
-        stack_.pop_back();
-    }
+    Value take() { return stack_.pop(); }
 
     // jump_if_false's operand where the verifier proved it Bool (VM-10): its flag,
-    // popped without truth's kind test or ~Value.
+    // dropped without truth's kind test or a destructor (OperandStack::drop_scalar).
     bool take_flag() {
         const bool flag = stack_.back().flag();
-        drop_scalar();
+        stack_.drop_scalar();
         return flag;
     }
 
     Value& top() {
-        if (frames_.empty() || stack_.size() <= frame().stack_base) {
+        if (depth_ == 0 || stack_.size() <= top_->stack_base) [[unlikely]] {
             fault("operand stack underflow");
         }
         return stack_.back();
     }
 
-    void push(Value value) { stack_.push_back(std::move(value)); }
+    // By value, so a push of top() (dup) holds its copy before the stack may grow.
+    void push(Value value) { stack_.push(std::move(value)); }
 
-    // push where a verified function's code has room (VM-10): enter_frame reserved the
-    // function's max_depth above the frame's base and the verifier counted this push
-    // in it, so the hint lets the compiler drop push_back's capacity test. Hypothesis,
-    // not measured on its own: the bench/vm callgrind runs decide whether it stays.
-    template <typename T>
-    void push_reserved(T&& value) {
-        if (stack_.size() >= stack_.capacity()) {
-            std::unreachable();
-        }
-        stack_.push_back(std::forward<T>(value));
-    }
-    Frame& frame() { return *frames_.back(); }
+    Frame& frame() { return *top_; }
+
+    // Frames are made in blocks of this many (make_frame). Hypothesis, not measured: 64
+    // Frames (about 10 KiB) cover a shallow run with one allocation.
+    static constexpr std::size_t kFrameBlock = 64;
 
     const ir::Module& module_;
     std::span<const std::string_view> args_;
@@ -733,21 +553,28 @@ private:
     const bool track_moved_;
     // The decoded code per function index, filled when enter first meets it and kept
     // for the run: bounded by module_.functions.size() entries, never resized, so a
-    // Frame's code pointer stays valid. info_ holds each one's code pointer (null until
-    // it is decoded) and the constants enter reads, so a warm enter finds them with one
-    // load (decoded).
+    // Frame's FunctionInfo pointer and the code pointer in it stay valid. info_ holds
+    // each one's code pointer (null until it is decoded) and the constants enter reads,
+    // so a warm enter finds them with one load (decoded).
     std::vector<std::vector<Decoded>> decoded_;
     std::vector<FunctionInfo> info_;
-    // The live call stack only (report() and AZ-P0009 read it); explicit, never the C++ stack.
-    std::vector<Frame*> frames_;
-    // frame_pool_[d] is the Frame of every call at depth d: made by the first enter
-    // that reached depth d, reused by each later one. At most kMaxFrames (call checks
-    // the depth before enter). A pooled Frame keeps its capacity, so an enter allocates
-    // only at a depth reached for the first time, or when its function needs more
-    // moved-flag words or open scopes than every earlier call at that depth did.
-    std::vector<std::unique_ptr<Frame>> frame_pool_;
+    // The live call stack (VM-15), explicit, never the C++ stack: top_ is the live frame
+    // and each frame's caller the one below it, down to root_, which is never live (the
+    // caller of the entry frame); depth_ live frames (report() and AZ-P0009 read it).
+    // A Frame is made by the first call that reaches its depth and linked as its
+    // caller's callee; each later call at that depth reuses it, so enter finds it with
+    // one load and leave with another. Frames live in frame_blocks_ and never move. At
+    // most kMaxFrames (call checks the depth before enter). A reused Frame keeps its
+    // capacity, so an enter allocates only at a depth reached for the first time, or
+    // when its function needs more moved-flag words or open scopes than every earlier
+    // call at that depth did.
+    Frame root_;
+    Frame* top_ = &root_;
+    std::size_t depth_ = 0;
+    std::vector<std::unique_ptr<Frame[]>> frame_blocks_;
+    std::size_t block_used_ = kFrameBlock;  // Frames made in the last block
     LocalStack locals_;  // the slots of every live frame's locals
-    std::vector<Value> stack_;
+    OperandStack stack_;
     std::optional<Value> finished_;
     std::optional<Span> failed_expect_;
     std::uint64_t steps_ = 0;  // instructions executed, for RunHooks::step_limit
@@ -759,5 +586,117 @@ template <>
 void Machine::run<true>();
 template <>
 void Machine::run<false>();
+
+// call at a call site the verifier counted (kVerifiedCall, VM-10): the depth limit as
+// call checks it (AZ-P0009, cold), then enter_frame without the argument count, which
+// the verifier proved at this site (at least the callee's param_count operands here).
+inline void Machine::call_verified(const Decoded& in) {
+    if (depth_ >= kMaxFrames) [[unlikely]] {
+        panic_at("AZ-P0009", in.source->span);
+    }
+    enter_frame(decoded(in.a), in.source);
+}
+
+// A value-level built-in (VM-15). builtin_in_place reads its operands where they lie on
+// the operand stack: one call, no scratch vector and no relocation out and back, which
+// cost about 100 instructions per built-in (value_builtin of the first VM-15 candidate,
+// callgrind, strings at -O2). Then the operands go (a receiver changed in place was
+// moved out, so its slot is unit) and the result is pushed in the first one's place.
+// They are this frame's: the verifier counted them (kVerifiedBuiltin), or step did.
+inline void Machine::value_builtin(const ir::Instruction& in) {
+    const std::uint32_t count = builtin_operands(in.builtin);
+    Value result = builtin_in_place(in, stack_.last(count), module_);
+    stack_.drop(count);
+    stack_.push(std::move(result));
+}
+
+// Binds the arguments to fresh parameters (§6.1); requires checks follow in code. A warm
+// enter allocates nothing and runs no out-of-line code (VM-15):
+// - the Frame is the one every call at this depth uses, top_->callee: one load; a depth
+//   reached for the first time makes it (make_frame, cold);
+// - it points to the callee's FunctionInfo instead of copying its fields;
+// - the locals are the callee's own slots on top of the LocalStack, all unit already (a
+//   chunk change is cold: LocalStack::open, use);
+// - the arguments relocate bitwise from the operand stack into the first slots, and the
+//   stack abandons them: no copy, no unit store, no destructor. They cannot stay where
+//   they are, because the operand stack moves its Values when it grows while a local's
+//   address must stay valid for the whole call. The live list takes them by its size;
+// - the moved flags are reset only when on_destroy is set (start_tracking, cold);
+// - last, the operand stack gets room for the function's max_depth operands above the
+//   new base (0 unless its verified codes run): one test per call instead of one per
+//   push, and the stack never shrinks, so the room holds until the frame returns.
+inline void Machine::enter_frame(const FunctionInfo& info, const ir::Instruction* call_site) {
+    Frame* next = top_->callee;
+    if (next == nullptr) [[unlikely]] {
+        next = make_frame();
+    }
+    next->info = &info;
+    next->pc = 0;
+    next->call_site = call_site;
+    const LocalStack::Region region = locals_.take(info.locals, next->mark);
+    next->locals = region.locals;
+    next->live.reset(region.live, info.params);
+    next->scopes.clear();  // a return inside a block leaves its scopes open
+    // __restrict: `to` is a slot of a LocalStack chunk and `from` a Value of the operand
+    // stack's buffer, two separate allocations, so no store of the copy reaches a source.
+    Value* __restrict to = region.locals;
+    const Value* __restrict from = stack_.last(info.params);
+    for (std::uint32_t i = 0; i < info.params; ++i) {
+        ::new (static_cast<void*>(to + i)) Value(Value::Relocate{}, from[i]);  // over a unit
+    }
+    stack_.abandon(info.params);
+    next->stack_base = stack_.size();
+    stack_.reserve(info.max_depth);
+    if (track_moved_) [[unlikely]] {
+        start_tracking(*next);
+    }
+    top_ = next;
+    ++depth_;
+}
+
+// The returning frame's slots go back to the LocalStack (each value destroyed, the slots
+// unit again) and its caller becomes the live frame. The Frame stays linked for the next
+// call at its depth; reusing it and its slots is safe only because it already returned:
+// no address into its locals can outlive the call (AZ-E0606: no call result holds a
+// reference).
+inline void Machine::pop_frame(Frame& current) {
+    locals_.give(current.locals, current.info->locals, current.mark);
+    top_ = current.caller;
+    --depth_;
+}
+
+// ret's return: `result` is the popped operand, ret pops it with the underflow test. The
+// ensures checks already ran in code; now every live local goes (§6.5). Only an
+// on_destroy hook observes that, so only then does each live local go through destroy,
+// newest first (destroy_all, cold); either way give destroys every value of the frame's
+// slots, the ones never bound (store_local) too, and the frame's other operands go.
+inline void Machine::leave(Value result) {
+    Frame& current = *top_;
+    if (track_moved_) [[unlikely]] {
+        destroy_all(current);
+    }
+    stack_.truncate(current.stack_base);
+    pop_frame(current);
+    if (depth_ == 0) [[unlikely]] {
+        finished_ = std::move(result);
+    } else {
+        stack_.push(std::move(result));
+    }
+}
+
+// kVerifiedRet's return (VM-15): the verifier proved the result is the frame's only
+// operand, so it already lies at the frame's stack_base, which is the caller's top after
+// the arguments it gave: it stays where it is, and no operand is moved or destroyed. A
+// Machine with on_destroy never runs verified codes; the test only guards that.
+inline void Machine::leave_verified() {
+    Frame& current = *top_;
+    if (track_moved_) [[unlikely]] {
+        destroy_all(current);
+    }
+    pop_frame(current);
+    if (depth_ == 0) [[unlikely]] {
+        finished_ = stack_.pop();
+    }
+}
 
 }  // namespace azri::vm_detail

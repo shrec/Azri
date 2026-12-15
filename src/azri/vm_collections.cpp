@@ -48,15 +48,6 @@ constexpr std::size_t kCompactAt = 16;
 // A slot holds an entry position + 1 in 32 bits.
 constexpr std::size_t kMaxEntries = std::numeric_limits<std::uint32_t>::max() / 2;
 
-Value take(std::vector<Value>& stack) {
-    if (stack.empty()) {
-        fault("operand stack underflow in a collection built-in");
-    }
-    Value value = std::move(stack.back());
-    stack.pop_back();
-    return value;
-}
-
 // The collection a mutating built-in changes, through its address.
 Value& place_of(const Value& address, Kind kind) {
     if (address.kind() != Kind::address || address.target() == nullptr ||
@@ -238,37 +229,35 @@ Value keys_of(const DictionaryCell& d) {
     return out;
 }
 
-// add (AZ-P0012 on a present key) and `d[key] = v` (insert or replace).
-Value put(const ir::Instruction& in, std::vector<Value>& stack) {
-    Value value = take(stack);
-    const Value key = take(stack);
-    Value& place = place_of(take(stack), Kind::dictionary);
-    Value stored = view(key);
+// add (AZ-P0012 on a present key) and `d[key] = v` (insert or replace). The value
+// moves out of its operand slot into the entry.
+Value put(const ir::Instruction& in, Value* operands) {
+    Value& place = place_of(operands[0], Kind::dictionary);
+    Value stored = view(operands[1]);
     DictionaryCell& d = place.dictionary_mut();
     if (const std::optional<std::size_t> entry = find(d, stored)) {
         if (in.builtin == Builtin::dictionary_add) {
             raise_panic(kKeyPresent, in.span);
         }
-        d.items[2 * *entry + 1] = std::move(value);
+        d.items[2 * *entry + 1] = std::move(operands[2]);
         return make_unit();
     }
-    append(d, std::move(stored), std::move(value));
+    append(d, std::move(stored), std::move(operands[2]));
     return make_unit();
 }
 
-Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
+Value dictionary_change(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
         case Builtin::dictionary_add:
         case Builtin::dictionary_set:
-            return put(in, stack);
+            return put(in, operands);
         case Builtin::dictionary_remove: {
-            const Value key = take(stack);
-            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
-            const std::optional<std::size_t> entry = find(d, view(key));
+            DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_mut();
+            const std::optional<std::size_t> entry = find(d, view(operands[1]));
             return entry ? make_some(remove_entry(d, *entry)) : make_none();
         }
         case Builtin::dictionary_clear: {
-            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
+            DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_mut();
             d.items.clear();
             d.slots.clear();
             d.live = 0;
@@ -277,8 +266,8 @@ Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
         case Builtin::dictionary_key_at: {
             // The address of a key, for `for` over the dictionary: it lives as
             // the loop variable, so the pinned write path (vm_value.hpp).
-            const Value position = take(stack);
-            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_pinned();
+            const Value& position = operands[1];
+            DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_pinned();
             if (position.kind() != Kind::int64 || position.integer() < 0 ||
                 static_cast<std::size_t>(position.integer()) >= entry_count(d) ||
                 removed(d, static_cast<std::size_t>(position.integer()))) {
@@ -291,54 +280,44 @@ Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
     }
 }
 
-Value dictionary_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
+Value dictionary_builtin(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
         case Builtin::dictionary_empty:
             return make_dictionary();
-        case Builtin::dictionary_length: {
-            const Value d = take(stack);
+        case Builtin::dictionary_length:
             return make_signed(Num::int64,
-                               static_cast<std::int64_t>(live_count(read_cell(d))));
-        }
-        case Builtin::dictionary_contains_key: {
-            const Value key = take(stack);
-            const Value d = take(stack);
-            return make_bool(find(read_cell(d), view(key)).has_value());
-        }
-        case Builtin::dictionary_keys: {
-            const Value d = take(stack);
-            return keys_of(read_cell(d));
-        }
-        case Builtin::dictionary_next: {
-            const Value from = take(stack);
-            const Value d = take(stack);
-            return make_signed(Num::int64, next_entry(read_cell(d), from.integer()));
-        }
+                               static_cast<std::int64_t>(live_count(read_cell(operands[0]))));
+        case Builtin::dictionary_contains_key:
+            return make_bool(find(read_cell(operands[0]), view(operands[1])).has_value());
+        case Builtin::dictionary_keys:
+            return keys_of(read_cell(operands[0]));
+        case Builtin::dictionary_next:
+            return make_signed(Num::int64,
+                               next_entry(read_cell(operands[0]), operands[1].integer()));
         default:
-            return dictionary_change(in, stack);
+            return dictionary_change(in, operands);
     }
 }
 
 // C2: insert, remove_at and clear mutate; contains and index_of compare with
-// `==` (§4.2), first match from index 0.
-Value list_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
+// `==` (§4.2), first match from index 0. insert moves its item out of its slot.
+Value list_builtin(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
         case Builtin::vector_insert: {
-            Value item = take(stack);
-            const Value index = take(stack);
-            Value& list = place_of(take(stack), Kind::vector);
+            const Value& index = operands[1];
+            Value& list = place_of(operands[0], Kind::vector);
             if (index.integer() < 0 ||
                 index.integer() > static_cast<std::int64_t>(list.items().size())) {
                 raise_panic(kOutOfBounds, in.span);
             }
             std::vector<Value>& items = list.items_mut();
             items.insert(items.begin() + static_cast<std::ptrdiff_t>(index.integer()),
-                         std::move(item));
+                         std::move(operands[2]));
             return make_unit();
         }
         case Builtin::vector_remove_at: {
-            const Value index = take(stack);
-            Value& list = place_of(take(stack), Kind::vector);
+            const Value& index = operands[1];
+            Value& list = place_of(operands[0], Kind::vector);
             if (index.integer() < 0 ||
                 index.integer() >= static_cast<std::int64_t>(list.items().size())) {
                 raise_panic(kOutOfBounds, in.span);
@@ -350,15 +329,13 @@ Value list_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             return item;
         }
         case Builtin::vector_clear:
-            place_of(take(stack), Kind::vector).items_mut().clear();
+            place_of(operands[0], Kind::vector).items_mut().clear();
             return make_unit();
         default:
             break;
     }
-    const Value item = take(stack);
-    const Value operand = take(stack);
-    const std::vector<Value>& items = read_as(operand, Kind::vector).items();
-    const Value& wanted = view(item);
+    const std::vector<Value>& items = read_as(operands[0], Kind::vector).items();
+    const Value& wanted = view(operands[1]);
     for (std::size_t i = 0; i < items.size(); ++i) {
         if (values_equal(items[i], wanted)) {
             return in.builtin == Builtin::vector_contains
@@ -371,14 +348,15 @@ Value list_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
 
 }  // namespace
 
-Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>& stack) {
+// The operands where they lie (vm.hpp builtin_in_place).
+Value collection_builtin(const ir::Instruction& instruction, Value* operands) {
     if (instruction.builtin >= Builtin::vector_insert &&
         instruction.builtin <= Builtin::vector_index_of) {
-        return list_builtin(instruction, stack);
+        return list_builtin(instruction, operands);
     }
     if (instruction.builtin >= Builtin::dictionary_empty &&
         instruction.builtin <= Builtin::dictionary_key_at) {
-        return dictionary_builtin(instruction, stack);
+        return dictionary_builtin(instruction, operands);
     }
     fault("not a collection built-in");
 }

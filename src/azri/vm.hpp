@@ -162,18 +162,31 @@ Value apply_unary(const ir::Instruction& instruction, const Value& operand);
 // Reference §4.6 Float64.to_string.
 std::string float_to_string(double value);
 
-// Value-level built-ins (everything before ir::Builtin::print): pops the
-// arguments from `stack` (pushed in written order) and pushes the result.
+// Value-level built-ins (everything before ir::Builtin::print) read their operands
+// where they lie (VM-15): `operands` points at the first of them, written order, as
+// many as vm_internal.hpp builtin_operands counts. A built-in that changes a receiver
+// in place (concat, slice, trim, ok_or) moves it out of its slot, leaving unit and
+// changing no reference count; the others read through const references. The caller
+// then destroys the operands and keeps the returned result: Machine::value_builtin on
+// the operand stack, run_builtin on a vector. In vm_builtins.cpp.
+Value builtin_in_place(const ir::Instruction& instruction, Value* operands,
+                       const ir::Module& module);
+
+// builtin_in_place on the top operands of `stack` (pushed in written order), which it
+// then pops, pushing the result; for tests and tools, never the run loops. Faults as
+// the built-in's own family words a missing operand. In vm_frames.cpp.
 void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
                  const ir::Module& module);
 
 // The text operations of reference §4.6 (split, contains, starts_with, ends_with,
-// find, trim, join), in vm_text.cpp: pops the arguments and returns the result.
-Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
+// find, trim, join), in vm_text.cpp: on its operands in place, as builtin_in_place.
+Value text_builtin(const ir::Instruction& instruction, Value* operands);
 
 // The list methods insert, remove_at, clear, contains, index_of and every
 // Dictionary operation (vector_insert to dictionary_key_at), in
-// vm_collections.cpp: pops the arguments and returns the result.
+// vm_collections.cpp: on its operands in place, as builtin_in_place. The vector form
+// pops its operands from `stack` and returns the result (in vm_frames.cpp).
+Value collection_builtin(const ir::Instruction& instruction, Value* operands);
 Value collection_builtin(const ir::Instruction& instruction, std::vector<Value>& stack);
 
 // `d[key]` as a place: the value stored under `key` (a key or the address of

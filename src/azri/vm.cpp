@@ -3,19 +3,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
-#include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "azri/vm_internal.hpp"
 
-// The execution engine: frames, locals and destruction, calls, contracts, the panic
-// report and the ir-level semantics of every instruction the run loop
-// (vm_decode.cpp) does not run itself. values_equal and values_less are in
-// vm_decode.cpp; the host built-ins (streams, files, args, panic, exit, stdin) in
-// vm_files.cpp.
+// The execution engine: locals, contracts, run_module and run_test_case, and the
+// ir-level semantics of every instruction the run loop (vm_decode.cpp) does not run
+// itself. Frames, calls, returns, destruction and the panic report are in
+// vm_frames.cpp; values_equal and values_less in vm_decode.cpp; the host built-ins
+// (streams, files, args, panic, exit, stdin) in vm_files.cpp.
 namespace azri {
 
 namespace {
@@ -26,8 +25,7 @@ using Kind = Value::Kind;
 using ir::Builtin;
 using ir::Op;
 
-constexpr std::size_t kMaxFrames = 10000;  // reference §6.1
-constexpr int kPanicExit = 4;              // reference §8.2
+constexpr int kPanicExit = 4;  // reference §8.2
 
 Value& target_of(const Value& address) {
     if (address.kind() != Kind::address || address.target() == nullptr) {
@@ -215,50 +213,9 @@ int exit_code_of(const Value& code) {
 
 }  // namespace
 
-// The Machine (vm_internal.hpp): execute and the run loop are in vm_decode.cpp.
+// The Machine (vm_internal.hpp): execute and the run loop are in vm_decode.cpp, the
+// calls, returns, destruction and the panic report in vm_frames.cpp.
 namespace vm_detail {
-
-Diagnostic Machine::report(const vm_detail::Panic& panic) {
-    out_.flush();
-    Diagnostic diagnostic{panic.code, Severity::panic, panic.message, panic.span, {}, std::nullopt};
-    // The spans of a frame index the source of its function: in a linked program
-    // (modules M1-3) the module file that holds it (ir::Function::file).
-    std::vector<SourceFile> files;
-    files.reserve(module_.files.size() + 1);
-    for (std::uint32_t index = 0; index <= module_.files.size(); ++index) {
-        files.emplace_back(ir::file_path(module_, index), ir::file_text(module_, index));
-    }
-    const auto source_of = [&](std::size_t depth) -> const SourceFile& {
-        return depth == 0 ? files.front() : files[frames_[depth - 1]->function->file];
-    };
-    const SourceFile& file = source_of(frames_.size());
-    if (hooks_.json_panic) {
-        // One object, one line: the call stack is its notes, innermost first, one
-        // `at <function>` note per frame, the same frames and spans as the text report.
-        Diagnostic json = diagnostic;
-        for (std::size_t depth = frames_.size(); depth > 0; --depth) {
-            const Span where = depth == frames_.size() ? panic.span : frames_[depth]->call_span;
-            const SourceFile& frame_file = source_of(depth);
-            json.notes.push_back(Note{"at " + frames_[depth - 1]->function->name, where,
-                                      &frame_file == &file ? nullptr : &frame_file});
-        }
-        err_ << render_json(file, {json});
-        err_.flush();
-        return diagnostic;
-    }
-    std::string text = render_text(file, {diagnostic});
-    // Innermost first: the panic site, then each caller at its call site.
-    for (std::size_t depth = frames_.size(); depth > 0; --depth) {
-        const Span where = depth == frames_.size() ? panic.span : frames_[depth]->call_span;
-        const SourceFile& frame_file = source_of(depth);
-        const LineColumn at = frame_file.location(where.start);
-        text += "  at " + frames_[depth - 1]->function->name + " " + frame_file.path() + ":" +
-                std::to_string(at.line) + ":" + std::to_string(at.column) + "\n";
-    }
-    err_ << text;
-    err_.flush();
-    return diagnostic;
-}
 
 void Machine::step(const ir::Instruction& in) {
     switch (in.op) {
@@ -331,13 +288,13 @@ void Machine::step(const ir::Instruction& in) {
             if (in.builtin >= Builtin::print) {
                 return host_builtin(in);  // pops through pop() and top(): frame-bounded
             }
-            // run_builtin pops stack_ itself, so its operands are counted against this
-            // frame's base first: it never takes a caller's operand (VM-10). A verified
-            // function's built-ins were counted at decode (kVerifiedBuiltin).
+            // The built-in reads its operands where they lie, so they are counted against
+            // this frame's base first: it never takes a caller's operand (VM-10). A
+            // verified function's built-ins were counted at decode (kVerifiedBuiltin).
             if (stack_.size() < frame().stack_base + vm_detail::builtin_operands(in.builtin)) {
                 vm_detail::builtin_underflow(in.builtin);
             }
-            return vm_detail::run_builtin(in, stack_, module_);
+            return value_builtin(in);
         case Op::ret:
             return ret();
     }
@@ -358,7 +315,7 @@ void Machine::local_op(const ir::Instruction& in) {
             }
             return;
         case Op::bind_local:
-            if (std::find(current.live.begin(), current.live.end(), in.a) != current.live.end()) {
+            if (current.live.contains(in.a)) {
                 fault("local bound twice in one scope");
             }
             slot = pop();
@@ -382,7 +339,7 @@ void Machine::local_op(const ir::Instruction& in) {
 // (vm_decode.cpp).
 void Machine::store_local(Frame& current, std::uint32_t slot) {
     Value value = pop();
-    if (std::find(current.live.begin(), current.live.end(), slot) != current.live.end()) {
+    if (current.live.contains(slot)) {
         destroy(current, slot);  // §6.1 step 3: the old value goes first
     }
     current.locals[slot] = std::move(value);
@@ -411,13 +368,13 @@ void Machine::place_op(const ir::Instruction& in) {
     switch (in.op) {
         case Op::addr_field: {
             const Frame& current = frame();
-            const auto use = static_cast<AddressUse>(current.code[current.pc - 1].target);
+            const auto use = static_cast<AddressUse>(current.code()[current.pc - 1].target);
             Value* place = field_place(target_of(pop()), in.a, use);
             return push(vm_detail::make_address(place));
         }
         case Op::addr_index: {
             const Frame& current = frame();
-            const auto use = static_cast<AddressUse>(current.code[current.pc - 1].target);
+            const auto use = static_cast<AddressUse>(current.code()[current.pc - 1].target);
             const Value index = pop();
             Value* place = element_place(target_of(pop()), index, in.span, use);
             return push(vm_detail::make_address(place));
@@ -528,9 +485,9 @@ void Machine::aggregate_op(const ir::Instruction& in) {
                 fault("make_struct without its fields");
             }
             // The fields move straight from the stack into the struct's cell.
-            const auto first = stack_.end() - static_cast<std::ptrdiff_t>(in.a);
-            Value made = vm_detail::make_aggregate_from(0, std::span<Value>(first, stack_.end()));
-            stack_.erase(first, stack_.end());
+            Value* const first = stack_.last(in.a);
+            Value made = vm_detail::make_aggregate_from(0, std::span<Value>(first, in.a));
+            stack_.drop(in.a);  // the moved-from units
             return push(std::move(made));
         }
         case Op::make_variant:
@@ -564,158 +521,6 @@ void Machine::aggregate_op(const ir::Instruction& in) {
         default:
             fault("not an aggregate operation");
     }
-}
-
-void Machine::call(const ir::Instruction& in) {
-    if (frames_.size() >= kMaxFrames) {
-        vm_detail::raise_panic("AZ-P0009", in.span);
-    }
-    enter(in.a, in.span);
-}
-
-// call at a call site the verifier counted (kVerifiedCall, VM-10): the depth limit as
-// call checks it, then enter_frame without the argument count, which the verifier
-// proved at this site (at least the callee's param_count operands in this frame).
-void Machine::call_verified(const Decoded& in) {
-    if (frames_.size() >= kMaxFrames) {
-        vm_detail::raise_panic("AZ-P0009", in.source->span);
-    }
-    enter_frame(decoded(in.a), in.source->span);
-}
-
-// The checked entry (execute, and a call site of an unverified function): faults
-// unless the operand stack holds the callee's arguments above the caller's base.
-void Machine::enter(std::uint32_t index, Span call_span) {
-    const FunctionInfo& info = decoded(index);
-    const std::size_t floor = frames_.empty() ? 0 : frame().stack_base;
-    if (stack_.size() < floor + info.params) {
-        fault("call without its arguments");
-    }
-    enter_frame(info, call_span);
-}
-
-// Binds the arguments to fresh parameters (§6.1); requires checks follow in code.
-// The Frame is the pooled one of the new depth and the locals are the callee's own
-// slots on top of the LocalStack, all unit already: a warm enter allocates nothing
-// and writes nothing beyond the callee's locals. The arguments move from the operand
-// stack into the first slots: they cannot stay where they are, because stack_ is a
-// vector that reallocates as it grows (and run_builtin works on it), while a local's
-// address must stay valid for the whole call. The function's code and constants are
-// one load once it was decoded on its first enter in the run (decode_first); the
-// moved flags are reset only when on_destroy is set (track_moved_, VM-10). Last,
-// stack_ gets room for the function's max_depth operands above the new base (0 unless
-// its verified codes run): one capacity test per call instead of one per push, and
-// stack_ never shrinks, so the room holds until the frame returns. It at least
-// doubles, so a deep recursion reallocates a logarithmic number of times.
-void Machine::enter_frame(const FunctionInfo& info, Span call_span) {
-    if (frames_.size() == frame_pool_.size()) {
-        frame_pool_.push_back(std::make_unique<Frame>());
-    }
-    Frame& next = *frame_pool_[frames_.size()];
-    next.function = info.function;
-    next.code = info.code;
-    next.pc = 0;
-    next.local_count = info.locals;
-    next.call_span = call_span;
-    const LocalStack::Region region = locals_.take(info.locals, next.mark);
-    next.locals = region.locals;
-    next.live.reset(region.live);
-    if (track_moved_) {
-        next.moved.reset(info.locals);
-    }
-    next.scopes.clear();  // a return inside a block leaves its scopes open
-    const std::size_t first = stack_.size() - info.params;
-    for (std::uint32_t i = 0; i < info.params; ++i) {
-        vm_detail::overwrite(next.locals[i], std::move(stack_[first + i]));  // a unit slot
-        next.live.push_back(i);
-    }
-    stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(first), stack_.end());
-    const std::size_t room = first + info.max_depth;
-    if (stack_.capacity() < room) [[unlikely]] {
-        stack_.reserve(std::max(room, 2 * stack_.capacity()));
-    }
-    next.stack_base = first;
-    frames_.push_back(&next);
-}
-
-void Machine::ret() {
-    leave(pop());
-}
-
-// The ensures checks already ran in code; now every live local goes (§6.5). Only an
-// on_destroy hook observes that, so only then does each live local go through
-// destroy, newest first; either way give destroys every value of the frame's slots,
-// the ones never bound (store_local) too. The Frame stays in frame_pool_ for the
-// next call at its depth; reusing it and its slots is safe only because it already
-// returned: no address into its locals can outlive the call (AZ-E0606: no call
-// result holds a reference). `result` is the popped operand: ret pops it with the
-// underflow test, kVerifiedRet without (VM-10).
-void Machine::leave(Value result) {
-    Frame& current = frame();
-    if (track_moved_) {  // on_destroy is set
-        destroy_from(current, 0);
-    }
-    stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(current.stack_base), stack_.end());
-    locals_.give(current.locals, current.local_count, current.mark);
-    frames_.pop_back();
-    if (frames_.empty()) {
-        finished_ = std::move(result);
-    } else {
-        push(std::move(result));
-    }
-}
-
-// The event decides on the moved flag, which exists only with on_destroy set.
-void Machine::destroy(Frame& current, std::uint32_t slot) {
-    if (track_moved_ && !current.moved.test(slot)) {
-        hooks_.on_destroy(
-            DestroyEvent{current.function->name, current.function->locals[slot].name});
-    }
-    current.locals[slot] = Value{};
-    if (track_moved_) {
-        current.moved.set(slot, false);
-    }
-}
-
-// Destroys the locals bound since live index `first`, newest first (§6.5).
-void Machine::destroy_from(Frame& current, std::size_t first) {
-    while (current.live.size() > first) {
-        const std::uint32_t slot = current.live.back();
-        current.live.pop_back();
-        destroy(current, slot);
-    }
-}
-
-// The next chunk becomes the top of the stack, with room for `count` slots. No frame
-// holds a slot of it, so a chunk too small for `count` is remade; its values are all
-// unit, so dropping them destroys nothing.
-void LocalStack::open(std::size_t count) {
-    if (next_ == chunks_.size()) {
-        chunks_.emplace_back();
-    }
-    Chunk& chunk = chunks_[next_];
-    if (chunk.size < count) {
-        const std::size_t size = std::max(kChunkSlots, count);
-        chunk = Chunk{std::make_unique<Value[]>(size), std::make_unique<std::uint32_t[]>(size),
-                      size};
-    }
-    use(next_ + 1);
-    used_ = 0;
-}
-
-// The first `next` chunks are in use, the last of them on top.
-void LocalStack::use(std::size_t next) {
-    next_ = next;
-    if (next == 0) {
-        values_ = nullptr;
-        live_ = nullptr;
-        size_ = 0;
-        return;
-    }
-    Chunk& chunk = chunks_[next - 1];
-    values_ = chunk.values.get();
-    live_ = chunk.live.get();
-    size_ = chunk.size;
 }
 
 }  // namespace vm_detail

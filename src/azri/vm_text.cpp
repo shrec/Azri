@@ -19,15 +19,6 @@ using ir::Num;
 
 constexpr std::string_view kEmptySeparator = "AZ-P0011";
 
-Value pop(std::vector<Value>& stack) {
-    if (stack.empty()) {
-        fault("a text built-in without its operands");
-    }
-    Value out = std::move(stack.back());
-    stack.pop_back();
-    return out;
-}
-
 // ASCII space, tab, CR and LF only.
 bool is_blank(char byte) {
     return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
@@ -116,13 +107,14 @@ Value find(const std::string& text, const std::string& part) {
 
 }  // namespace
 
-Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack) {
+// The operands where they lie (vm.hpp builtin_in_place): trim moves its receiver out
+// of its slot, the others read both operands in place.
+Value text_builtin(const ir::Instruction& instruction, Value* operands) {
     if (instruction.builtin == Builtin::string_trim) {
-        return trim(pop(stack));
+        return trim(std::move(operands[0]));
     }
-    const Value argument = pop(stack);
-    const Value receiver = pop(stack);
-    const std::string& other = view(argument).text();
+    const Value& receiver = operands[0];
+    const std::string& other = view(operands[1]).text();
     if (instruction.builtin == Builtin::vector_join) {
         return join(view(receiver), other);
     }

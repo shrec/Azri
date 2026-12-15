@@ -15,7 +15,7 @@
 // instructions) and the Machine's two run loops, each one flat switch over the compact
 // opcodes. The uncounted loop keeps its dispatch state in registers and runs the
 // operators, store_local and the fused instructions through the kernels of
-// vm_internal.hpp, Int64 inline per operator (VM-8), which fall back to the generic
+// vm_decode.hpp, Int64 inline per operator (VM-8), which fall back to the generic
 // helpers; a verified function's codes run without the checks the verifier proved
 // (VM-10). The counted loop runs the generic helpers only.
 namespace azri::vm_detail {
@@ -107,8 +107,9 @@ Value constant(const Decoded& in) {
                                  : make_signed(in.num, in.imm);
 }
 
-[[noreturn]] void ran_past(const Frame& current) {
-    fault("function '" + current.function->name + "' ran past its last instruction");
+// Cold and never inlined (VM-15): the kTrap case keeps one call it never takes.
+[[noreturn, gnu::noinline, gnu::cold]] void ran_past(const Frame& current) {
+    fault("function '" + current.function().name + "' ran past its last instruction");
 }
 
 // x CMP y for a fused branch (VM-8): two Int64 inline; anything else through
@@ -140,7 +141,7 @@ template <Op kOp>
 }  // namespace
 
 Value Machine::execute(std::uint32_t function) {
-    enter(function, Span{0, 0});
+    enter(function, nullptr);  // the entry frame has no call site
     if (fuse_) {
         run<false>();
     } else {
@@ -157,16 +158,16 @@ Value Machine::execute(std::uint32_t function) {
 // instruction that would pass it), then the step and its flow record. The code is
 // decoded without fusion here, so a step is one ir instruction.
 void Machine::count(const Frame& current) {
-    const Decoded& in = current.code[current.pc];
+    const Decoded& in = current.code()[current.pc];
     if (in.code == kTrap) {
         ran_past(current);
     }
     if (hooks_.step_limit != 0 && steps_ == hooks_.step_limit) {
-        raise_panic("AZ-P0010", in.source->span);  // the next one would pass the limit
+        panic_at("AZ-P0010", in.source->span);  // the next one would pass the limit
     }
     ++steps_;
     if (hooks_.flow != nullptr) {
-        hooks_.flow->record(*current.function, frames_.size(), *in.source);
+        hooks_.flow->record(current.function(), depth_, *in.source);
     }
 }
 
@@ -175,13 +176,14 @@ void Machine::count(const Frame& current) {
 // exactly what load_local; push_int; OP did. Fast path: fast_compare, or fast_arith
 // writing a new stack slot. Fallback: compare (inside fast_compare) or apply_binary,
 // so a panic carries the operator's span; a panic ends the run, so the unit slot it
-// leaves is never read.
+// leaves is never read. `left` is a local's slot, never an operand, so a push that
+// grows the operand stack leaves it valid.
 void Machine::local_const_op(const Value& left, const Decoded& in) {
     const Value right = constant(in);
     if (is_comparison(in.op)) {
-        stack_.push_back(make_bool(fast_compare(in.op, left, right)));
+        stack_.push(make_bool(fast_compare(in.op, left, right)));
     } else {
-        stack_.emplace_back();  // the result's slot
+        stack_.push(Value{});  // the result's slot
         if (!fast_arith(in.op, left, right, stack_.back())) {
             stack_.back() = apply_binary(*in.source, left, right);
         }
@@ -195,9 +197,9 @@ void Machine::local_const_op(const Value& left, const Decoded& in) {
 // checked false: the verifier counted the operands (VM-10).
 void Machine::arith_in_place(const Frame& current, const Decoded& in, bool checked) {
     if (!checked || has_operands(current, 2)) {
-        Value& left = stack_[stack_.size() - 2];
+        Value& left = stack_.below(1);
         if (fast_arith(in.op, left, stack_.back(), left)) {
-            stack_.pop_back();
+            stack_.drop_scalar();  // r is a number of l's kind: no cell
             return;
         }
     }
@@ -211,9 +213,9 @@ void Machine::compare_in_place(const Frame& current, Op op, bool checked) {
     if (checked && !has_operands(current, 2)) {
         return comparison(op);
     }
-    Value& left = stack_[stack_.size() - 2];
+    Value& left = stack_.below(1);
     const bool result = fast_compare(op, left, stack_.back());
-    stack_.pop_back();
+    stack_.drop(1);
     overwrite(left, make_bool(result));
 }
 
@@ -227,8 +229,7 @@ void Machine::assign_local(Frame& current, std::uint32_t slot) {
     if (!has_operands(current, 1)) {
         return store_local(current, slot);
     }
-    overwrite(current.locals[slot], std::move(stack_.back()));
-    stack_.pop_back();
+    overwrite(current.locals[slot], stack_.pop());
 }
 
 // local = left OP right for kLocalConstStore and kLocalsStore, the local in
@@ -246,14 +247,14 @@ void Machine::op_into_local(Frame& current, const Decoded& in, const Value& left
 }
 
 // [l, r] OP; store_local y (kOpStore, y in in.target): op_into_local on the two
-// operands, which the fast path then drops. Fallback: binary and store_local on the
-// untouched stack. The operands are counted only when `checked`.
+// operands, which the fast path then drops (numbers of one kind: no cell). Fallback:
+// binary and store_local on the untouched stack. The operands are counted only when
+// `checked`.
 void Machine::op_store(Frame& current, const Decoded& in, bool checked) {
-    const std::size_t size = stack_.size();
     if (fast_store_ && (!checked || has_operands(current, 2)) &&
-        fast_arith(in.op, stack_[size - 2], stack_[size - 1], current.locals[in.target])) {
-        stack_.pop_back();
-        stack_.pop_back();
+        fast_arith(in.op, stack_.below(1), stack_.back(), current.locals[in.target])) {
+        stack_.drop_scalar();
+        stack_.drop_scalar();
     } else {
         binary(*in.source);
         store_local(current, in.target);
@@ -261,25 +262,25 @@ void Machine::op_store(Frame& current, const Decoded& in, bool checked) {
 }
 
 // [l, r] -> [l OP r] or [l CMP r] for a plain operator (VM-8). Two Int64 inline: the
-// result goes over l by the raw store (l is an Int64, so it owns no cell) and r is
-// dropped. Anything else, or a declined kernel: arith_in_place or compare_in_place.
-// kChecked: an unverified function's code, which counts its operands first.
+// result goes over l by the raw store (l is an Int64, so it owns no cell) and r, an
+// Int64 too, is dropped without a destructor. Anything else, or a declined kernel:
+// arith_in_place or compare_in_place. kChecked: an unverified function's code, which
+// counts its operands first.
 template <Op kOp, bool kChecked>
 inline void Machine::hot_stack(const Frame& current, [[maybe_unused]] const Decoded& in) {
-    const std::size_t size = stack_.size();
-    if ((!kChecked || has_operands(current, 2)) && is_int64(stack_[size - 2]) &&
-        is_int64(stack_[size - 1])) {
-        Value& left = stack_[size - 2];
-        const std::int64_t right = stack_[size - 1].integer();
+    if ((!kChecked || has_operands(current, 2)) && is_int64(stack_.below(1)) &&
+        is_int64(stack_.back())) {
+        Value& left = stack_.below(1);
+        const std::int64_t right = stack_.back().integer();
         if constexpr (is_comparison(kOp)) {
-            overwrite(left, make_bool(int64_compare<kOp>(left.integer(), right)));
-            stack_.pop_back();
+            overwrite_scalar(left, make_bool(int64_compare<kOp>(left.integer(), right)));
+            stack_.drop_scalar();
             return;
         } else {
             std::int64_t result = 0;
             if (int64_arith<kOp>(left.integer(), right, result)) {
-                overwrite(left, make_signed(Num::int64, result));
-                stack_.pop_back();
+                overwrite_scalar(left, make_signed(Num::int64, result));
+                stack_.drop_scalar();
                 return;
             }
         }
@@ -297,12 +298,12 @@ template <Op kOp>
 inline void Machine::hot_const_op(const Value& left, const Decoded& in) {
     if (is_int64(left) && in.num == Num::int64) {
         if constexpr (is_comparison(kOp)) {
-            stack_.push_back(make_bool(int64_compare<kOp>(left.integer(), in.imm)));
+            stack_.push(make_bool(int64_compare<kOp>(left.integer(), in.imm)));
             return;
         } else {
             std::int64_t result = 0;
             if (int64_arith<kOp>(left.integer(), in.imm, result)) {
-                stack_.push_back(make_signed(Num::int64, result));
+                stack_.push(make_signed(Num::int64, result));
                 return;
             }
         }
@@ -312,7 +313,9 @@ inline void Machine::hot_const_op(const Value& left, const Decoded& in) {
 
 // local in.target = left OP right (kLocalConstStore, kLocalsStore; VM-8): two Int64
 // inline by store_int64 while on_destroy is empty (fast_store). Anything else, or a
-// declined kernel: op_into_local, with its panics, faults and destroy events.
+// declined kernel: op_into_local, with its panics, faults and destroy events. No
+// __restrict here: left, right and the target are slots of one frame's locals, and
+// the target may be an operand (i = i + 1).
 template <Op kOp>
 inline void Machine::hot_store(Frame& current, Value* locals, const Decoded& in,
                                const Value& left, const Value& right, bool fast_store) {
@@ -328,13 +331,12 @@ inline void Machine::hot_store(Frame& current, Value* locals, const Decoded& in,
 template <Op kOp, bool kChecked>
 inline void Machine::hot_op_store(Frame& current, Value* locals, const Decoded& in,
                                   bool fast_store) {
-    const std::size_t size = stack_.size();
-    if (fast_store && (!kChecked || has_operands(current, 2)) && is_int64(stack_[size - 2]) &&
-        is_int64(stack_[size - 1]) &&
-        store_int64<kOp>(locals, in.target, stack_[size - 2].integer(),
-                         stack_[size - 1].integer())) {
-        stack_.pop_back();
-        stack_.pop_back();
+    if (fast_store && (!kChecked || has_operands(current, 2)) && is_int64(stack_.below(1)) &&
+        is_int64(stack_.back()) &&
+        store_int64<kOp>(locals, in.target, stack_.below(1).integer(),
+                         stack_.back().integer())) {
+        stack_.drop_scalar();
+        stack_.drop_scalar();
         return;
     }
     op_store(current, in, kChecked);
@@ -342,15 +344,16 @@ inline void Machine::hot_op_store(Frame& current, Value* locals, const Decoded& 
 
 // The Int64 codes of a verified function (VM-10): every operand they read was proven
 // Int64 at this pc (vm_verify.hpp), so proven_int64 reads it without a kind test and
-// a popped one goes without ~Value (drop_scalar). Only the kernel's overflow and
-// division checks stay; where they decline, the generic helper on the untouched
-// operands raises the panic at the operator's span, as the checked codes do.
+// a popped one goes without a destructor (OperandStack::drop_scalar). Only the
+// kernel's overflow and division checks stay; where they decline, the generic helper
+// on the untouched operands raises the panic at the operator's span, as the checked
+// codes do.
 
 // [l, r] -> [l OP r] or [l CMP r], l and r proven Int64.
 template <Op kOp>
 inline void Machine::int64_stack([[maybe_unused]] const Frame& current,
                                  [[maybe_unused]] const Decoded& in) {
-    Value& left = stack_[stack_.size() - 2];
+    Value& left = stack_.below(1);
     const std::int64_t a = proven_int64(left);
     const std::int64_t b = proven_int64(stack_.back());
     if constexpr (is_comparison(kOp)) {
@@ -362,22 +365,22 @@ inline void Machine::int64_stack([[maybe_unused]] const Frame& current,
         }
         overwrite_scalar(left, make_signed(Num::int64, result));
     }
-    drop_scalar();
+    stack_.drop_scalar();
 }
 
 // x OP k, x proven Int64 and k an Int64 constant: the result pushed into the room
-// enter_frame reserved.
+// enter_frame reserved, without a capacity test.
 template <Op kOp>
 inline void Machine::int64_const_op(const Value& left, const Decoded& in) {
     const std::int64_t a = proven_int64(left);
     if constexpr (is_comparison(kOp)) {
-        push_reserved(make_bool(int64_compare<kOp>(a, in.imm)));
+        stack_.push_unchecked(make_bool(int64_compare<kOp>(a, in.imm)));
     } else {
         std::int64_t result = 0;
         if (!int64_arith<kOp>(a, in.imm, result)) [[unlikely]] {
             return local_const_op(left, in);  // panics
         }
-        push_reserved(make_signed(Num::int64, result));
+        stack_.push_unchecked(make_signed(Num::int64, result));
     }
 }
 
@@ -395,13 +398,12 @@ inline void Machine::int64_store(Frame& current, Value* locals, const Decoded& i
 // [l, r] OP; store_local y, l and r proven Int64: both dropped after the store.
 template <Op kOp>
 inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded& in) {
-    const std::size_t size = stack_.size();
-    if (!store_int64<kOp>(locals, in.target, proven_int64(stack_[size - 2]),
-                          proven_int64(stack_[size - 1]))) [[unlikely]] {
+    if (!store_int64<kOp>(locals, in.target, proven_int64(stack_.below(1)),
+                          proven_int64(stack_.back()))) [[unlikely]] {
         return op_store(current, in, false);  // panics
     }
-    drop_scalar();
-    drop_scalar();
+    stack_.drop_scalar();
+    stack_.drop_scalar();
 }
 
 // The counted loop (RunHooks::step_limit or RunHooks::flow set), as before VM-8: the
@@ -414,7 +416,7 @@ template <>
 void Machine::run<true>() {
     for (;;) {
         Frame& current = frame();
-        const Decoded& in = current.code[current.pc];
+        const Decoded& in = current.code()[current.pc];
         count(current);
         ++current.pc;
         switch (in.code) {
@@ -428,7 +430,7 @@ void Machine::run<true>() {
                 push(constant(in));
                 break;
             case code_of(Op::load_local):
-                stack_.push_back(current.locals[in.a]);  // one copy, no temporary
+                stack_.push(current.locals[in.a]);  // one copy, no temporary
                 break;
             case code_of(Op::store_local):
                 store_local(current, in.a);
@@ -469,7 +471,7 @@ void Machine::run<true>() {
                 break;
             case code_of(Op::ret):
                 ret();
-                if (frames_.empty()) {
+                if (depth_ == 0) {
                     return;
                 }
                 break;
@@ -582,16 +584,23 @@ void Machine::run<true>() {
 // reserved, the others run store_local, jump_if_false, call, ret and a value-level
 // call_builtin without the operand count the verifier proved.
 //
+// What it calls is explicit (VM-15): the operand stack's members, Value's copy, move
+// and destructor, call_verified, enter_frame, leave_verified and value_builtin are
+// forced inline; its other calls go to the cold paths (fault, panic_at, growth,
+// decode_first, the on_destroy path), the cell work (copy_cell, release_cell), the
+// generic fallbacks (all [[gnu::noinline]]), step, builtin_in_place and the checked call
+// and ret. No handler calls a std::vector member.
+//
 // Where that state meets the Frame, every place:
 // - save (Frame::pc = ip - code): before call (ret resumes the caller there), before
 //   step (expect and every cold instruction; and_then, or_else and branch_tag set
 //   pc), and in the catch below on every panic, fault or exit that leaves the loop,
 //   so the Frame is current before report() runs.
-// - reload (all four from frame()): after call (the callee, at pc 0), after a ret
-//   that leaves a frame (the caller, at the pc saved at its call) and after step.
+// - reload (all four from top_): after call (the callee, at pc 0), after a ret that
+//   leaves a frame (the caller, at the pc saved at its call) and after step.
 // Nothing else reads Frame::pc or pushes a frame: report() reads each frame's
-// function and call_span; the fallbacks (fast_arith, fast_compare, apply_binary,
-// binary, comparison, store_local, destroy) and run_builtin work on values and the
+// function and call site; the fallbacks (fast_arith, fast_compare, apply_binary,
+// binary, comparison, store_local, destroy) and the built-ins work on values and the
 // operand stack; only enter_frame, from call and call_verified, pushes a frame.
 template <>
 void Machine::run<false>() {
@@ -601,8 +610,8 @@ void Machine::run<false>() {
     Value* locals = nullptr;
     const bool fast_store = fast_store_;
     const auto reload = [&] {
-        current = &frame();
-        code = current->code;
+        current = top_;
+        code = current->code();
         ip = code + current->pc;
         locals = current->locals;
     };
@@ -613,22 +622,22 @@ void Machine::run<false>() {
             const Decoded& in = *ip++;
             switch (in.code) {
                 case code_of(Op::push_unit):
-                    push(make_unit());
+                    stack_.push(make_unit());
                     break;
                 case code_of(Op::push_bool):
-                    push(make_bool(in.imm != 0));
+                    stack_.push(make_bool(in.imm != 0));
                     break;
                 case code_of(Op::push_int):
-                    push(constant(in));
+                    stack_.push(constant(in));
                     break;
                 case kVerifiedPushInt:
-                    push_reserved(constant(in));
+                    stack_.push_unchecked(constant(in));
                     break;
                 case code_of(Op::load_local):
-                    stack_.push_back(locals[in.a]);  // one copy, no temporary
+                    stack_.push(locals[in.a]);  // one copy, no temporary
                     break;
                 case kVerifiedLoad:
-                    push_reserved(locals[in.a]);  // one copy, no temporary
+                    stack_.push_unchecked(locals[in.a]);  // one copy, no temporary
                     break;
                 case code_of(Op::store_local):
                     if (fast_store) {
@@ -638,8 +647,7 @@ void Machine::run<false>() {
                     }
                     break;
                 case kVerifiedStore:  // assign_local without the operand count
-                    overwrite(locals[in.a], std::move(stack_.back()));
-                    stack_.pop_back();
+                    overwrite(locals[in.a], stack_.pop());
                     break;
                 case code_of(Op::pop):
                     pop();
@@ -681,20 +689,20 @@ void Machine::run<false>() {
                     break;
                 case code_of(Op::ret):
                     ret();
-                    if (frames_.empty()) {
+                    if (depth_ == 0) {
                         return;
                     }
                     reload();
                     break;
-                case kVerifiedRet:  // ret without the operand count
-                    leave(take());
-                    if (frames_.empty()) {
+                case kVerifiedRet:  // the result is the only operand: it stays in place
+                    leave_verified();
+                    if (depth_ == 0) {
                         return;
                     }
                     reload();
                     break;
                 case kVerifiedBuiltin:  // a value-level built-in: no frame changes
-                    run_builtin(*in.source, stack_, module_);
+                    value_builtin(*in.source);
                     break;
                 case code_of(Op::expect):
                     save();

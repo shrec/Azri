@@ -52,8 +52,10 @@
 // arguments come back unchanged, verified callee or not. That holds because no
 // instruction of any frame reaches below its own stack_base: a verified function's
 // are proven here, and an unverified function's are checked at run time, a
-// value-level built-in's (run_builtin pops the whole stack_) by Machine::step against
-// builtin_operands before it runs, with the underflow fault its own pop raises.
+// value-level built-in's (Machine::value_builtin takes its operands without a test) by
+// Machine::step against builtin_operands before it runs, with the underflow fault its
+// own pop raises. A ret the verifier proves holds only the result (depth 1) becomes
+// kVerifiedRet, whose return leaves the result where it lies (VM-15).
 namespace azri::vm_detail {
 
 enum class StaticKind : std::uint8_t { unknown, int64, float64, boolean };

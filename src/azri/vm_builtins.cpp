@@ -249,15 +249,6 @@ Value settle(Outcome outcome, Span span) {
     raise_panic(outcome.status == Status::shift_range ? kShiftRange : kOverflow, span);
 }
 
-Value pop(std::vector<Value>& stack) {
-    if (stack.empty()) {
-        fault("operand stack underflow in a built-in");
-    }
-    Value value = std::move(stack.back());
-    stack.pop_back();
-    return value;
-}
-
 std::string to_text(const Value& value) {
     switch (value.kind()) {
         case Kind::int32:
@@ -370,39 +361,32 @@ Value option_of(Outcome outcome) {
     return outcome.status == Status::ok ? make_some(std::move(outcome.value)) : make_none();
 }
 
-Value numeric_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
+// Every operand is read where it lies (vm.hpp builtin_in_place), none is changed.
+Value numeric_builtin(const ir::Instruction& in, const Value* operands) {
     switch (in.builtin) {
         case Builtin::checked_add:
         case Builtin::checked_sub:
         case Builtin::checked_mul:
         case Builtin::checked_div:
-        case Builtin::checked_rem: {
-            const Value right = pop(stack);
-            const Value left = pop(stack);
-            return option_of(exact_binary(arithmetic_of(in.builtin), view(left), view(right)));
-        }
+        case Builtin::checked_rem:
+            return option_of(exact_binary(arithmetic_of(in.builtin), view(operands[0]),
+                                          view(operands[1])));
         case Builtin::wrapping_add:
         case Builtin::wrapping_sub:
-        case Builtin::wrapping_mul: {
-            const Value right = pop(stack);
-            const Value left = pop(stack);
-            return wrapping_binary(arithmetic_of(in.builtin), view(left), view(right));
-        }
-        case Builtin::checked_neg: {
-            const Value operand = pop(stack);
-            return option_of(negate_exact(view(operand)));
-        }
+        case Builtin::wrapping_mul:
+            return wrapping_binary(arithmetic_of(in.builtin), view(operands[0]),
+                                   view(operands[1]));
+        case Builtin::checked_neg:
+            return option_of(negate_exact(view(operands[0])));
         case Builtin::wrapping_neg: {
-            const Value operand = pop(stack);
-            const Value& value = view(operand);
+            const Value& value = view(operands[0]);
             require_same_integer(value, value);
             return from_bits(value.kind(), std::uint64_t{0} - bits_of(value));
         }
         case Builtin::is_ascii_digit:
         case Builtin::is_ascii_letter:
         case Builtin::is_ascii_space: {
-            const Value operand = pop(stack);
-            const std::int64_t byte = view(operand).integer();
+            const std::int64_t byte = view(operands[0]).integer();
             if (in.builtin == Builtin::is_ascii_digit) {
                 return make_bool(byte >= 48 && byte <= 57);
             }
@@ -412,7 +396,7 @@ Value numeric_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
             return make_bool(byte == 32 || byte == 9 || byte == 13 || byte == 10);
         }
         default:
-            return conversion_builtin(in, pop(stack));
+            return conversion_builtin(in, operands[0]);
     }
 }
 
@@ -553,28 +537,21 @@ Value concat(Value receiver, const Value& other) {
     return make_text(head.text(), tail);
 }
 
-Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
+// slice and concat move their receiver out of its slot (in place where it is
+// unshared); the others read their operands where they lie.
+Value string_builtin(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
-        case Builtin::string_slice: {
-            const Value end = pop(stack);
-            const Value start = pop(stack);
-            Value text = pop(stack);
-            return slice(std::move(text), start.integer(), end.integer(), in.span);
-        }
-        case Builtin::string_byte_at: {
-            const Value index = pop(stack);
-            const Value text = pop(stack);
-            return byte_at(view(text).text(), index.integer(), in.span);
-        }
-        case Builtin::string_concat: {
-            const Value other = pop(stack);
-            Value text = pop(stack);
-            return concat(std::move(text), other);
-        }
+        case Builtin::string_slice:
+            return slice(std::move(operands[0]), operands[1].integer(), operands[2].integer(),
+                         in.span);
+        case Builtin::string_byte_at:
+            return byte_at(view(operands[0]).text(), operands[1].integer(), in.span);
+        case Builtin::string_concat:
+            return concat(std::move(operands[0]), operands[1]);
         default:
             break;
     }
-    const Value operand = pop(stack);
+    const Value& operand = operands[0];
     const std::string& text = view(operand).text();
     switch (in.builtin) {
         case Builtin::string_length:
@@ -607,19 +584,15 @@ std::string_view variant_name(const ir::Module& module, std::uint32_t decl, std:
     return declaration.variants[tag];
 }
 
-Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
-                        const ir::Module& module) {
+Value container_builtin(const ir::Instruction& in, Value* operands, const ir::Module& module) {
     switch (in.builtin) {
         case Builtin::vector_empty:
             return make_vector({});
-        case Builtin::vector_push: {
-            Value element = pop(stack);
-            vector_place(pop(stack)).items_mut().push_back(std::move(element));
+        case Builtin::vector_push:
+            vector_place(operands[0]).items_mut().push_back(std::move(operands[1]));
             return make_unit();
-        }
         case Builtin::vector_pop: {
-            const Value address = pop(stack);
-            Value& vector = vector_place(address);
+            Value& vector = vector_place(operands[0]);
             if (vector.items().empty()) {
                 return make_none();
             }
@@ -629,8 +602,7 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
             return make_some(std::move(last));
         }
         case Builtin::ok_or: {
-            Value error = pop(stack);
-            Value option = pop(stack);
+            Value option = std::move(operands[0]);  // out of its slot: no count change
             if (option.kind() == Kind::address) {
                 option = Value(view(option));  // an address receiver is read through
             }
@@ -640,13 +612,12 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
                 option.set_tag(ir::kOkTag);
                 return option;
             }
-            return make_single(ir::kErrorTag, std::move(error));
+            return make_single(ir::kErrorTag, std::move(operands[1]));
         }
         default:
             break;
     }
-    const Value operand = pop(stack);
-    const Value& value = view(operand);
+    const Value& value = view(operands[0]);
     switch (in.builtin) {
         case Builtin::vector_length:
             return make_signed(Num::int64, static_cast<std::int64_t>(value.items().size()));
@@ -772,25 +743,27 @@ std::string float_to_string(double value) {
     return std::string(buffer.data(), end);
 }
 
-// Built-ins are grouped by their declaration order in ir::Builtin.
-void run_builtin(const ir::Instruction& instruction, std::vector<Value>& stack,
-                 const ir::Module& module) {
+// Built-ins are grouped by their declaration order in ir::Builtin. Each family reads
+// its operands where they lie (vm.hpp): no copy or relocation out and back (VM-15).
+Value builtin_in_place(const ir::Instruction& instruction, Value* operands,
+                       const ir::Module& module) {
     const Builtin builtin = instruction.builtin;
-    Value result;
     if (builtin <= Builtin::is_ascii_space) {
-        result = numeric_builtin(instruction, stack);
-    } else if (builtin <= Builtin::string_to_float64) {
-        result = string_builtin(instruction, stack);
-    } else if (builtin <= Builtin::string_trim || builtin == Builtin::vector_join) {
-        result = text_builtin(instruction, stack);
-    } else if (builtin <= Builtin::shared_clone) {
-        result = container_builtin(instruction, stack, module);
-    } else if (builtin <= Builtin::dictionary_key_at) {
-        result = collection_builtin(instruction, stack);
-    } else {
-        fault("host built-ins run in the machine");
+        return numeric_builtin(instruction, operands);
     }
-    stack.push_back(std::move(result));
+    if (builtin <= Builtin::string_to_float64) {
+        return string_builtin(instruction, operands);
+    }
+    if (builtin <= Builtin::string_trim || builtin == Builtin::vector_join) {
+        return text_builtin(instruction, operands);
+    }
+    if (builtin <= Builtin::shared_clone) {
+        return container_builtin(instruction, operands, module);
+    }
+    if (builtin <= Builtin::dictionary_key_at) {
+        return collection_builtin(instruction, operands);
+    }
+    fault("host built-ins run in the machine");
 }
 
 }  // namespace azri::vm_detail

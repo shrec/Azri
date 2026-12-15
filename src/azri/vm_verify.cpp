@@ -577,8 +577,8 @@ Code verified_code(const Decoded& in, const FunctionFacts& facts, std::size_t pc
                                                                : kVerifiedBranch;
         case code_of(Op::call):
             return kVerifiedCall;
-        case code_of(Op::ret):
-            return kVerifiedRet;
+        case code_of(Op::ret):  // VM-15: only the result above the base, so it stays put
+            return facts.pcs[pc].operands.size() == 1 ? kVerifiedRet : in.code;
         case code_of(Op::load_local):
             return kVerifiedLoad;
         case code_of(Op::push_int):
