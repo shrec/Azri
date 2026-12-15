@@ -19,7 +19,8 @@
 // `slots` is an open-addressing hash index over the entry positions: linear
 // probing, a power-of-two capacity, at most 3/4 full counting tombstones.
 // Mutating built-ins reach the cell through dictionary_mut(), reading ones
-// through dictionary().
+// through dictionary(); a copy of a dictionary shares its cell until one of
+// them is written (copy on write, the Value class comment in vm_value.hpp).
 //
 // Complexity: a lookup (`d[key]`, contains_key, add, `d[key] = v`, remove) is
 // O(1) on average. `for`, keys() and clear() are O(entries); remove compacts
@@ -28,6 +29,9 @@
 // Compaction and rehashing move entries, so they run only inside the mutating
 // built-ins, which the checker forbids while a `Ref` into the dictionary or a
 // `for` over it is live (AZ-E0607): addresses into it stay valid meanwhile.
+// The cell itself does not move to a clone under such an address either: an
+// address that outlives its instruction (a `for` key, `ref d[k]`, `mut d[k]`)
+// is taken through dictionary_pinned(), and a pinned cell is never shared.
 namespace azri::vm_detail {
 
 namespace {
@@ -265,9 +269,10 @@ Value dictionary_change(const ir::Instruction& in, std::vector<Value>& stack) {
             return make_unit();
         }
         case Builtin::dictionary_key_at: {
-            // The address of a key, for `for` over the dictionary: the write path.
+            // The address of a key, for `for` over the dictionary: it lives as
+            // the loop variable, so the pinned write path (vm_value.hpp).
             const Value position = take(stack);
-            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_mut();
+            DictionaryCell& d = place_of(take(stack), Kind::dictionary).dictionary_pinned();
             if (position.kind() != Kind::int64 || position.integer() < 0 ||
                 static_cast<std::size_t>(position.integer()) >= entry_count(d) ||
                 removed(d, static_cast<std::size_t>(position.integer()))) {

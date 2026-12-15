@@ -25,15 +25,40 @@
 // the empty string, aggregate, vector or dictionary, so an empty one (None, an
 // ExitCode, a payload-less enum, "", List.empty()) does not allocate either.
 //
-// Copying a string, aggregate, vector or dictionary copies its cell (a deep
-// copy); copying a box adds a reference to its cell, so the copy shares the
-// referent, as Own<T> and Shared<T> do. A move takes the payload and leaves unit
-// behind, without allocating.
+// Copy on write. Copying a string, aggregate, vector or dictionary shares its
+// cell and adds one to the cell's reference count; the first write through
+// text_mut(), items_mut() or dictionary_mut() of a value whose cell is shared
+// clones the cell into one that value owns alone, so a copy never observes a
+// later write to the original or the reverse, at any nesting depth (a clone
+// copies the items, which share their own cells in turn). The last release
+// frees the cell. Copying a box adds a reference to its cell as before, so the
+// copy shares the referent, as Own<T> and Shared<T> do; the referent is a
+// Value like any other. A move takes the payload and leaves unit behind,
+// without allocating. The counts are plain integers: the VM is single-threaded
+// (a Machine runs on the thread that calls run_module or run_test_case, and no
+// Value crosses to another thread), so no count is ever touched concurrently.
 //
 // Heap contents have two access paths: text(), items(), dictionary() and
 // boxed() read through const references; text_mut(), items_mut(),
 // dictionary_mut() and boxed_mut() return the references that every write in
-// the VM goes through, so copy-on-write needs to change only this class.
+// the VM goes through, so a cell is unshared before any write reaches it.
+//
+// Addresses into a cell. A Ref or Mut, a `for` variable, a match binder, or the
+// place an assignment's right side is evaluated against, is a Value* into a
+// cell (vm.cpp place_op, unwrap_payload; dictionary_key_at). Reference §5.6
+// "Whole-variable lock" makes a Mut address sound: while a Mut rooted at x is
+// live, any use of x not through it is AZ-E0608, so no copy of x can share the
+// cell meanwhile. A Ref is weaker: while it is live x may still be read, so
+// copied, and `ref`'d (only changes are AZ-E0607), and a `ref` of another part
+// of x reaches the write path, which would move x to a clone while the Ref
+// still points into the old cell, now another value's. So the address is taken
+// through items_pinned() or dictionary_pinned(), which pin the cell: a pinned
+// cell is never shared (copy_cell gives a copy its own clone), so its owner
+// never moves to a clone and the address stays valid as before. An address that
+// provably dies first (a place read straight into a load, or a store whose
+// right side only computes on constants and locals: vm.cpp AddressUse, decided
+// once per function when it is decoded) pins nothing. Pins are sticky; strings
+// are never pinned, since no address points into a string.
 namespace azri::vm_detail {
 
 class Value;
@@ -133,11 +158,29 @@ public:
     const DictionaryCell& dictionary() const noexcept;
     const Value& boxed() const;
 
-    // Write path. Faults on a value of another kind; an empty value gets its cell here.
+    // Write path. Faults on a value of another kind; an empty value gets its cell
+    // here, and a shared cell is first cloned into one this value owns alone.
     std::string& text_mut();
     std::vector<Value>& items_mut();
     DictionaryCell& dictionary_mut();
     Value& boxed_mut();
+
+    // The write path for a caller that hands out an address into the cell that
+    // may outlive the instruction (see the class comment): the cell is also pinned.
+    std::vector<Value>& items_pinned();
+    DictionaryCell& dictionary_pinned();
+
+    // Item `index` of an aggregate or vector that the caller is about to drop:
+    // moved out when this value owns its cell alone, else copied.
+    Value take_item(std::size_t index);
+
+    // Test observers (tests/vm_cow_test.cpp); the VM never consults them. The cell
+    // of a string, aggregate, vector, dictionary or box (nullptr without one), how
+    // many Values share it (0 without one), and whether it is pinned. Frees are not
+    // counted here, so the free path pays for no observer: the test counts them.
+    const void* cell() const noexcept;
+    std::size_t cell_refs() const noexcept;
+    bool cell_pinned() const noexcept;
 
 private:
     friend Value make_bool(bool value) noexcept;
@@ -179,6 +222,7 @@ private:
 
     void copy_cell();              // in vm_value.cpp
     void release_cell() noexcept;  // in vm_value.cpp
+    void unshare_cell();           // in vm_value.cpp; only on a cell with refs > 1
 
     std::uint8_t header_ = 0;
     std::uint32_t tag_ = 0;
@@ -193,21 +237,29 @@ static_assert(std::is_nothrow_move_constructible_v<Value> &&
                   std::is_nothrow_move_assignable_v<Value>,
               "a vector<Value> moves its elements when it grows");
 
+// `refs` is the number of Values that share the cell (see the Value class
+// comment); `pinned` marks a cell an address was handed into, which is never
+// shared again. A clone starts unshared and unpinned.
 struct StringCell {
     std::string text;
+    std::size_t refs = 1;
 };
 
 struct ListCell {
     std::vector<Value> items;
+    std::size_t refs = 1;
+    bool pinned = false;
 };
 
 // A dictionary: its entries as key, value pairs in insertion order (a removed
 // entry's key is unit), its hash index (0 is an empty slot, n is entry n - 1)
-// and its live entry count; see vm_collections.cpp. A copy copies all three.
+// and its live entry count; see vm_collections.cpp. A clone copies all three.
 struct DictionaryCell {
     std::vector<Value> items;
     std::vector<std::uint32_t> slots;
     std::size_t live = 0;
+    std::size_t refs = 1;
+    bool pinned = false;
 };
 
 // The referent of a box and the number of Values that hold this cell.
@@ -249,12 +301,16 @@ inline const Value& Value::boxed() const {
     return payload_.box->value;
 }
 
+// Each write accessor first gives this value a cell of its own: a new one when
+// it has none, a clone when it shares one (unshare_cell, in vm_value.cpp).
 inline std::string& Value::text_mut() {
     if (kind() != Kind::string) {
         fault("a string write to a value of another kind");
     }
     if (payload_.string == nullptr) {
         payload_.string = new StringCell{};
+    } else if (payload_.string->refs > 1) {
+        unshare_cell();
     }
     return payload_.string->text;
 }
@@ -265,6 +321,8 @@ inline std::vector<Value>& Value::items_mut() {
     }
     if (payload_.list == nullptr) {
         payload_.list = new ListCell{};
+    } else if (payload_.list->refs > 1) {
+        unshare_cell();
     }
     return payload_.list->items;
 }
@@ -275,8 +333,34 @@ inline DictionaryCell& Value::dictionary_mut() {
     }
     if (payload_.dictionary == nullptr) {
         payload_.dictionary = new DictionaryCell{};
+    } else if (payload_.dictionary->refs > 1) {
+        unshare_cell();
     }
     return *payload_.dictionary;
+}
+
+inline std::vector<Value>& Value::items_pinned() {
+    std::vector<Value>& owned = items_mut();
+    payload_.list->pinned = true;
+    return owned;
+}
+
+inline DictionaryCell& Value::dictionary_pinned() {
+    DictionaryCell& owned = dictionary_mut();
+    owned.pinned = true;
+    return owned;
+}
+
+inline Value Value::take_item(std::size_t index) {
+    const Kind current = kind();
+    if ((current != Kind::aggregate && current != Kind::vector) || payload_.list == nullptr ||
+        index >= payload_.list->items.size()) {
+        fault("an item take from a value without that item");
+    }
+    if (payload_.list->refs == 1) {
+        return std::move(payload_.list->items[index]);
+    }
+    return payload_.list->items[index];
 }
 
 inline Value& Value::boxed_mut() {
@@ -325,7 +409,7 @@ inline Value make_address(Value* target) noexcept {
 inline Value make_string(std::string text) {
     Value out = Value::of_kind(Value::Kind::string);
     if (!text.empty()) {
-        out.payload_.string = new StringCell{std::move(text)};
+        out.payload_.string = new StringCell{std::move(text), 1};
     }
     return out;
 }
@@ -334,7 +418,7 @@ inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
     Value out = Value::of_kind(Value::Kind::aggregate);
     out.tag_ = tag;
     if (!items.empty()) {
-        out.payload_.list = new ListCell{std::move(items)};
+        out.payload_.list = new ListCell{std::move(items), 1, false};
     }
     return out;
 }
@@ -342,7 +426,7 @@ inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
 inline Value make_vector(std::vector<Value> items) {
     Value out = Value::of_kind(Value::Kind::vector);
     if (!items.empty()) {
-        out.payload_.list = new ListCell{std::move(items)};
+        out.payload_.list = new ListCell{std::move(items), 1, false};
     }
     return out;
 }

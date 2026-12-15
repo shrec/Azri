@@ -95,6 +95,7 @@ static_assert(kSpecialized + (kTrap - kLocalConstOp) * kOperatorCount <= 0xFFFF,
 // - target: the jump_if_false target of kLocalsBranch and kLocalConstBranch; the
 //   stored local (y, or z of kLocalsStore) of kLocalConstStore, kLocalsStore and
 //   kOpStore.
+//   For addr_field and addr_index, how the address is used (classify_addresses).
 // - imm: the constant of push_int, push_bool and the fused ones with a constant:
 //   the integer, or a UInt64's bits.
 // - source: the ir instruction of this pc, whose fields (text, targets, builtin)
@@ -127,6 +128,13 @@ std::vector<Decoded> decode(const ir::Function& function, bool fuse);
 // code of its Decoded::op (VM-8); every other slot is left as it is. The Machine
 // applies it to the code it decodes with fusion, which only the uncounted loop runs.
 void specialize(std::vector<Decoded>& code);
+
+// VM-9: stores in the target of each addr_field and addr_index slot of `code`, the
+// decoding of `function`, how the address it pushes is used (vm.cpp AddressUse:
+// read, write or escape, escape being 0), so place_op loads the answer instead of
+// scanning the ir on every execution. The Machine applies it to every function it
+// decodes, with or without fusion; a fused instruction never covers either op.
+void classify_addresses(const ir::Function& function, std::vector<Decoded>& code);
 
 // The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
 // values_equal and values_less, exactly as the plain comparison instructions do.

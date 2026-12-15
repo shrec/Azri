@@ -55,15 +55,10 @@ void require_field(const Value& aggregate, std::uint32_t index) {
     }
 }
 
-// A field through the read path (field_of) and the write path (field).
+// A field through the read path.
 const Value& field_of(const Value& aggregate, std::uint32_t index) {
     require_field(aggregate, index);
     return aggregate.items()[index];
-}
-
-Value& field(Value& aggregate, std::uint32_t index) {
-    require_field(aggregate, index);
-    return aggregate.items_mut()[index];
 }
 
 // v[i]: AZ-P0003 unless 0 <= i < length (§4.6).
@@ -78,8 +73,7 @@ std::size_t vector_position(const Value& vector, const Value& index, Span span) 
     return static_cast<std::size_t>(index.integer());
 }
 
-// v[i] or d[key] (AZ-P0013 if absent) through the read path (element_of) and
-// the write path (element).
+// v[i] or d[key] (AZ-P0013 if absent) through the read path.
 const Value& element_of(const Value& vector, const Value& index, Span span) {
     if (vector.kind() == Kind::dictionary) {
         return vm_detail::dictionary_entry(vector, index, span);
@@ -87,11 +81,128 @@ const Value& element_of(const Value& vector, const Value& index, Span span) {
     return vector.items()[vector_position(vector, index, span)];
 }
 
-Value& element(Value& vector, const Value& index, Span span) {
-    if (vector.kind() == Kind::dictionary) {
-        return vm_detail::dictionary_entry(vector, index, span);
+// How the address that an addr_field or addr_index pushes is used, which picks
+// the path to its place (the Value class comment, vm_value.hpp):
+//   read    straight into a load, which copies the place: the read path, so a
+//           read never clones a shared cell. No write goes through the address.
+//   write   into a store whose right side only computes on constants and locals:
+//           the write path (items_mut, dictionary_mut). Nothing in between can
+//           copy a value sharing a cell of the place, write through another
+//           address or run a call, so the address dies before its cell is
+//           shared again and needs no pin.
+//   escape  anything else (a Ref or Mut binding, a call argument, a mutating
+//           built-in's receiver, a for variable, a right side that reads another
+//           place or calls): the pinned write path (items_pinned,
+//           dictionary_pinned).
+// The answer depends only on the function's ir and the pc, so classify_addresses
+// computes it once, when the function is decoded, into the Decoded slot's target;
+// escape is 0, so a slot never classified takes the conservative path.
+enum class AddressUse : std::uint32_t { escape, read, write };
+
+// The most instructions address_use reads; a longer right side escapes.
+constexpr std::size_t kUseScan = 16;
+
+// Reads the instructions from `next`, the pc after the addr_* op. `depth` counts
+// operands from the address up: the rest of the place chain (addr_field, deref,
+// and addr_index over its one index operand) keeps the address on top; constants
+// and locals push, operators pop; the load or store that ends the chain must
+// find the address where it expects it, else the address escapes.
+AddressUse address_use(const std::vector<ir::Instruction>& code, std::size_t next) {
+    const std::size_t end = std::min(code.size(), next + kUseScan);
+    std::size_t depth = 1;
+    for (std::size_t at = next; at < end; ++at) {
+        switch (code[at].op) {
+            case Op::push_unit:
+            case Op::push_bool:
+            case Op::push_int:
+            case Op::push_float:
+            case Op::push_string:
+            case Op::load_local:
+                ++depth;
+                break;
+            case Op::add:
+            case Op::sub:
+            case Op::mul:
+            case Op::div:
+            case Op::rem:
+            case Op::bit_and:
+            case Op::bit_or:
+            case Op::bit_xor:
+            case Op::shl:
+            case Op::shr:
+            case Op::eq:
+            case Op::ne:
+            case Op::lt:
+            case Op::le:
+            case Op::gt:
+            case Op::ge:
+                if (depth < 3) {
+                    return AddressUse::escape;
+                }
+                --depth;
+                break;
+            case Op::neg:
+            case Op::bit_not:
+            case Op::logic_not:
+                if (depth < 2) {
+                    return AddressUse::escape;
+                }
+                break;
+            case Op::addr_field:
+            case Op::deref:
+                if (depth != 1) {
+                    return AddressUse::escape;
+                }
+                break;
+            case Op::addr_index:
+                if (depth != 2) {
+                    return AddressUse::escape;
+                }
+                depth = 1;
+                break;
+            case Op::load:
+                return depth == 1 ? AddressUse::read : AddressUse::escape;
+            case Op::store:
+                return depth == 2 ? AddressUse::write : AddressUse::escape;
+            default:
+                return AddressUse::escape;
+        }
     }
-    return vector.items_mut()[vector_position(vector, index, span)];
+    return AddressUse::escape;
+}
+
+// The address of a field (addr_field, unwrap_payload) through the path `use`
+// picks. The read path's address may point into a shared cell: only a load
+// follows it, so nothing writes through it (const_cast only gives make_address
+// its pointer type; the place is never a const object).
+Value* field_place(Value& aggregate, std::uint32_t index, AddressUse use) {
+    if (use == AddressUse::read) {
+        return const_cast<Value*>(&field_of(aggregate, index));
+    }
+    require_field(aggregate, index);
+    std::vector<Value>& items =
+        use == AddressUse::write ? aggregate.items_mut() : aggregate.items_pinned();
+    return &items[index];
+}
+
+// The address of v[i] or d[key] (addr_index), likewise. A dictionary entry's
+// reference comes from dictionary_mut() inside dictionary_entry, which leaves the
+// cell unshared, so pinning it afterwards moves nothing.
+Value* element_place(Value& vector, const Value& index, Span span, AddressUse use) {
+    if (use == AddressUse::read) {
+        return const_cast<Value*>(&element_of(vector, index, span));
+    }
+    if (vector.kind() == Kind::dictionary) {
+        Value& entry = vm_detail::dictionary_entry(vector, index, span);
+        if (use == AddressUse::escape) {
+            vector.dictionary_pinned();
+        }
+        return &entry;
+    }
+    const std::size_t position = vector_position(vector, index, span);
+    std::vector<Value>& items =
+        use == AddressUse::write ? vector.items_mut() : vector.items_pinned();
+    return &items[position];
 }
 
 int exit_code_of(const Value& code) {
@@ -269,15 +380,36 @@ void Machine::store_local(Frame& current, std::uint32_t slot) {
     current.moved.set(slot, false);
 }
 
-// addr_field, addr_index, deref and store reach their place through the write
-// path; get_field and get_index read through the read path.
+// Stores the AddressUse of each addr_field and addr_index of `function` in the
+// target of its slot in `code`, its decoding (decode_first, once per function and
+// run). A fused instruction never covers one, so each slot is its plain decoding.
+void classify_addresses(const ir::Function& function, std::vector<Decoded>& code) {
+    for (std::size_t pc = 0; pc < function.code.size(); ++pc) {
+        const Op op = function.code[pc].op;
+        if ((op == Op::addr_field || op == Op::addr_index) && code[pc].code == code_of(op)) {
+            code[pc].target = static_cast<std::uint32_t>(address_use(function.code, pc + 1));
+        }
+    }
+}
+
+// addr_field and addr_index reach their place through the path classify_addresses
+// stored in their slot (read, write, or pinned write): both run loops move pc past
+// an instruction before step runs it, so the slot is code[pc - 1]. deref and store
+// go through the write path; get_field and get_index through the read path.
 void Machine::place_op(const ir::Instruction& in) {
     switch (in.op) {
-        case Op::addr_field:
-            return push(vm_detail::make_address(&field(target_of(pop()), in.a)));
+        case Op::addr_field: {
+            const Frame& current = frame();
+            const auto use = static_cast<AddressUse>(current.code[current.pc - 1].target);
+            Value* place = field_place(target_of(pop()), in.a, use);
+            return push(vm_detail::make_address(place));
+        }
         case Op::addr_index: {
+            const Frame& current = frame();
+            const auto use = static_cast<AddressUse>(current.code[current.pc - 1].target);
             const Value index = pop();
-            return push(vm_detail::make_address(&element(target_of(pop()), index, in.span)));
+            Value* place = element_place(target_of(pop()), index, in.span, use);
+            return push(vm_detail::make_address(place));
         }
         case Op::deref:
             return push(vm_detail::make_address(&referent(target_of(pop()))));
@@ -410,10 +542,15 @@ void Machine::aggregate_op(const ir::Instruction& in) {
         case Op::unwrap_payload: {
             Value value = pop();
             if (value.kind() == Kind::address) {
-                // An address into the payload: the write path, like addr_field.
-                return push(vm_detail::make_address(&field(target_of(value), 0)));
+                // An address into the payload that a binder holds: pinned, like an
+                // addr_field whose address escapes.
+                return push(vm_detail::make_address(
+                    field_place(target_of(value), 0, AddressUse::escape)));
             }
-            return push(std::move(field(value, 0)));  // the popped value is owned
+            // The popped value is owned: its payload moves out, or is copied
+            // (sharing its cell) when the popped value shares its own cell.
+            require_field(value, 0);
+            return push(value.take_item(0));
         }
         default:
             fault("not an aggregate operation");

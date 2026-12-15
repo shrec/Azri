@@ -313,6 +313,7 @@ void specialize(std::vector<Decoded>& code) {
 const Decoded* Machine::decode_first(std::uint32_t function) {
     std::vector<Decoded>& code = decoded_[function];
     code = decode(module_.functions[function], fuse_);
+    classify_addresses(module_.functions[function], code);  // VM-9, both loops
     if (fuse_) {
         specialize(code);
     }
