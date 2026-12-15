@@ -9,6 +9,50 @@ The Georgian text is the original and the English text is its translation. A cha
 Azri is a programming language (source files use the extension `.azr`) and its command-line tool `azri`, which is written in C++23.
 The project is currently in phase P2a: `azri` runs the commands `check`, `run`, `test`, `fmt`, `mcp` and `--version` (see "Commands" and "MCP server" below).
 
+## What AZRI protects you from today
+
+Every item is a language rule ([reference](Docs/reference/azri-mvp.md)) that `azri` already enforces. The code in parentheses is the diagnostic or panic.
+
+**Memory and data**
+
+- ✅ There is no null: `Option<T>` expresses absence.
+- ✅ There are no raw pointers and no `unsafe`.
+- ✅ A non-copy value moves (`move`); using a moved value is an error (AZ-E0601).
+- ✅ A reference (`Ref`, `Mut`) cannot escape its scope: it is only the type of a parameter, a `let` or a `for` variable (AZ-E0606).
+- ✅ While a `Ref` is live its source cannot change (AZ-E0607); while a `Mut` is live its source cannot be reached any other way (AZ-E0608).
+- ✅ Only `let mut` or `Mut<T>` can change a value (AZ-E0604); writing through `Ref` or `Shared` is an error (AZ-E0605).
+- ✅ List indexes and string slices are bounds-checked (AZ-P0003, AZ-P0007, UTF-8 boundaries included).
+- ✅ A missing Dictionary key (AZ-P0013) and an `add` of a present key (AZ-P0012) panic.
+
+**Numbers**
+
+- ✅ Integer overflow always panics, release builds included (AZ-P0001); so do `MIN / -1`, `MIN % -1` and `-MIN`.
+- ✅ Division by zero (AZ-P0002) and a shift by 64 bits or more (AZ-P0008) panic.
+- ✅ There are no implicit conversions: only an identical type fits a place (AZ-E0301). Narrowing is only `checked_from`, which returns an `Option`.
+- ✅ Semantic types (`type UserId = semantic UInt64`): a `UserId` cannot be mixed up with another type.
+- ✅ A literal must fit its type (AZ-E0305).
+
+**Behavior and effects**
+
+- ✅ Every function declares its effects (`effects: none`, `io.stdout`, `io.fs`, `process`, ...): an undeclared effect (AZ-E0501) and an unused one (AZ-E0502) are errors.
+- ✅ `requires` and `ensures` contracts are checked at run time (AZ-P0004, AZ-P0005) and call only `effects: none` functions.
+- ✅ `match` covers every variant, with no wildcard (AZ-E0309); every path returns a value (AZ-E0312).
+- ✅ Evaluation order is fixed: left to right.
+- ✅ A panic is a structured abort: its code, location and call stack, exit code 4.
+- ✅ Recursion stops after 10,000 frames (AZ-P0009).
+
+**Tools and AI agents**
+
+- ✅ `run` and `test` execute nothing if `check` finds even one error (exit code 3).
+- ✅ In `azri mcp` an edit requires the item's current hash and a stale hash is refused; without a transaction a file is written only when it has no errors; every commit writes a receipt (`.azri/receipts.jsonl`).
+- ✅ `run` and `test` in `azri mcp` stop after 100,000,000 instructions (AZ-P0010).
+- ✅ The VM verifies every function once, at decode; a function that fails verification is checked while it runs.
+
+**Not yet**
+
+- ⬜ A `Secret` type whose memory is zeroed when it is released.
+- ⬜ Dictionary hashing with a random seed, against HashDoS.
+
 ## Documentation
 
 - [Manifesto](Docs/AZRI_MANIFESTO.en.md)
