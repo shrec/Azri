@@ -182,6 +182,7 @@ inline bool truth(const Value& value) {
 class Machine {
 public:
     // fuse_: fused decoding only when nothing counts ir instructions (VM-5).
+    // fast_store_: store_local's fast path only when nothing observes destruction.
     Machine(const ir::Module& module, std::span<const std::string_view> args,
             std::ostream& out, std::ostream& err, const RunHooks& hooks)
         : module_(module),
@@ -190,6 +191,7 @@ public:
           err_(err),
           hooks_(hooks),
           fuse_(hooks.step_limit == 0 && hooks.flow == nullptr),
+          fast_store_(!hooks.on_destroy),
           decoded_(module.functions.size()),
           code_(module.functions.size(), nullptr) {}
 
@@ -204,11 +206,17 @@ public:
 
 private:
     // The run loop (vm_decode.cpp): kCounted checks the step limit and records
-    // RunHooks::flow before each instruction; the other loop tests neither.
+    // RunHooks::flow before each instruction and runs the generic helpers; the
+    // other loop tests neither and runs the fast paths (VM-6).
     template <bool kCounted>
     void run();
     void count(const Frame& current);
     void local_const_op(Frame& current, const Decoded& in);
+    void arith_in_place(const Frame& current, const Decoded& in);
+    void compare_in_place(const Frame& current, ir::Op op);
+    void assign_local(Frame& current, std::uint32_t slot);
+    void op_into_local(Frame& current, const Decoded& in, const Value& left, const Value& right);
+    void op_store(Frame& current, const Decoded& in);
     // The decoded code of `function`: one load once enter met it, else decode_first
     // decodes it.
     const Decoded* decoded(std::uint32_t function) {
@@ -249,6 +257,12 @@ private:
         push(make_bool(compare(op, left, right)));
     }
 
+    // Whether `current`, the live frame, has `count` operands on the stack: a fast
+    // path takes them in place only then, else its generic helper pops and faults.
+    bool has_operands(const Frame& current, std::size_t count) const {
+        return stack_.size() >= current.stack_base + count;
+    }
+
     Value pop() {
         if (frames_.empty() || stack_.size() <= frame().stack_base) {
             fault("operand stack underflow");
@@ -274,6 +288,10 @@ private:
     std::ostream& err_;
     const RunHooks& hooks_;
     const bool fuse_;
+    // RunHooks::on_destroy is empty, as in every production run (only tests set
+    // it): the uncounted loop may then store without the destroy round trip (VM-6).
+    // Tested once here, never per store.
+    const bool fast_store_;
     // The decoded code per function index, filled when enter first meets it and kept
     // for the run: bounded by module_.functions.size() entries, never resized, so a
     // Frame's code pointer stays valid. code_ holds each one's first instruction, null

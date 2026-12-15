@@ -323,7 +323,7 @@ TEST_CASE("a compare of two locals fused with jump_if_false loops as the plain c
             REQUIRE(decoded[4].code == vm::kLocalsBranch);
             CHECK(decoded[4].b == 1);
             CHECK(decoded[4].target == 13);
-            CHECK(decoded[8].code == vm::kLocalConstOp);
+            CHECK(decoded[8].code == vm::kLocalConstStore);
             const Outcome outcome = run_both(module_of({main}));
             CHECK(outcome.result.exit_code == 0);
             CHECK(outcome.out == loop_count(compare) + "\n");
@@ -344,7 +344,7 @@ TEST_CASE("a compare of a local and a constant fused with jump_if_false loops as
             const std::vector<vm::Decoded> decoded = vm::decode(main, true);
             REQUIRE(decoded[2].code == vm::kLocalConstBranch);
             CHECK(decoded[2].target == 11);
-            CHECK(decoded[6].code == vm::kLocalConstOp);
+            CHECK(decoded[6].code == vm::kLocalConstStore);
             const Outcome outcome = run_both(module_of({main}));
             CHECK(outcome.result.exit_code == 0);
             CHECK(outcome.out == loop_count(compare) + "\n");
@@ -486,7 +486,7 @@ TEST_CASE("step_limit counts ir instructions and stops at the same one with fusi
     }
     const std::vector<vm::Decoded> decoded = vm::decode(main, true);
     REQUIRE(decoded[4].code == vm::kLocalsBranch);
-    REQUIRE(decoded[8].code == vm::kLocalConstOp);
+    REQUIRE(decoded[8].code == vm::kLocalConstStore);
     const ir::Module module = module_of({main});
 
     // The pcs executed: the four bindings, three rounds of test and increment, the

@@ -257,7 +257,9 @@ void Machine::local_op(const ir::Instruction& in) {
     }
 }
 
-// Assignment to the whole local `slot` (store_local); the run loop calls it directly.
+// Assignment to the whole local `slot` (store_local). The counted loop, a run with
+// RunHooks::on_destroy set, and a fused store's fallback call it directly; the
+// uncounted loop otherwise takes Machine::assign_local (vm_decode.cpp).
 void Machine::store_local(Frame& current, std::uint32_t slot) {
     Value value = pop();
     if (std::find(current.live.begin(), current.live.end(), slot) != current.live.end()) {

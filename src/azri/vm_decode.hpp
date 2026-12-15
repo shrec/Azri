@@ -15,9 +15,10 @@
 // after the last instruction, so every jump, and_then, or_else and branch_tag
 // target, every return pc and Frame::pc mean the same pc in both forms: the jump
 // target remapping is the identity. A fused instruction sits in the slot of the
-// first instruction of its sequence and continues past the whole sequence; the
-// slots it covers keep their plain form and are reached only by a jump, which the
-// decoder rules out (see decode).
+// first instruction of its sequence and continues past the whole sequence. The
+// slots it covers hold their own decoding, plain or fused (the operator slot of
+// kLocalConstStore or kLocalsStore holds a kOpStore), but never run: only a jump
+// could reach them, which the decoder rules out (see decode).
 namespace azri::vm_detail {
 
 // A compact opcode: 0 .. ir::kOpCount - 1 are the ir::Op of the same number, the
@@ -37,18 +38,30 @@ inline constexpr Code kLocalsBranch = kLocalConstOp + 1;
 // load_local x; push_int k; CMP; jump_if_false t, k as in kLocalConstOp: continues
 // at t unless x CMP k, pushes nothing.
 inline constexpr Code kLocalConstBranch = kLocalConstOp + 2;
+// load_local x; push_int k; OP; store_local y with OP in add, sub, mul, div, rem, k
+// as in kLocalConstOp: y = x OP k, pushes nothing (VM-6).
+inline constexpr Code kLocalConstStore = kLocalConstOp + 3;
+// load_local x; load_local y; OP; store_local z, OP as in kLocalConstStore:
+// z = x OP y, pushes nothing (VM-6).
+inline constexpr Code kLocalsStore = kLocalConstOp + 4;
+// OP; store_local y, OP as in kLocalConstStore: pops r and l, y = l OP r (VM-6).
+inline constexpr Code kOpStore = kLocalConstOp + 5;
 // The slot after the last instruction: running into it faults as running past the
 // end of the code always did.
-inline constexpr Code kTrap = kLocalConstOp + 3;
+inline constexpr Code kTrap = kLocalConstOp + 6;
 
 // One decoded instruction, at most 32 bytes (static_asserted below); an
 // ir::Instruction also carries a std::string and a std::vector.
 // - code: the compact opcode.
 // - op: the instruction's ir::Op; for a fused one the operator's (OP or CMP).
-// - num: the instruction's num; for a fused one the push_int's.
+// - num: the instruction's num; for a fused one starting at load_local its second
+//   instruction's (the push_int's where there is one), for kOpStore the operator's.
 // - a, b: the instruction's operands (slot, jump target, count, function, tag);
-//   a fused one has slot x in a and, for kLocalsBranch, slot y in b.
-// - target: the jump_if_false target of kLocalsBranch and kLocalConstBranch.
+//   a fused one starting at load_local has slot x in a and, for kLocalsBranch and
+//   kLocalsStore, slot y in b.
+// - target: the jump_if_false target of kLocalsBranch and kLocalConstBranch; the
+//   stored local (y, or z of kLocalsStore) of kLocalConstStore, kLocalsStore and
+//   kOpStore.
 // - imm: the constant of push_int, push_bool and the fused ones with a constant:
 //   the integer, or a UInt64's bits.
 // - source: the ir instruction of this pc, whose fields (text, targets, builtin)
@@ -66,15 +79,15 @@ struct Decoded {
 };
 
 static_assert(sizeof(Decoded) <= 32, "a decoded instruction stays compact");
-static_assert(ir::kOpCount + 3 <= 0xFFFF, "every compact opcode fits a Code");
+static_assert(ir::kOpCount + 6 <= 0xFFFF, "every compact opcode fits a Code");
 
 // The decoded code of `function`: code.size() + 1 slots, the last the trap. With
-// `fuse`, the slot of the first instruction of each kLocalConstOp, kLocalsBranch or
-// kLocalConstBranch sequence holds the fused instruction, the longest sequence
-// first, but only when no instruction of the sequence after the first is a target
-// of a jump, jump_if_false, and_then, or_else or branch_tag. Without `fuse` every
-// slot is its own instruction (RunHooks::step_limit and RunHooks::flow count ir
-// instructions, so the Machine decodes so when either is set).
+// `fuse`, the slot of the first instruction of each sequence above holds the fused
+// instruction, the longest sequence first, but only when no instruction of the
+// sequence after the first is a target of a jump, jump_if_false, and_then, or_else
+// or branch_tag. Without `fuse` every slot is its own instruction
+// (RunHooks::step_limit and RunHooks::flow count ir instructions, so the Machine
+// decodes so when either is set).
 std::vector<Decoded> decode(const ir::Function& function, bool fuse);
 
 // The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
