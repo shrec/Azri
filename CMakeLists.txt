@@ -65,6 +65,11 @@ add_library(azri_core STATIC ${AZRI_CORE_SOURCES} "${AZRI_TEMPLATES_CPP}")
 target_include_directories(azri_core PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/src"
   "${CMAKE_CURRENT_BINARY_DIR}/generated")
+# Vendored headers (third_party/ultrafast/arith64.hpp, the limb primitives of
+# src/azri/wide_int.hpp) are included as "ultrafast/..."; as system headers their
+# own diagnostics do not break the build.
+target_include_directories(azri_core SYSTEM PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
 target_compile_features(azri_core PUBLIC cxx_std_23)
 add_dependencies(azri_core azri_version azri_build_id)
 target_compile_options(azri_core PRIVATE ${AZRI_WARNING_OPTIONS})
