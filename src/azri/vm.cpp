@@ -272,7 +272,7 @@ void Machine::step(const ir::Instruction& in) {
         case Op::push_float:
             return push(vm_detail::make_float(in.real));
         case Op::push_string:
-            return push(vm_detail::make_string(in.text));
+            return push(vm_detail::make_text(in.text));
         case Op::load_local:
         case Op::move_local:
         case Op::bind_local:
@@ -527,19 +527,17 @@ void Machine::aggregate_op(const ir::Instruction& in) {
             if (stack_.size() < frame().stack_base + in.a) {
                 fault("make_struct without its fields");
             }
+            // The fields move straight from the stack into the struct's cell.
             const auto first = stack_.end() - static_cast<std::ptrdiff_t>(in.a);
-            std::vector<Value> fields(std::make_move_iterator(first),
-                                      std::make_move_iterator(stack_.end()));
+            Value made = vm_detail::make_aggregate_from(0, std::span<Value>(first, stack_.end()));
             stack_.erase(first, stack_.end());
-            return push(vm_detail::make_aggregate(0, std::move(fields)));
+            return push(std::move(made));
         }
-        case Op::make_variant: {
-            std::vector<Value> payload;
+        case Op::make_variant:
             if (in.b == 1) {
-                payload.push_back(pop());
+                return push(vm_detail::make_single(in.a, pop()));
             }
-            return push(vm_detail::make_aggregate(in.a, std::move(payload)));
-        }
+            return push(vm_detail::make_aggregate(in.a, {}));
         case Op::make_box:
             return push(vm_detail::make_box(pop()));
         case Op::branch_tag: {
@@ -740,6 +738,9 @@ RunResult run_module(const ir::Module& module, std::span<const std::string_view>
     if (!module.entry) {
         throw std::invalid_argument("azri vm: the module has no entry function");
     }
+    // Cells are recycled for the run (vm_value.hpp); declared first, so the lists
+    // are drained only after the machine and every value of the run are gone.
+    const vm_detail::CellRecycling recycling;
     Machine machine(module, args, out, err, hooks);
     try {
         const Value code = machine.execute(*module.entry);
@@ -761,6 +762,7 @@ TestCaseResult run_test_case(const ir::Module& module, std::size_t case_index,
     if (case_index >= module.tests.size()) {
         throw std::out_of_range("azri vm: test case index out of range");
     }
+    const vm_detail::CellRecycling recycling;  // outlives the machine and its values
     Machine machine(module, {}, out, err, hooks);
     try {
         machine.execute(module.tests[case_index].function);

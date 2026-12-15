@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -31,7 +33,8 @@
 // clones the cell into one that value owns alone, so a copy never observes a
 // later write to the original or the reverse, at any nesting depth (a clone
 // copies the items, which share their own cells in turn). The last release
-// frees the cell. Copying a box adds a reference to its cell as before, so the
+// frees the cell, or lists it for reuse (Recycled cells, below). Copying a box
+// adds a reference to its cell as before, so the
 // copy shares the referent, as Own<T> and Shared<T> do; the referent is a
 // Value like any other. A move takes the payload and leaves unit behind,
 // without allocating. The counts are plain integers: the VM is single-threaded
@@ -59,6 +62,22 @@
 // right side only computes on constants and locals: vm.cpp AddressUse, decided
 // once per function when it is decoded) pins nothing. Pins are sticky; strings
 // are never pinned, since no address points into a string.
+//
+// Recycled cells (VM-12). When the last reference to a StringCell or ListCell
+// goes, its contents are destroyed as delete destroys them (std::string::clear,
+// std::vector::clear: the elements in the destructor's order, a nested cell
+// released in turn), and the cell is then listed for reuse with its buffer
+// capacity, unless its type's list already holds kCellCache cells or the buffer
+// is over kCellCacheBytes (then it is deleted). Every creating path takes a
+// listed cell first and fills its buffer: make_string, make_text,
+// make_aggregate, make_aggregate_from (make_struct), make_single (a variant with
+// a payload, Some), make_vector, the no-cell branch of text_mut and items_mut,
+// unshare_cell and the clone of a pinned cell. A listed cell leaves the list
+// empty, with refs 1 and pinned false, so no value sees a stale field, element
+// or byte. The lists are per thread (no Value crosses threads, above) and in use
+// only while a CellRecycling is alive on the thread; at thread exit they free
+// their cells, and a release after that (a thread_local or static Value
+// destroyed later) deletes directly. Dictionary and box cells are not recycled.
 namespace azri::vm_detail {
 
 class Value;
@@ -70,13 +89,61 @@ struct BoxCell;
 // Faults are malformed IR, never program behavior. In vm_builtins.cpp.
 [[noreturn]] void fault(std::string_view problem);
 
+// The two limits of the recycled cells (the class comment), each overridable by a
+// compile definition so a build can measure other values without a code change:
+//   AZRI_VM_CELL_CACHE        cells kept per type (StringCell, ListCell) and
+//                             thread; 0 turns recycling off: every cell is new
+//                             and delete, as before VM-12.
+//   AZRI_VM_CELL_CACHE_BYTES  a cell whose buffer capacity is larger is freed,
+//                             not kept.
+// The defaults are hypotheses until measured (callgrind on bench/vm): 128 cells
+// covers what one step of the hot benchmarks frees before it allocates again
+// (copies: 33 ListCells per round, 32 Points and their List; strings: about 25
+// cells per line) four times over; 1024 bytes keeps a 64-item list or a 1 KiB
+// text. Together they bound what a thread keeps to 128 * (1024 + 48) bytes per
+// type, and only while a run is in progress (CellRecycling).
+#ifndef AZRI_VM_CELL_CACHE
+inline constexpr std::size_t kCellCache = 128;
+#else
+inline constexpr std::size_t kCellCache = AZRI_VM_CELL_CACHE;
+#endif
+#ifndef AZRI_VM_CELL_CACHE_BYTES
+inline constexpr std::size_t kCellCacheBytes = 1024;
+#else
+inline constexpr std::size_t kCellCacheBytes = AZRI_VM_CELL_CACHE_BYTES;
+#endif
+
+// A cell to fill: refs 1, unpinned, empty contents (a recycled one keeps its
+// buffer capacity). In vm_value.cpp.
+StringCell* acquire_string_cell();
+ListCell* acquire_list_cell();
+
+// Turns recycling on for the calling thread while one is alive: run_module and
+// run_test_case hold one for the whole run. When the last one on the thread goes,
+// its lists free their cells, so a thread keeps no cell between runs and a Value
+// used outside a run (a test, a tool) is plain new and delete. Nests.
+class CellRecycling {
+public:
+    CellRecycling();
+    ~CellRecycling();
+    CellRecycling(const CellRecycling&) = delete;
+    CellRecycling& operator=(const CellRecycling&) = delete;
+};
+
 inline Value make_bool(bool value) noexcept;
 inline Value make_signed(ir::Num num, std::int64_t value) noexcept;
 inline Value make_unsigned(std::uint64_t value) noexcept;
 inline Value make_float(double value) noexcept;
 inline Value make_address(Value* target) noexcept;
 inline Value make_string(std::string text);
+// The string `head` + `tail`, copied straight into the cell's buffer.
+inline Value make_text(std::string_view head, std::string_view tail = {});
 inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items);
+// An aggregate whose items are `fields`, moved out of them (make_struct moves the
+// fields from the operand stack, with no temporary vector).
+inline Value make_aggregate_from(std::uint32_t tag, std::span<Value> fields);
+// An aggregate with one item, `payload` (a variant with a payload, Some).
+inline Value make_single(std::uint32_t tag, Value payload);
 inline Value make_vector(std::vector<Value> items);
 inline Value make_dictionary() noexcept;
 inline Value make_box(Value referent);
@@ -174,6 +241,16 @@ public:
     // moved out when this value owns its cell alone, else copied.
     Value take_item(std::size_t index);
 
+    // The text of a string that owns its cell alone (refs 1), for a built-in that
+    // owns this value (popped it, never through an address) to change in place
+    // (VM-12); nullptr for another kind, the empty string (no cell) or a shared
+    // cell, which the built-in leaves as it is and copies from instead.
+    std::string* text_alone() noexcept;
+
+    // Sets the variant tag of an aggregate. The tag is in the Value, not in its
+    // cell, so a value sharing the cell keeps its own (Some(x) -> Ok(x) in ok_or).
+    void set_tag(std::uint32_t tag);
+
     // Test observers (tests/vm_cow_test.cpp); the VM never consults them. The cell
     // of a string, aggregate, vector, dictionary or box (nullptr without one), how
     // many Values share it (0 without one), and whether it is pinned. Frees are not
@@ -189,10 +266,17 @@ private:
     friend Value make_float(double value) noexcept;
     friend Value make_address(Value* target) noexcept;
     friend Value make_string(std::string text);
+    friend Value make_text(std::string_view head, std::string_view tail);
     friend Value make_aggregate(std::uint32_t tag, std::vector<Value> items);
+    friend Value make_aggregate_from(std::uint32_t tag, std::span<Value> fields);
+    friend Value make_single(std::uint32_t tag, Value payload);
     friend Value make_vector(std::vector<Value> items);
     friend Value make_dictionary() noexcept;
     friend Value make_box(Value referent);
+
+    // A value of `which` and `tag` whose cell holds `items` (make_aggregate,
+    // make_vector); no cell for no items.
+    static Value with_items(Kind which, std::uint32_t tag, std::vector<Value>& items);
 
     static constexpr std::uint8_t kKindBits = 0x0F;  // header bits 0-3
     static constexpr std::uint8_t kFlagBit = 0x10;   // header bit 4; bits 5-7 reserved
@@ -301,18 +385,33 @@ inline const Value& Value::boxed() const {
     return payload_.box->value;
 }
 
-// Each write accessor first gives this value a cell of its own: a new one when
-// it has none, a clone when it shares one (unshare_cell, in vm_value.cpp).
+// Each write accessor first gives this value a cell of its own: a new (or
+// recycled) one when it has none, a clone when it shares one (unshare_cell, in
+// vm_value.cpp).
 inline std::string& Value::text_mut() {
     if (kind() != Kind::string) {
         fault("a string write to a value of another kind");
     }
     if (payload_.string == nullptr) {
-        payload_.string = new StringCell{};
+        payload_.string = acquire_string_cell();
     } else if (payload_.string->refs > 1) {
         unshare_cell();
     }
     return payload_.string->text;
+}
+
+inline std::string* Value::text_alone() noexcept {
+    if (kind() == Kind::string && payload_.string != nullptr && payload_.string->refs == 1) {
+        return &payload_.string->text;
+    }
+    return nullptr;
+}
+
+inline void Value::set_tag(std::uint32_t tag) {
+    if (kind() != Kind::aggregate) {
+        fault("a tag write to a value that is not an aggregate");
+    }
+    tag_ = tag;
 }
 
 inline std::vector<Value>& Value::items_mut() {
@@ -320,7 +419,7 @@ inline std::vector<Value>& Value::items_mut() {
         fault("an item write to a value without items");
     }
     if (payload_.list == nullptr) {
-        payload_.list = new ListCell{};
+        payload_.list = acquire_list_cell();
     } else if (payload_.list->refs > 1) {
         unshare_cell();
     }
@@ -406,29 +505,77 @@ inline Value make_address(Value* target) noexcept {
     return out;
 }
 
+// The creating paths take their cell from acquire_*_cell (a recycled one while
+// a CellRecycling is alive, see the class comment) and fill its buffer: a text or
+// item list that fits the buffer is copied or moved into it, else the cell takes
+// the argument's buffer, so no path allocates more than it did with new.
 inline Value make_string(std::string text) {
     Value out = Value::of_kind(Value::Kind::string);
     if (!text.empty()) {
-        out.payload_.string = new StringCell{std::move(text), 1};
+        out.payload_.string = acquire_string_cell();
+        std::string& filled = out.payload_.string->text;
+        if (filled.capacity() >= text.size()) {
+            filled.assign(text);
+        } else {
+            filled.swap(text);
+        }
+    }
+    return out;
+}
+
+inline Value make_text(std::string_view head, std::string_view tail) {
+    Value out = Value::of_kind(Value::Kind::string);
+    if (!head.empty() || !tail.empty()) {
+        out.payload_.string = acquire_string_cell();
+        std::string& filled = out.payload_.string->text;
+        filled.reserve(head.size() + tail.size());
+        filled.append(head.data(), head.size());
+        filled.append(tail.data(), tail.size());
+    }
+    return out;
+}
+
+inline Value Value::with_items(Kind which, std::uint32_t tag, std::vector<Value>& items) {
+    Value out = of_kind(which);
+    out.tag_ = tag;
+    if (!items.empty()) {
+        out.payload_.list = acquire_list_cell();
+        std::vector<Value>& filled = out.payload_.list->items;
+        if (filled.capacity() >= items.size()) {
+            filled.assign(std::make_move_iterator(items.begin()),
+                          std::make_move_iterator(items.end()));
+        } else {
+            filled.swap(items);
+        }
     }
     return out;
 }
 
 inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
+    return Value::with_items(Value::Kind::aggregate, tag, items);
+}
+
+inline Value make_aggregate_from(std::uint32_t tag, std::span<Value> fields) {
     Value out = Value::of_kind(Value::Kind::aggregate);
     out.tag_ = tag;
-    if (!items.empty()) {
-        out.payload_.list = new ListCell{std::move(items), 1, false};
+    if (!fields.empty()) {
+        out.payload_.list = acquire_list_cell();
+        out.payload_.list->items.assign(std::make_move_iterator(fields.begin()),
+                                        std::make_move_iterator(fields.end()));
     }
     return out;
 }
 
-inline Value make_vector(std::vector<Value> items) {
-    Value out = Value::of_kind(Value::Kind::vector);
-    if (!items.empty()) {
-        out.payload_.list = new ListCell{std::move(items), 1, false};
-    }
+inline Value make_single(std::uint32_t tag, Value payload) {
+    Value out = Value::of_kind(Value::Kind::aggregate);
+    out.tag_ = tag;
+    out.payload_.list = acquire_list_cell();
+    out.payload_.list->items.push_back(std::move(payload));
     return out;
+}
+
+inline Value make_vector(std::vector<Value> items) {
+    return Value::with_items(Value::Kind::vector, 0, items);
 }
 
 inline Value make_dictionary() noexcept {
@@ -442,9 +589,7 @@ inline Value make_box(Value referent) {
 }
 
 inline Value make_some(Value payload) {
-    std::vector<Value> items;
-    items.push_back(std::move(payload));
-    return make_aggregate(ir::kSomeTag, std::move(items));
+    return make_single(ir::kSomeTag, std::move(payload));
 }
 
 inline Value make_none() {

@@ -221,15 +221,21 @@ std::int64_t next_entry(const DictionaryCell& d, std::int64_t from) {
     return -1;
 }
 
+// The keys are copied straight into the list's cell (a recycled one while a run
+// recycles, vm_value.hpp); no cell for no keys.
 Value keys_of(const DictionaryCell& d) {
-    std::vector<Value> keys;
+    Value out = make_vector({});
+    if (live_count(d) == 0) {
+        return out;
+    }
+    std::vector<Value>& keys = out.items_mut();
     keys.reserve(live_count(d));
     for (std::size_t entry = 0; entry < entry_count(d); ++entry) {
         if (!removed(d, entry)) {
             keys.push_back(d.items[2 * entry]);
         }
     }
-    return make_vector(std::move(keys));
+    return out;
 }
 
 // add (AZ-P0012 on a present key) and `d[key] = v` (insert or replace).

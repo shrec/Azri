@@ -33,7 +33,12 @@ bool is_blank(char byte) {
     return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\n';
 }
 
-Value trim(const std::string& text) {
+// s.trim(). A receiver without blanks at either end is returned as it is (its
+// cell shared, copy on write); one this instruction owns alone
+// (Value::text_alone, never an address) is cut in place; otherwise the trimmed
+// bytes are copied into a new cell, as before.
+Value trim(Value receiver) {
+    const std::string& text = view(receiver).text();
     std::size_t first = 0;
     std::size_t last = text.size();
     while (first < last && is_blank(text[first])) {
@@ -42,39 +47,63 @@ Value trim(const std::string& text) {
     while (last > first && is_blank(text[last - 1])) {
         --last;
     }
-    return make_string(text.substr(first, last - first));
+    if (first == 0 && last == text.size()) {
+        return view(receiver);
+    }
+    if (first == last) {
+        return make_text({});
+    }
+    if (std::string* own = receiver.text_alone()) {
+        own->erase(last);
+        own->erase(0, first);
+        return receiver;
+    }
+    return make_text(std::string_view(text).substr(first, last - first));
 }
 
 // The pieces between non-overlapping occurrences, scanned left to right; n
-// occurrences give n + 1 pieces, empty ones kept.
+// occurrences give n + 1 pieces, empty ones kept. The pieces and the list are
+// written straight into their cells (recycled ones while a run recycles).
 Value split(const std::string& text, const std::string& separator, Span span) {
     if (separator.empty()) {
         raise_panic(kEmptySeparator, span);
     }
-    std::vector<Value> pieces;
+    Value out = make_vector({});
+    std::vector<Value>& pieces = out.items_mut();
+    const std::string_view whole(text);
     std::size_t start = 0;
     for (;;) {
         const std::size_t at = text.find(separator, start);
         if (at == std::string::npos) {
             break;
         }
-        pieces.push_back(make_string(text.substr(start, at - start)));
+        pieces.push_back(make_text(whole.substr(start, at - start)));
         start = at + separator.size();
     }
-    pieces.push_back(make_string(text.substr(start)));
-    return make_vector(std::move(pieces));
+    pieces.push_back(make_text(whole.substr(start)));
+    return out;
 }
 
+// The joined text is written straight into the result's cell, sized once.
 Value join(const Value& vector, const std::string& separator) {
     const std::vector<Value>& items = vector.items();
-    std::string out;
+    std::size_t length = 0;
+    for (std::size_t index = 0; index < items.size(); ++index) {
+        length += (index != 0 ? separator.size() : 0) + view(items[index]).text().size();
+    }
+    Value out = make_text({});
+    if (length == 0) {
+        return out;
+    }
+    std::string& joined = out.text_mut();
+    joined.reserve(length);
     for (std::size_t index = 0; index < items.size(); ++index) {
         if (index != 0) {
-            out += separator;
+            joined += separator;
         }
-        out += view(items[index]).text();
+        joined += view(items[index]).text();
     }
-    return make_string(std::move(out));
+    return out;
 }
 
 Value find(const std::string& text, const std::string& part) {
@@ -89,8 +118,7 @@ Value find(const std::string& text, const std::string& part) {
 
 Value text_builtin(const ir::Instruction& instruction, std::vector<Value>& stack) {
     if (instruction.builtin == Builtin::string_trim) {
-        const Value operand = pop(stack);
-        return trim(view(operand).text());
+        return trim(pop(stack));
     }
     const Value argument = pop(stack);
     const Value receiver = pop(stack);

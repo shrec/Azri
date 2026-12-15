@@ -424,14 +424,27 @@ bool is_char_boundary(const std::string& text, std::int64_t index) {
     return (byte & 0xC0U) != 0x80U;
 }
 
-Value slice(const std::string& text, std::int64_t start, std::int64_t end, Span span) {
+// s.slice(start, end), bounds checked before anything changes. A receiver this
+// instruction owns alone (Value::text_alone, never an address) is cut in place;
+// otherwise the bytes are copied into a new cell, as before.
+Value slice(Value receiver, std::int64_t start, std::int64_t end, Span span) {
+    const std::string& text = view(receiver).text();
     const auto length = static_cast<std::int64_t>(text.size());
     if (start < 0 || start > end || end > length || !is_char_boundary(text, start) ||
         !is_char_boundary(text, end)) {
         raise_panic(kSliceBounds, span);
     }
-    return make_string(text.substr(static_cast<std::size_t>(start),
-                                   static_cast<std::size_t>(end - start)));
+    const auto from = static_cast<std::size_t>(start);
+    const auto count = static_cast<std::size_t>(end - start);
+    if (count == 0) {
+        return make_text({});
+    }
+    if (std::string* own = receiver.text_alone()) {
+        own->erase(from + count);
+        own->erase(0, from);
+        return receiver;
+    }
+    return make_text(std::string_view(text).substr(from, count));
 }
 
 Value byte_at(const std::string& text, std::int64_t index, Span span) {
@@ -516,13 +529,37 @@ Value parse_float(const std::string& text) {
     return make_some(make_float(std::strtod(text.c_str(), nullptr)));
 }
 
+// s.concat(other). A receiver this instruction owns alone (Value::text_alone: a
+// popped string value, never an address, whose cell no other value shares) is
+// appended to in place, without allocating once its buffer has room: the result
+// of the previous concat in a.concat(b).concat(c). `other` cannot share that cell
+// (it would hold a second reference), so its text stays valid while it is
+// appended, s.concat(s) included. A shared receiver or an address keeps its text:
+// the result is one new cell of the joined length, as before, or the other side's
+// cell, shared, when one side is empty.
+Value concat(Value receiver, const Value& other) {
+    const std::string& tail = view(other).text();
+    if (std::string* own = receiver.text_alone()) {
+        own->append(tail);
+        return receiver;
+    }
+    const Value& head = view(receiver);
+    if (tail.empty()) {
+        return head;
+    }
+    if (head.text().empty()) {
+        return view(other);
+    }
+    return make_text(head.text(), tail);
+}
+
 Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
     switch (in.builtin) {
         case Builtin::string_slice: {
             const Value end = pop(stack);
             const Value start = pop(stack);
-            const Value text = pop(stack);
-            return slice(view(text).text(), start.integer(), end.integer(), in.span);
+            Value text = pop(stack);
+            return slice(std::move(text), start.integer(), end.integer(), in.span);
         }
         case Builtin::string_byte_at: {
             const Value index = pop(stack);
@@ -531,8 +568,8 @@ Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
         }
         case Builtin::string_concat: {
             const Value other = pop(stack);
-            const Value text = pop(stack);
-            return make_string(view(text).text() + view(other).text());
+            Value text = pop(stack);
+            return concat(std::move(text), other);
         }
         default:
             break;
@@ -543,7 +580,7 @@ Value string_builtin(const ir::Instruction& in, std::vector<Value>& stack) {
         case Builtin::string_length:
             return make_signed(Num::int64, static_cast<std::int64_t>(text.size()));
         case Builtin::string_clone:
-            return make_string(text);
+            return view(operand);  // copy on write: the clone shares the cell
         case Builtin::string_to_int:
             return parse_integer(in.num, text);
         case Builtin::string_to_float64:
@@ -598,11 +635,12 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
                 option = Value(view(option));  // an address receiver is read through
             }
             if (option.tag() == ir::kSomeTag) {
-                return make_aggregate(ir::kOkTag, std::move(option.items_mut()));  // owned
+                // Some(x) becomes Ok(x) in place: the tag is the Value's, the
+                // payload stays in its cell (shared or not), nothing allocates.
+                option.set_tag(ir::kOkTag);
+                return option;
             }
-            std::vector<Value> payload;
-            payload.push_back(std::move(error));
-            return make_aggregate(ir::kErrorTag, std::move(payload));
+            return make_single(ir::kErrorTag, std::move(error));
         }
         default:
             break;
@@ -621,7 +659,7 @@ Value container_builtin(const ir::Instruction& in, std::vector<Value>& stack,
         case Builtin::is_error:
             return make_bool(value.tag() == ir::kErrorTag);
         case Builtin::enum_name:
-            return make_string(std::string(variant_name(module, in.a, value.tag())));
+            return make_text(variant_name(module, in.a, value.tag()));
         case Builtin::shared_clone:
             return value;  // copying the handle adds one reference
         default:

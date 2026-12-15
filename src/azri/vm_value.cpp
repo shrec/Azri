@@ -1,28 +1,192 @@
 #include "azri/vm_value.hpp"
 
+#include <cstddef>
+#include <vector>
+
 // The out-of-line half of Value's copy and destruction: the cell work, which
-// scalars and addresses never reach. Copy on write: see the Value class comment.
+// scalars and addresses never reach. Copy on write: see the Value class comment;
+// the recycled cells: its last paragraph.
 namespace azri::vm_detail {
 
 namespace {
 
+// The listed cells of one type. `cells` is reserved for `limit` once, when the
+// lists are made, so listing a cell never allocates and release_cell stays
+// noexcept.
+template <typename Cell>
+struct FreeList {
+    std::vector<Cell*> cells;
+    std::size_t limit = kCellCache;
+
+    Cell* take() noexcept {
+        if (cells.empty()) {
+            return nullptr;
+        }
+        Cell* cell = cells.back();
+        cells.pop_back();
+        return cell;
+    }
+
+    bool keep(Cell* cell) noexcept {
+        if (cells.size() >= limit) {
+            return false;
+        }
+        cells.push_back(cell);
+        return true;
+    }
+
+    void drain() noexcept {
+        for (Cell* cell : cells) {
+            delete cell;
+        }
+        cells.clear();
+    }
+};
+
+// The lists of one thread: made by its first CellRecycling (lists_of_thread),
+// destroyed at thread exit, which frees every listed cell.
+struct CellLists {
+    CellLists();
+    CellLists(const CellLists&) = delete;
+    CellLists& operator=(const CellLists&) = delete;
+    ~CellLists();
+
+    FreeList<StringCell> strings;
+    FreeList<ListCell> lists;
+};
+
+// Trivially destructible, so still readable while the thread's thread_locals and
+// the statics are destroyed. active_lists: this thread's lists while a
+// CellRecycling is alive, else null. recycling_depth: the live CellRecycling
+// objects. lists_gone: set when the lists are destroyed, so a later CellRecycling
+// (opened by a thread_local or static destructor) never makes them again, and
+// every acquire and release under it takes new and delete directly.
+constinit thread_local CellLists* active_lists = nullptr;
+constinit thread_local std::size_t recycling_depth = 0;
+constinit thread_local bool lists_gone = false;
+
+CellLists::CellLists() {
+    strings.cells.reserve(strings.limit);
+    lists.cells.reserve(lists.limit);
+}
+
+CellLists::~CellLists() {
+    lists_gone = true;
+    active_lists = nullptr;
+    strings.drain();
+    lists.drain();
+}
+
+CellLists& lists_of_thread() {
+    thread_local CellLists made;
+    return made;
+}
+
+// The last reference to `cell` went. Its contents are destroyed as delete would
+// destroy them; then it is listed while recycling is on and the limits allow,
+// else deleted.
+void retire(StringCell* cell) noexcept {
+    if (active_lists != nullptr && cell->text.capacity() <= kCellCacheBytes) {
+        cell->text.clear();
+        if (active_lists->strings.keep(cell)) {
+            return;
+        }
+    }
+    delete cell;
+}
+
+void retire(ListCell* cell) noexcept {
+    if (active_lists != nullptr && cell->items.capacity() <= kCellCacheBytes / sizeof(Value)) {
+        cell->items.clear();  // a nested cell retires here, before this one is listed
+        if (active_lists != nullptr && active_lists->lists.keep(cell)) {
+            return;
+        }
+    }
+    delete cell;
+}
+
+void retire(DictionaryCell* cell) noexcept {
+    delete cell;
+}
+
+void retire(BoxCell* cell) noexcept {
+    delete cell;
+}
+
+// A clone takes a listed cell like every creating path; a failed copy frees it.
+StringCell* clone_string(const StringCell& cell) {
+    StringCell* fresh = acquire_string_cell();
+    try {
+        fresh->text.assign(cell.text);
+    } catch (...) {
+        delete fresh;
+        throw;
+    }
+    return fresh;
+}
+
 ListCell* clone_list(const ListCell& cell) {
-    return new ListCell{cell.items, 1, false};
+    ListCell* fresh = acquire_list_cell();
+    try {
+        fresh->items.assign(cell.items.begin(), cell.items.end());
+    } catch (...) {
+        delete fresh;
+        throw;
+    }
+    return fresh;
 }
 
 DictionaryCell* clone_dictionary(const DictionaryCell& cell) {
     return new DictionaryCell{cell.items, cell.slots, cell.live, 1, false};
 }
 
-// Drops one reference to `cell`; the last one frees it.
+// Drops one reference to `cell`; the last one retires it.
 template <typename Cell>
 void drop(Cell* cell) noexcept {
     if (cell != nullptr && --cell->refs == 0) {
-        delete cell;
+        retire(cell);
     }
 }
 
 }  // namespace
+
+StringCell* acquire_string_cell() {
+    if (active_lists != nullptr) {
+        if (StringCell* cell = active_lists->strings.take()) {
+            cell->refs = 1;
+            return cell;
+        }
+    }
+    return new StringCell{};
+}
+
+ListCell* acquire_list_cell() {
+    if (active_lists != nullptr) {
+        if (ListCell* cell = active_lists->lists.take()) {
+            cell->refs = 1;
+            cell->pinned = false;
+            return cell;
+        }
+    }
+    return new ListCell{};
+}
+
+// With AZRI_VM_CELL_CACHE=0 the lists are never made, so active_lists stays null.
+CellRecycling::CellRecycling() {
+    if (kCellCache > 0 && recycling_depth == 0 && !lists_gone) {
+        active_lists = &lists_of_thread();
+    }
+    ++recycling_depth;
+}
+
+CellRecycling::~CellRecycling() {
+    if (--recycling_depth == 0 && active_lists != nullptr) {
+        CellLists* ending = active_lists;
+        active_lists = nullptr;
+        ending->strings.drain();
+        ending->lists.drain();
+    }
+}
 
 // Called on a fresh bitwise copy: the copy adds one reference to the cell it
 // shares, except that a pinned cell (an address into it was handed out) is
@@ -90,7 +254,7 @@ void Value::release_cell() noexcept {
 void Value::unshare_cell() {
     switch (kind()) {
         case Kind::string: {
-            StringCell* fresh = new StringCell{payload_.string->text, 1};
+            StringCell* fresh = clone_string(*payload_.string);
             --payload_.string->refs;
             payload_.string = fresh;
             return;
