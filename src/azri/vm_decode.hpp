@@ -50,9 +50,42 @@ inline constexpr Code kOpStore = kLocalConstOp + 5;
 // end of the code always did.
 inline constexpr Code kTrap = kLocalConstOp + 6;
 
+// The per-operator codes of the uncounted loop (VM-8), after the trap: one block of
+// kOperatorCount codes per fused code from kLocalConstOp to kOpStore, each operator's
+// code at its index in kOperators. decode never emits them: specialize turns each
+// fused code into its operator's, and the Machine applies it to the code it decodes
+// with fusion, so the run loop knows the operator from the opcode and never switches
+// on it again. Measured only together with the rest of VM-8 (callgrind total Ir
+// against acb89f1: loop 0.550, calls 0.739, vectors 0.834); this design alone was
+// not measured against a second switch on Decoded::op.
+inline constexpr Code kOperatorCount = 11;
+inline constexpr ir::Op kOperators[kOperatorCount] = {
+    ir::Op::add, ir::Op::sub, ir::Op::mul, ir::Op::div, ir::Op::rem, ir::Op::eq,
+    ir::Op::ne,  ir::Op::lt,  ir::Op::le,  ir::Op::gt,  ir::Op::ge};
+inline constexpr Code kSpecialized = kTrap + 1;
+
+// The index of `op` in kOperators, or kOperatorCount for any other operation.
+constexpr Code operator_index(ir::Op op) noexcept {
+    Code index = 0;
+    while (index < kOperatorCount && kOperators[index] != op) {
+        ++index;
+    }
+    return index;
+}
+
+// The per-operator code of fused code `fused` (kLocalConstOp to kOpStore) with `op`.
+constexpr Code specialized(Code fused, ir::Op op) noexcept {
+    return static_cast<Code>(kSpecialized + (fused - kLocalConstOp) * kOperatorCount +
+                             operator_index(op));
+}
+
+static_assert(kSpecialized + (kTrap - kLocalConstOp) * kOperatorCount <= 0xFFFF,
+              "every per-operator code fits a Code");
+
 // One decoded instruction, at most 32 bytes (static_asserted below); an
 // ir::Instruction also carries a std::string and a std::vector.
-// - code: the compact opcode.
+// - code: the compact opcode; in code the Machine decodes with fusion, a fused
+//   instruction's per-operator code (specialize).
 // - op: the instruction's ir::Op; for a fused one the operator's (OP or CMP).
 // - num: the instruction's num; for a fused one starting at load_local its second
 //   instruction's (the push_int's where there is one), for kOpStore the operator's.
@@ -89,6 +122,11 @@ static_assert(ir::kOpCount + 6 <= 0xFFFF, "every compact opcode fits a Code");
 // (RunHooks::step_limit and RunHooks::flow count ir instructions, so the Machine
 // decodes so when either is set).
 std::vector<Decoded> decode(const ir::Function& function, bool fuse);
+
+// Turns every fused code in `code` (kLocalConstOp to kOpStore) into the per-operator
+// code of its Decoded::op (VM-8); every other slot is left as it is. The Machine
+// applies it to the code it decodes with fusion, which only the uncounted loop runs.
+void specialize(std::vector<Decoded>& code);
 
 // The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
 // values_equal and values_less, exactly as the plain comparison instructions do.

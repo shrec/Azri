@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <new>
 #include <optional>
 #include <ostream>
 #include <span>
@@ -179,6 +181,242 @@ inline bool truth(const Value& value) {
     return value.flag();
 }
 
+// The kernels of the uncounted loop (vm_decode.cpp), after LuaJIT's interpreter: the
+// operands' kinds are tested inline and the common case is computed in place, without
+// the generic helper. A kernel never raises a panic: where settle would raise one, or
+// where an operand is of another kind, it declines, and the caller runs the generic
+// helper on the untouched operands, which raises the same panic (AZ code and the
+// operator's span) or faults, exactly as before. An Int32 operand lies in the Int32
+// range, as signed_exact and multiply_fits assume too.
+
+// The raw store (VM-8): `value` into `slot`. When the old value owns no cell (unit, a
+// Bool or a number) its destructor would do nothing, so `value` is built in its place,
+// header, tag and payload (16 bytes), without the generic assignment's construct, swap
+// and destruct. Otherwise it is assigned as before, which releases the old cell.
+inline void overwrite(Value& slot, Value&& value) noexcept {
+    if (slot.kind() <= Value::Kind::float64) [[likely]] {
+        ::new (static_cast<void*>(&slot)) Value(std::move(value));
+    } else {
+        slot = std::move(value);
+    }
+}
+
+inline bool is_int64(const Value& value) noexcept {
+    return value.kind() == Value::Kind::int64;
+}
+
+// The Int64 kernels (VM-8): both operands Int64, the operator a template argument, so
+// each compiles to the bare operation. int64_arith declines (false, nothing written)
+// exactly where signed_fast declines: on overflow, a zero divisor, MIN / -1 and
+// MIN % -1; div and rem compute a / b and a % b behind the same guards.
+template <ir::Op kOp>
+bool int64_arith(std::int64_t a, std::int64_t b, std::int64_t& result) noexcept {
+    if constexpr (kOp == ir::Op::add) {
+        return !__builtin_add_overflow(a, b, &result);
+    } else if constexpr (kOp == ir::Op::sub) {
+        return !__builtin_sub_overflow(a, b, &result);
+    } else if constexpr (kOp == ir::Op::mul) {
+        return !__builtin_mul_overflow(a, b, &result);
+    } else {
+        static_assert(kOp == ir::Op::div || kOp == ir::Op::rem, "an arithmetic operator");
+        if (b == 0 || (b == -1 && a == std::numeric_limits<std::int64_t>::min())) {
+            return false;
+        }
+        result = kOp == ir::Op::div ? a / b : a % b;
+        return true;
+    }
+}
+
+template <ir::Op kOp>
+bool int64_compare(std::int64_t a, std::int64_t b) noexcept {
+    if constexpr (kOp == ir::Op::eq) {
+        return a == b;
+    } else if constexpr (kOp == ir::Op::ne) {
+        return a != b;
+    } else if constexpr (kOp == ir::Op::lt) {
+        return a < b;
+    } else if constexpr (kOp == ir::Op::le) {
+        return a <= b;
+    } else if constexpr (kOp == ir::Op::gt) {
+        return a > b;
+    } else {
+        static_assert(kOp == ir::Op::ge, "a comparison operator");
+        return a >= b;
+    }
+}
+
+// The VM-6 kernels, every kind and the operator at run time: the fallbacks of the
+// Int64 ones and the fast paths of Int32, UInt64 and Float64.
+inline constexpr std::int64_t kInt64Low = std::numeric_limits<std::int64_t>::min();
+inline constexpr std::int64_t kInt32Low = std::numeric_limits<std::int32_t>::min();
+inline constexpr std::int64_t kInt32High = std::numeric_limits<std::int32_t>::max();
+
+// a OP b for two Int64 or two Int32 (`narrow`) values. Declines on overflow, on
+// MIN / -1 and MIN % -1 (AZ-P0001) and on a zero divisor (AZ-P0002), before any
+// C++ division could trap. Int32 operands cannot overflow an int64, so an Int32
+// result is range-checked afterwards. Any other operator declines.
+inline bool signed_fast(ir::Op op, bool narrow, std::int64_t a, std::int64_t b,
+                        std::int64_t& result) {
+    switch (op) {
+        case ir::Op::add:
+            if (__builtin_add_overflow(a, b, &result)) {
+                return false;
+            }
+            break;
+        case ir::Op::sub:
+            if (__builtin_sub_overflow(a, b, &result)) {
+                return false;
+            }
+            break;
+        case ir::Op::mul:
+            if (__builtin_mul_overflow(a, b, &result)) {
+                return false;
+            }
+            break;
+        case ir::Op::div:
+        case ir::Op::rem:
+            if (b == 0 || (b == -1 && a == (narrow ? kInt32Low : kInt64Low))) {
+                return false;
+            }
+            result = op == ir::Op::div ? a / b : a % b;
+            return true;  // in range: the operands are and MIN / -1 declined
+        default:
+            return false;
+    }
+    return !narrow || (result >= kInt32Low && result <= kInt32High);
+}
+
+// a OP b for two UInt64 values. Declines on overflow (AZ-P0001) and on a zero
+// divisor (AZ-P0002). Any other operator declines.
+inline bool unsigned_fast(ir::Op op, std::uint64_t a, std::uint64_t b, std::uint64_t& result) {
+    switch (op) {
+        case ir::Op::add:
+            return !__builtin_add_overflow(a, b, &result);
+        case ir::Op::sub:
+            return !__builtin_sub_overflow(a, b, &result);
+        case ir::Op::mul:
+            return !__builtin_mul_overflow(a, b, &result);
+        case ir::Op::div:
+        case ir::Op::rem:
+            if (b == 0) {
+                return false;
+            }
+            result = op == ir::Op::div ? a / b : a % b;
+            return true;
+        default:
+            return false;
+    }
+}
+
+// a OP b for two Float64 values, IEEE 754 as float_binary computes it (a zero
+// divisor gives an infinity or NaN, no panic). Declines rem, on which float_binary
+// faults, and any other operator.
+inline bool float_fast(ir::Op op, double a, double b, double& result) {
+    switch (op) {
+        case ir::Op::add:
+            result = a + b;
+            return true;
+        case ir::Op::sub:
+            result = a - b;
+            return true;
+        case ir::Op::mul:
+            result = a * b;
+            return true;
+        case ir::Op::div:
+            result = a / b;
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The arithmetic fast path of add, sub, mul, div and rem. Guard: left and right of
+// one kind among Int32, Int64, UInt64 and Float64, and a result settle would not
+// turn into a panic; the result, of the operands' kind, then goes over `out` by the
+// raw store, and `out` may be `left` itself (both operands are read first).
+// Fallback: false with nothing written, for the caller to run apply_binary unchanged
+// (mismatched or non-numeric kinds, Float64 rem, overflow, a zero divisor).
+inline bool fast_arith(ir::Op op, const Value& left, const Value& right, Value& out) {
+    const Value::Kind kind = left.kind();
+    if (kind != right.kind()) {
+        return false;
+    }
+    switch (kind) {
+        case Value::Kind::int32:
+        case Value::Kind::int64: {
+            const bool narrow = kind == Value::Kind::int32;
+            std::int64_t result = 0;
+            if (!signed_fast(op, narrow, left.integer(), right.integer(), result)) {
+                return false;
+            }
+            overwrite(out, make_signed(narrow ? ir::Num::int32 : ir::Num::int64, result));
+            return true;
+        }
+        case Value::Kind::uint64: {
+            std::uint64_t result = 0;
+            if (!unsigned_fast(op, left.natural(), right.natural(), result)) {
+                return false;
+            }
+            overwrite(out, make_unsigned(result));
+            return true;
+        }
+        case Value::Kind::float64: {
+            double result = 0.0;
+            if (!float_fast(op, left.real(), right.real(), result)) {
+                return false;
+            }
+            overwrite(out, make_float(result));
+            return true;
+        }
+        default:
+            return false;
+    }
+}
+
+// a CMP b on two numbers of one type. On Float64 the C++ operators agree with
+// values_equal and values_less: NaN is unequal and unordered, so <= is < or ==.
+template <typename T>
+bool ordered(ir::Op op, T a, T b) {
+    switch (op) {
+        case ir::Op::eq:
+            return a == b;
+        case ir::Op::ne:
+            return a != b;
+        case ir::Op::lt:
+            return a < b;
+        case ir::Op::le:
+            return a <= b;
+        case ir::Op::gt:
+            return a > b;
+        case ir::Op::ge:
+            return a >= b;
+        default:
+            fault("not a comparison operator");
+    }
+}
+
+// The comparison fast path of eq, ne, lt, le, gt and ge. Guard: left and right of
+// one kind among Int32, Int64, UInt64 and Float64, compared inline. Fallback: any
+// other pair goes through compare (values_equal, values_less) unchanged, so a
+// mismatch is unequal and unordered kinds fault as before.
+inline bool fast_compare(ir::Op op, const Value& left, const Value& right) {
+    const Value::Kind kind = left.kind();
+    if (kind == right.kind()) {
+        switch (kind) {
+            case Value::Kind::int32:
+            case Value::Kind::int64:
+                return ordered(op, left.integer(), right.integer());
+            case Value::Kind::uint64:
+                return ordered(op, left.natural(), right.natural());
+            case Value::Kind::float64:
+                return ordered(op, left.real(), right.real());
+            default:
+                break;
+        }
+    }
+    return compare(op, left, right);
+}
+
 class Machine {
 public:
     // fuse_: fused decoding only when nothing counts ir instructions (VM-5).
@@ -205,13 +443,27 @@ public:
     Diagnostic report(const Panic& panic);
 
 private:
-    // The run loop (vm_decode.cpp): kCounted checks the step limit and records
-    // RunHooks::flow before each instruction and runs the generic helpers; the
-    // other loop tests neither and runs the fast paths (VM-6).
+    // The run loops (vm_decode.cpp), the two explicit specializations declared after
+    // the class: run<true> checks the step limit and records RunHooks::flow before
+    // each instruction and runs the generic helpers; run<false> tests neither, keeps
+    // its dispatch state in locals and runs the kernels below (VM-6, VM-8).
     template <bool kCounted>
     void run();
     void count(const Frame& current);
-    void local_const_op(Frame& current, const Decoded& in);
+    // run<false>'s operators, one instantiation per operator (VM-8, vm_decode.cpp):
+    // two Int64 operands inline, anything else through the VM-6 helpers after them.
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void hot_stack(const Frame& current, const Decoded& in);
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void hot_const_op(const Value& left, const Decoded& in);
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void hot_store(Frame& current, Value* locals,
+                                                 const Decoded& in, const Value& left,
+                                                 const Value& right, bool fast_store);
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void hot_op_store(Frame& current, Value* locals,
+                                                    const Decoded& in, bool fast_store);
+    void local_const_op(const Value& left, const Decoded& in);
     void arith_in_place(const Frame& current, const Decoded& in);
     void compare_in_place(const Frame& current, ir::Op op);
     void assign_local(Frame& current, std::uint32_t slot);
@@ -313,5 +565,11 @@ private:
     std::uint64_t steps_ = 0;  // instructions executed, for RunHooks::step_limit
     bool stdin_read_ = false;  // a `read_stdin()` already ran
 };
+
+// The two run loops (vm_decode.cpp): the counted one and the uncounted one (VM-8).
+template <>
+void Machine::run<true>();
+template <>
+void Machine::run<false>();
 
 }  // namespace azri::vm_detail

@@ -346,7 +346,13 @@ Attempt check_case(Form form, Op code, const Operand& left, const Operand& right
     CAPTURE(right.name);
     const ir::Module module = program(form, code, left, right);
     const std::pair<std::size_t, vm::Code> fused = fused_code(form, code);
-    REQUIRE(vm::decode(module.functions[0], true)[fused.first].code == fused.second);
+    std::vector<vm::Decoded> decoded = vm::decode(module.functions[0], true);
+    REQUIRE(decoded[fused.first].code == fused.second);
+    // The Machine runs a fused instruction under its operator's own code (VM-8).
+    vm::specialize(decoded);
+    const bool family = fused.second >= vm::kLocalConstOp && fused.second < vm::kTrap;
+    CHECK(decoded[fused.first].code ==
+          (family ? vm::specialized(fused.second, code) : fused.second));
     return run_both(module);
 }
 
@@ -685,5 +691,98 @@ TEST_CASE("a counted run of the fused loop still steps and stops at each ir inst
         REQUIRE(outcome.result.panic.has_value());
         CHECK(outcome.result.panic->code == "AZ-P0010");
         CHECK(outcome.result.panic->span.start == main.code[trace[limit]].span.start);
+    }
+}
+
+namespace {
+
+// let x = MAX - 3; let one = 1; while true { body }; print(x), `body` from pc 6 adding
+// 1 to x with its add at kSite: round four overflows.
+ir::Module counting_loop(const std::vector<ir::Instruction>& body) {
+    std::vector<ir::Instruction> code = {
+        ir::push_int(Num::int64, kMax64 - 3), with(Op::bind_local, 0),
+        ir::push_int(Num::int64, 1),          with(Op::bind_local, 1),
+        ir::push_bool(true),                  with(Op::jump_if_false, 0)};
+    code.insert(code.end(), body.begin(), body.end());
+    code.push_back(with(Op::jump, 4));
+    code[5].a = static_cast<std::uint32_t>(code.size());  // past the loop
+    code.push_back(with(Op::load_local, 0));
+    print_top(code);
+    return module_of({main_function(std::move(code), int_locals({"x", "one"}))});
+}
+
+}  // namespace
+
+TEST_CASE("a panic in an operator inside a loop reports the operator's span (VM-8)") {
+    const ir::Instruction add = ir::make_num(Op::add, Num::int64, kSite);
+    const ir::Instruction load_x = with(Op::load_local, 0);
+    const ir::Instruction store_x = with(Op::store_local, 0);
+    struct Body {
+        std::vector<ir::Instruction> code;
+        std::size_t pc;  // the add at kSite, as decoded
+        vm::Code decoded;
+    };
+    const std::vector<Body> bodies = {
+        {{load_x, ir::push_int(Num::int64, 1), add, store_x}, 6, vm::kLocalConstStore},
+        {{load_x, with(Op::load_local, 1), add, store_x}, 6, vm::kLocalsStore},
+        {{ir::push_int(Num::int64, 1), load_x, add, store_x}, 8, vm::kOpStore},
+        // 1 + x on the stack, then + 0 into x: the plain add panics.
+        {{ir::push_int(Num::int64, 1), load_x, add, ir::push_int(Num::int64, 0),
+          ir::make_num(Op::add, Num::int64, span_at(9, 1, 1)), store_x},
+         8, vm::code_of(Op::add)}};
+    for (const Body& body : bodies) {
+        const ir::Module module = counting_loop(body.code);
+        REQUIRE(vm::decode(module.functions[0], true)[body.pc].code == body.decoded);
+        check_panic(run_both(module).outcome, "AZ-P0001", kSiteText, "\n  at main calc.azr:3:5\n");
+    }
+}
+
+TEST_CASE("a panic in a fused operator two calls deep reports every call site (VM-8)") {
+    // inner(p) = p OP k, fused into kLocalConstOp at kCallee; outer(p) = inner(p), its
+    // call at 7:1; main prints outer(start), its call at kSite.
+    const auto program_with = [](Op code, std::int64_t k, std::int64_t start) {
+        const ir::Function inner =
+            function("inner", 1, int_locals({"p"}),
+                     {with(Op::load_local, 0), ir::push_int(Num::int64, k),
+                      ir::make_num(code, Num::int64, kCallee), ir::make(Op::ret)});
+        const ir::Function outer =
+            function("outer", 1, int_locals({"p"}),
+                     {with(Op::load_local, 0), ir::make_operand(Op::call, 2, span_at(7, 1, 3)),
+                      ir::make(Op::ret)});
+        std::vector<ir::Instruction> body = {ir::push_int(Num::int64, start),
+                                             ir::make_operand(Op::call, 1, kSite)};
+        print_top(body);
+        return module_of({main_function(std::move(body), {}), outer, inner});
+    };
+    REQUIRE(vm::decode(program_with(Op::add, 1, 0).functions[2], true)[0].code ==
+            vm::kLocalConstOp);
+    CHECK(run_both(program_with(Op::add, 1, 40)).outcome.out == "41\n");
+    CHECK(run_both(program_with(Op::rem, 7, -40)).outcome.out == "-5\n");
+    const std::string_view stack =
+        "\n  at inner calc.azr:5:1\n  at outer calc.azr:7:1\n  at main calc.azr:3:5\n";
+    check_panic(run_both(program_with(Op::add, 1, kMax64)).outcome, "AZ-P0001", kCalleeText,
+                stack);
+    check_panic(run_both(program_with(Op::mul, -1, kMin64)).outcome, "AZ-P0001", kCalleeText,
+                stack);
+    check_panic(run_both(program_with(Op::rem, 0, 5)).outcome, "AZ-P0002", kCalleeText, stack);
+}
+
+TEST_CASE("an Int64 result over a String local releases it, with the same events (VM-8)") {
+    struct Store {
+        Form form;
+        std::vector<std::string> events;  // the store's, then ret's, newest first
+    };
+    const std::vector<Store> stores = {
+        {Form::op_store, {"main.z", "main.z", "main.h"}},
+        {Form::locals_store, {"main.z", "main.y", "main.x", "main.z", "main.h"}},
+        {Form::const_store, {"main.z", "main.x", "main.z", "main.h"}}};
+    for (const Store& store : stores) {
+        // z holds the Int64 0 (the raw store), then the String "old" (owns a cell: the
+        // generic assignment releases it).
+        CHECK(check_case(store.form, Op::add, i64(7), i64(1)).outcome.out == "8\n");
+        ir::Module module = program(store.form, Op::add, i64(7), i64(1));
+        module.functions[0].code[2] = ir::push_string("old");
+        CHECK(run_both(module).outcome.out == "8\n");
+        check_events(module, store.events);
     }
 }

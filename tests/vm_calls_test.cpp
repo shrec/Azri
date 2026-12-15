@@ -11,6 +11,7 @@
 #include "azri/diag.hpp"
 #include "azri/ir.hpp"
 #include "azri/vm.hpp"
+#include "azri/vm_decode.hpp"
 
 // The call path of VM-7: the locals of a call live in its own slots of a chunked
 // stack that never moves, so these cases run calls deep enough to need new chunks,
@@ -452,4 +453,37 @@ TEST_CASE("AZ-P0009 fires at 10,000 frames whose locals span many chunks") {
     const std::string bottom = "\n  at main calc.azr:3:5\n";
     REQUIRE(outcome.err.size() >= bottom.size());
     CHECK(outcome.err.compare(outcome.err.size() - bottom.size(), bottom.size(), bottom) == 0);
+}
+
+TEST_CASE("a call in the middle of a fused loop body returns to the instruction after it") {
+    namespace vm = azri::vm_detail;
+    // fn twice(p: Int64) -> Int64 { p * 2 }, its mul fused into kLocalConstOp.
+    const ir::Function twice =
+        function("twice", 1, {{"p", kInt64}},
+                 {slot(Op::load_local, 0), i64(2), op(Op::mul), ir::make(Op::ret)});
+    // let i = 0; let sum = 0; while i < 4 { sum = sum + i; sum = twice(i) + sum;
+    // i = i + 1 }; print(sum): the call at 13 sits between kLocalsStore at 8 and
+    // kOpStore at 15, so the uncounted loop must resume at 14 with its registers
+    // reloaded from the caller's frame.
+    std::vector<ir::Instruction> body = {
+        i64(0), slot(Op::bind_local, 0), i64(0), slot(Op::bind_local, 1),
+        slot(Op::load_local, 0), i64(4), op(Op::lt), slot(Op::jump_if_false, 22),
+        slot(Op::load_local, 1), slot(Op::load_local, 0), op(Op::add), slot(Op::store_local, 1),
+        slot(Op::load_local, 0), call(1, kSite), slot(Op::load_local, 1), op(Op::add),
+        slot(Op::store_local, 1), slot(Op::load_local, 0), i64(1), op(Op::add),
+        slot(Op::store_local, 0), slot(Op::jump, 4), slot(Op::load_local, 1)};
+    print_top(body);
+    const ir::Module module =
+        module_of({main_function(std::move(body), {{"i", kInt64}, {"sum", kInt64}}), twice});
+    const std::vector<vm::Decoded> decoded = vm::decode(module.functions[0], true);
+    CHECK(decoded[4].code == vm::kLocalConstBranch);
+    CHECK(decoded[8].code == vm::kLocalsStore);
+    CHECK(decoded[15].code == vm::kOpStore);
+    CHECK(decoded[17].code == vm::kLocalConstStore);
+    for (const azri::RunHooks& hooks : {azri::RunHooks{}, counted()}) {
+        const Outcome outcome = run(module, hooks);
+        CHECK(outcome.result.exit_code == 0);
+        CHECK(outcome.out == "18\n");  // i + 2i for i below 4
+        CHECK(outcome.err.empty());
+    }
 }
