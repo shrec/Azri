@@ -12,9 +12,10 @@
 #include "azri/ir.hpp"
 #include "azri/vm.hpp"
 
-// Frame reuse (VM-3): a returned Frame goes to the Machine's free list and a later
-// call takes it back, so these cases run calls whose frames were reused, with
-// different local counts, and check that nothing of the earlier call shows through.
+// Frame reuse (VM-3, VM-7): a later call at the same depth reuses a returned call's
+// Frame and the slots of its locals, so these cases run calls whose frames were
+// reused, with different local counts, and check that nothing of the earlier call
+// shows through. The "free list" of the case names is now that per-depth pool.
 namespace {
 
 namespace ir = azri::ir;
@@ -228,8 +229,8 @@ TEST_CASE("destroy events of a call sequence keep their order and content") {
 }
 
 TEST_CASE("AZ-P0009 fires at 10,000 frames after the free list was filled") {
-    // countdown(5000) leaves 5001 returned frames in the free list; dive then
-    // recurses until the limit.
+    // countdown(5000) leaves 5001 pooled frames and their locals' slots for reuse;
+    // dive then recurses until the limit.
     const ir::Function dive =
         function("dive", 0, {}, {call(2, span_at(8, 1, 6)), ir::make(Op::ret)});
     const ir::Function entry = main_function(

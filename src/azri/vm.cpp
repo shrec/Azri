@@ -480,56 +480,58 @@ void Machine::call(const ir::Instruction& in) {
 }
 
 // Binds the arguments to fresh parameters (§6.1); requires checks follow in code.
-// The Frame is one ret kept in free_frames_ when there is one, else a new one;
-// either way every field is reset and the vectors keep their capacity. locals is
-// sized here and cleared only in ret, after the frame returned, so it is never
-// resized while the frame is live and the addresses addr_local produces stay
-// valid for the whole call. The function's decoded code comes from the cache,
-// decoded on its first enter in the run (vm_decode.cpp).
+// The Frame is the pooled one of the new depth and the locals are the callee's own
+// slots on top of the LocalStack, all unit already: a warm enter allocates nothing
+// and writes nothing beyond the callee's locals. The arguments move from the operand
+// stack into the first slots: they cannot stay where they are, because stack_ is a
+// vector that reallocates as it grows (and run_builtin works on it), while a local's
+// address must stay valid for the whole call. The decoded code is one load once the
+// function was decoded on its first enter in the run (vm_decode.cpp).
 void Machine::enter(std::uint32_t index, Span call_span) {
     const ir::Function& function = module_.functions[index];
     const std::size_t floor = frames_.empty() ? 0 : frame().stack_base;
-    if (stack_.size() < floor + function.param_count) {
+    const std::uint32_t params = function.param_count;
+    if (stack_.size() < floor + params) {
         fault("call without its arguments");
     }
-    std::unique_ptr<Frame> next;
-    if (free_frames_.empty()) {
-        next = std::make_unique<Frame>();
-    } else {
-        next = std::move(free_frames_.back());
-        free_frames_.pop_back();
+    if (frames_.size() == frame_pool_.size()) {
+        frame_pool_.push_back(std::make_unique<Frame>());
     }
-    next->function = &function;
-    next->code = decoded(index);
-    next->pc = 0;
-    next->call_span = call_span;
-    next->locals.resize(function.locals.size());  // empty since ret, so all unit
-    next->moved.reset(function.locals.size());
-    next->live.clear();
-    next->scopes.clear();  // a return inside a block leaves its scopes open
-    const std::size_t first = stack_.size() - function.param_count;
-    for (std::uint32_t i = 0; i < function.param_count; ++i) {
-        next->locals[i] = std::move(stack_[first + i]);
-        next->live.push_back(i);
+    Frame& next = *frame_pool_[frames_.size()];
+    next.function = &function;
+    next.code = decoded(index);
+    next.pc = 0;
+    next.call_span = call_span;
+    const LocalStack::Region region = locals_.take(function.locals.size(), next.mark);
+    next.locals = region.locals;
+    next.live.reset(region.live);
+    next.moved.reset(function.locals.size());
+    next.scopes.clear();  // a return inside a block leaves its scopes open
+    const std::size_t first = stack_.size() - params;
+    for (std::uint32_t i = 0; i < params; ++i) {
+        next.locals[i] = std::move(stack_[first + i]);
+        next.live.push_back(i);
     }
-    stack_.resize(first);
-    next->stack_base = first;
-    frames_.push_back(std::move(next));
+    stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(first), stack_.end());
+    next.stack_base = first;
+    frames_.push_back(&next);
 }
 
-// The ensures checks already ran in code; now every live local goes (§6.5).
-// The returned Frame goes to free_frames_ (at most kMaxFrames) for a later enter.
-// Reusing it is safe only because it already returned: no address into its locals
-// can outlive the call (AZ-E0606: no call result holds a reference).
+// The ensures checks already ran in code; now every live local goes (§6.5). Only an
+// on_destroy hook observes that, so only then does each live local go through
+// destroy, newest first; either way give destroys every value of the frame's slots,
+// the ones never bound (store_local) too. The Frame stays in frame_pool_ for the
+// next call at its depth; reusing it and its slots is safe only because it already
+// returned: no address into its locals can outlive the call (AZ-E0606: no call
+// result holds a reference).
 void Machine::ret() {
     Value result = pop();
     Frame& current = frame();
-    destroy_from(current, 0);
-    stack_.resize(current.stack_base);
-    current.locals.clear();  // values never bound (store_local) go here, as before
-    if (free_frames_.size() < kMaxFrames) {
-        free_frames_.push_back(std::move(frames_.back()));
+    if (hooks_.on_destroy) {
+        destroy_from(current, 0);
     }
+    stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(current.stack_base), stack_.end());
+    locals_.give(current.locals, current.function->locals.size(), current.mark);
     frames_.pop_back();
     if (frames_.empty()) {
         finished_ = std::move(result);
@@ -554,6 +556,38 @@ void Machine::destroy_from(Frame& current, std::size_t first) {
         current.live.pop_back();
         destroy(current, slot);
     }
+}
+
+// The next chunk becomes the top of the stack, with room for `count` slots. No frame
+// holds a slot of it, so a chunk too small for `count` is remade; its values are all
+// unit, so dropping them destroys nothing.
+void LocalStack::open(std::size_t count) {
+    if (next_ == chunks_.size()) {
+        chunks_.emplace_back();
+    }
+    Chunk& chunk = chunks_[next_];
+    if (chunk.size < count) {
+        const std::size_t size = std::max(kChunkSlots, count);
+        chunk = Chunk{std::make_unique<Value[]>(size), std::make_unique<std::uint32_t[]>(size),
+                      size};
+    }
+    use(next_ + 1);
+    used_ = 0;
+}
+
+// The first `next` chunks are in use, the last of them on top.
+void LocalStack::use(std::size_t next) {
+    next_ = next;
+    if (next == 0) {
+        values_ = nullptr;
+        live_ = nullptr;
+        size_ = 0;
+        return;
+    }
+    Chunk& chunk = chunks_[next - 1];
+    values_ = chunk.values.get();
+    live_ = chunk.live.get();
+    size_ = chunk.size;
 }
 
 }  // namespace vm_detail

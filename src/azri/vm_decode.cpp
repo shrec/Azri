@@ -249,12 +249,12 @@ std::vector<Decoded> decode(const ir::Function& function, bool fuse) {
     return out;
 }
 
-const Decoded* Machine::decoded(std::uint32_t function) {
+// The first enter of `function` in the run decodes it; decoded() finds it after that.
+const Decoded* Machine::decode_first(std::uint32_t function) {
     std::vector<Decoded>& code = decoded_[function];
-    if (code.empty()) {
-        code = decode(module_.functions[function], fuse_);
-    }
-    return code.data();
+    code = decode(module_.functions[function], fuse_);
+    code_[function] = code.data();
+    return code_[function];
 }
 
 Value Machine::execute(std::uint32_t function) {
