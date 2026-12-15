@@ -19,9 +19,10 @@
 #endif
 
 #include "azri/vm.hpp"
+#include "azri/vm_internal.hpp"
 
-// The host input built-ins of reference §4.6: read_text_file, write_text_file and
-// read_stdin.
+// The host built-ins of reference §4.6: read_text_file, write_text_file and
+// read_stdin, and Machine::host_builtin, which runs every host built-in.
 namespace azri::vm_detail {
 
 namespace {
@@ -144,6 +145,65 @@ Value stdin_result(std::optional<std::string> bytes) {
         return io_error(ir::kIoInvalidUtf8Tag);
     }
     return ok_value(make_string(std::move(*bytes)));
+}
+
+constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
+
+// The host built-ins, `print` and the ones after it (Machine::step sends them here;
+// moved from vm.cpp in VM-10 to keep it within the size limit). They take their
+// operands through Machine::pop and top, which stop at the frame's base.
+void Machine::host_builtin(const ir::Instruction& in) {
+    using ir::Builtin;
+    switch (in.builtin) {
+        case Builtin::print:
+        case Builtin::print_error: {
+            const Value text = pop();
+            (in.builtin == Builtin::print ? out_ : err_) << view(text).text() << '\n';
+            return push(make_unit());
+        }
+        case Builtin::read_text_file: {
+            const Value path = pop();
+            return push(read_text_file(view(path).text()));
+        }
+        case Builtin::write_text_file: {
+            const Value text = pop();
+            const Value path = pop();
+            return push(write_text_file(view(path).text(), view(text).text()));
+        }
+        case Builtin::args: {
+            std::vector<Value> list;
+            list.reserve(args_.size());
+            for (const std::string_view arg : args_) {
+                list.push_back(make_string(std::string(arg)));
+            }
+            return push(make_vector(std::move(list)));
+        }
+        case Builtin::panic: {
+            const Value message = pop();
+            throw Panic{"AZ-P0006", view(message).text(), in.span};
+        }
+        case Builtin::exit: {
+            const Value& code = view(top());
+            if (code.kind() != Value::Kind::int32) {
+                fault("exit needs an Int32 code");
+            }
+            if (code.integer() < 0 || code.integer() > kMaxExitCode) {
+                raise_panic("AZ-P0014", in.span);
+            }
+            throw Exit{static_cast<int>(code.integer())};
+        }
+        case Builtin::read_stdin: {
+            // Only the first call reads the input; a later one, or a run without a
+            // reader (a test case, an embedding), reads an empty one (§4.6).
+            std::optional<std::string> bytes = std::string();
+            if (!std::exchange(stdin_read_, true) && hooks_.read_stdin) {
+                bytes = hooks_.read_stdin();
+            }
+            return push(stdin_result(std::move(bytes)));
+        }
+        default:
+            fault("not a host built-in");
+    }
 }
 
 }  // namespace azri::vm_detail

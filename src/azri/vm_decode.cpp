@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,17 +10,14 @@
 #include "azri/vm.hpp"
 #include "azri/vm_internal.hpp"
 
-// The decoded code of VM-5 and the run loops: value comparison (shared by the plain
-// and the fused instructions), the decoder with its fusions and per-operator codes,
-// and the Machine's two run loops, each one flat switch over the compact opcodes.
-// The fusions are the sequences measured hottest with bench/vm/flow.py: load_local,
-// push_int and an operator; a compare of two locals or of a local and a constant
-// followed by jump_if_false (VM-2 at 35c96b4); and the store of an operator's result
-// into a local, as in `i = i + 1` and `sum = sum + (i % 7)` (bench/vm/loop.azr at
-// 4b98f61). The uncounted loop keeps its dispatch state in registers and runs the
+// The run loops over the decoded code of VM-5 (the decoder, its fusions and the
+// verifier are in vm_verify.cpp): value comparison (shared by the plain and the fused
+// instructions) and the Machine's two run loops, each one flat switch over the compact
+// opcodes. The uncounted loop keeps its dispatch state in registers and runs the
 // operators, store_local and the fused instructions through the kernels of
 // vm_internal.hpp, Int64 inline per operator (VM-8), which fall back to the generic
-// helpers; the counted loop runs the generic helpers only.
+// helpers; a verified function's codes run without the checks the verifier proved
+// (VM-10). The counted loop runs the generic helpers only.
 namespace azri::vm_detail {
 
 bool values_equal(const Value& left, const Value& right) {
@@ -105,147 +101,6 @@ namespace {
 using ir::Num;
 using ir::Op;
 
-constexpr bool is_comparison(Op op) {
-    switch (op) {
-        case Op::eq:
-        case Op::ne:
-        case Op::lt:
-        case Op::le:
-        case Op::gt:
-        case Op::ge:
-            return true;
-        default:
-            return false;
-    }
-}
-
-// The operators kLocalConstOp fuses.
-bool is_local_const_operator(Op op) {
-    return op == Op::add || op == Op::sub || op == Op::mul || op == Op::rem ||
-           is_comparison(op);
-}
-
-// The operators fast_arith covers, which kLocalConstStore, kLocalsStore and kOpStore
-// fuse.
-bool is_arithmetic(Op op) {
-    return op == Op::add || op == Op::sub || op == Op::mul || op == Op::div || op == Op::rem;
-}
-
-// Every pc a jump, jump_if_false, and_then, or_else or branch_tag continues at. A
-// target past the code (ir::verify rejects one) is ignored: it blocks no fusion.
-std::vector<bool> jump_targets(const ir::Function& function) {
-    std::vector<bool> targets(function.code.size(), false);
-    const auto mark = [&targets](std::uint32_t target) {
-        if (target < targets.size()) {
-            targets[target] = true;
-        }
-    };
-    for (const ir::Instruction& in : function.code) {
-        switch (in.op) {
-            case Op::jump:
-            case Op::jump_if_false:
-            case Op::and_then:
-            case Op::or_else:
-                mark(in.a);
-                break;
-            case Op::branch_tag:
-                std::for_each(in.targets.begin(), in.targets.end(), mark);
-                break;
-            default:
-                break;
-        }
-    }
-    return targets;
-}
-
-// A push_int of a signed or unsigned integer num that the operator `op` shares.
-bool integer_constant(const ir::Instruction& push, const ir::Instruction& op) {
-    return push.op == Op::push_int && push.num != Num::float64 && op.num == push.num;
-}
-
-// push_int's constant as Decoded::imm: the integer, or a UInt64's bits.
-std::int64_t constant_bits(const ir::Instruction& push) {
-    return push.num == Num::uint64 ? static_cast<std::int64_t>(push.natural) : push.integer;
-}
-
-Decoded plain(const ir::Instruction& in) {
-    Decoded out;
-    out.code = code_of(in.op);
-    out.op = in.op;
-    out.num = in.num;
-    out.a = in.a;
-    out.b = in.b;
-    out.source = &in;
-    if (in.op == Op::push_int) {
-        out.imm = constant_bits(in);
-    } else if (in.op == Op::push_bool) {
-        out.imm = in.integer != 0 ? 1 : 0;
-    }
-    return out;
-}
-
-// The fused instruction for the sequence starting at `pc`, if one matches there:
-// at an arithmetic operator kOpStore (two instructions); at a load_local the four
-// instruction kLocalConstBranch, kLocalsBranch, kLocalConstStore and kLocalsStore,
-// told apart by their fourth (jump_if_false or store_local), before kLocalConstOp
-// (three). None spans a jump target after its first instruction.
-std::optional<Decoded> fuse_at(const ir::Function& function, const std::vector<bool>& targets,
-                               std::size_t pc) {
-    const std::vector<ir::Instruction>& code = function.code;
-    const auto unbroken = [&](std::size_t length) {
-        if (pc + length > code.size()) {
-            return false;
-        }
-        for (std::size_t inner = pc + 1; inner < pc + length; ++inner) {
-            if (targets[inner]) {
-                return false;
-            }
-        }
-        return true;
-    };
-    Decoded out;
-    if (is_arithmetic(code[pc].op) && unbroken(2) && code[pc + 1].op == Op::store_local) {
-        out.code = kOpStore;
-        out.op = code[pc].op;
-        out.num = code[pc].num;
-        out.target = code[pc + 1].a;
-        out.source = &code[pc];
-        return out;
-    }
-    if (code[pc].op != Op::load_local || !unbroken(3)) {
-        return std::nullopt;
-    }
-    const ir::Instruction& second = code[pc + 1];
-    const ir::Instruction& third = code[pc + 2];
-    const ir::Instruction* fourth = unbroken(4) ? &code[pc + 3] : nullptr;
-    const bool branch =
-        fourth != nullptr && is_comparison(third.op) && fourth->op == Op::jump_if_false;
-    const bool store =
-        fourth != nullptr && is_arithmetic(third.op) && fourth->op == Op::store_local;
-    const bool with_constant = integer_constant(second, third);
-    out.op = third.op;
-    out.num = second.num;
-    out.a = code[pc].a;
-    out.source = &third;  // the operator: its op and span, as the plain sequence
-    if ((branch || store) && (with_constant || second.op == Op::load_local)) {
-        out.target = fourth->a;  // the jump_if_false target or the stored local
-        if (with_constant) {
-            out.code = branch ? kLocalConstBranch : kLocalConstStore;
-            out.imm = constant_bits(second);
-        } else {
-            out.code = branch ? kLocalsBranch : kLocalsStore;
-            out.b = second.a;
-        }
-        return out;
-    }
-    if (with_constant && is_local_const_operator(third.op)) {
-        out.code = kLocalConstOp;
-        out.imm = constant_bits(second);
-        return out;
-    }
-    return std::nullopt;
-}
-
 // The constant of a push_int or a fused instruction, as push_int makes it.
 Value constant(const Decoded& in) {
     return in.num == Num::uint64 ? make_unsigned(static_cast<std::uint64_t>(in.imm))
@@ -268,58 +123,21 @@ bool holds(const Value& left, const Value& right) {
 
 // local `slot` = a OP b on two Int64 values (VM-8): false, nothing written, where
 // int64_arith declines. The result is computed before the store, which may replace an
-// operand (i = i + 1); it goes in by the raw store and the moved flag is cleared as
-// store_local clears it.
+// operand (i = i + 1); it goes in by the raw store. Only a Machine without on_destroy
+// runs it, so no moved flag is kept (VM-10). Always inlined: at 5b5dec9 the call cost
+// about 15 of its 41 Ir per store (callgrind, bench/vm/loop.azr).
 template <Op kOp>
-bool store_int64(Frame& current, Value* locals, std::uint32_t slot, std::int64_t a,
-                 std::int64_t b) {
+[[gnu::always_inline]] inline bool store_int64(Value* locals, std::uint32_t slot,
+                                               std::int64_t a, std::int64_t b) {
     std::int64_t result = 0;
     if (!int64_arith<kOp>(a, b, result)) {
         return false;
     }
     overwrite(locals[slot], make_signed(Num::int64, result));
-    current.moved.set(slot, false);
     return true;
 }
 
 }  // namespace
-
-std::vector<Decoded> decode(const ir::Function& function, bool fuse) {
-    std::vector<Decoded> out;
-    out.reserve(function.code.size() + 1);
-    const std::vector<bool> targets = fuse ? jump_targets(function) : std::vector<bool>{};
-    for (std::size_t pc = 0; pc < function.code.size(); ++pc) {
-        std::optional<Decoded> fused;
-        if (fuse) {
-            fused = fuse_at(function, targets, pc);
-        }
-        out.push_back(fused ? *fused : plain(function.code[pc]));
-    }
-    out.push_back(Decoded{});  // the trap
-    return out;
-}
-
-void specialize(std::vector<Decoded>& code) {
-    for (Decoded& in : code) {
-        if (in.code >= kLocalConstOp && in.code < kTrap) {
-            in.code = specialized(in.code, in.op);
-        }
-    }
-}
-
-// The first enter of `function` in the run decodes it, with fusion each fused
-// instruction under its operator's code (specialize, VM-8); decoded() finds it after
-// that.
-const Decoded* Machine::decode_first(std::uint32_t function) {
-    std::vector<Decoded>& code = decoded_[function];
-    code = decode(module_.functions[function], fuse_);
-    classify_addresses(module_.functions[function], code);  // VM-9, both loops
-    if (fuse_) {
-        specialize(code);
-    }
-    code_[function] = code.data();
-    return code_[function];
-}
 
 Value Machine::execute(std::uint32_t function) {
     enter(function, Span{0, 0});
@@ -372,10 +190,11 @@ void Machine::local_const_op(const Value& left, const Decoded& in) {
 
 // [l, r] -> [l OP r] for add, sub, mul, div and rem. Fast path: fast_arith writes
 // the result over l and r is dropped. Fallback (fewer than two operands in this
-// frame, or fast_arith declines): binary on the untouched stack, which faults or
-// panics as before.
-void Machine::arith_in_place(const Frame& current, const Decoded& in) {
-    if (has_operands(current, 2)) {
+// frame, counted only when `checked`, or fast_arith declines): binary on the
+// untouched stack, which faults or panics as before. A verified function's codes pass
+// checked false: the verifier counted the operands (VM-10).
+void Machine::arith_in_place(const Frame& current, const Decoded& in, bool checked) {
+    if (!checked || has_operands(current, 2)) {
         Value& left = stack_[stack_.size() - 2];
         if (fast_arith(in.op, left, stack_.back(), left)) {
             stack_.pop_back();
@@ -386,10 +205,10 @@ void Machine::arith_in_place(const Frame& current, const Decoded& in) {
 }
 
 // [l, r] -> [l CMP r]. Fast path: fast_compare, its Bool written over l by the raw
-// store and r dropped. Fallback: with fewer than two operands in this frame,
-// comparison, which faults as before.
-void Machine::compare_in_place(const Frame& current, Op op) {
-    if (!has_operands(current, 2)) {
+// store and r dropped. Fallback: with fewer than two operands in this frame (counted
+// only when `checked`), comparison, which faults as before.
+void Machine::compare_in_place(const Frame& current, Op op, bool checked) {
+    if (checked && !has_operands(current, 2)) {
         return comparison(op);
     }
     Value& left = stack_[stack_.size() - 2];
@@ -401,26 +220,25 @@ void Machine::compare_in_place(const Frame& current, Op op) {
 // store_local while on_destroy is empty (fast_store_), as in every production run.
 // §6.1 step 3 then destroys the old value without an event and the assignment
 // releases it all the same, so the Frame::live search and destroy are skipped; the
-// value goes in by the raw store and the moved flag is cleared as store_local clears
-// it. Fallback: with no operand in this frame, store_local, which faults.
+// value goes in by the raw store. No moved flag: only on_destroy reads them, and with
+// it this path never runs (VM-10). Fallback: with no operand in this frame,
+// store_local, which faults.
 void Machine::assign_local(Frame& current, std::uint32_t slot) {
     if (!has_operands(current, 1)) {
         return store_local(current, slot);
     }
     overwrite(current.locals[slot], std::move(stack_.back()));
     stack_.pop_back();
-    current.moved.set(slot, false);
 }
 
 // local = left OP right for kLocalConstStore and kLocalsStore, the local in
-// in.target. Fast path, only while on_destroy is empty: fast_arith writes the local
-// and its moved flag is cleared, as assign_local would. Fallback (on_destroy set,
-// or fast_arith declines): apply_binary pushes the result and store_local assigns
-// it, with the plain sequence's panics, faults and destroy events.
+// in.target. Fast path, only while on_destroy is empty (fast_store): fast_arith
+// writes the local, as assign_local would. Fallback (on_destroy set, or fast_arith
+// declines): apply_binary pushes the result and store_local assigns it, with the
+// plain sequence's panics, faults and destroy events.
 void Machine::op_into_local(Frame& current, const Decoded& in, const Value& left,
-                            const Value& right) {
-    if (fast_store_ && fast_arith(in.op, left, right, current.locals[in.target])) {
-        current.moved.set(in.target, false);
+                            const Value& right, bool fast_store) {
+    if (fast_store && fast_arith(in.op, left, right, current.locals[in.target])) {
         return;
     }
     push(apply_binary(*in.source, left, right));
@@ -429,14 +247,13 @@ void Machine::op_into_local(Frame& current, const Decoded& in, const Value& left
 
 // [l, r] OP; store_local y (kOpStore, y in in.target): op_into_local on the two
 // operands, which the fast path then drops. Fallback: binary and store_local on the
-// untouched stack.
-void Machine::op_store(Frame& current, const Decoded& in) {
+// untouched stack. The operands are counted only when `checked`.
+void Machine::op_store(Frame& current, const Decoded& in, bool checked) {
     const std::size_t size = stack_.size();
-    if (fast_store_ && has_operands(current, 2) &&
+    if (fast_store_ && (!checked || has_operands(current, 2)) &&
         fast_arith(in.op, stack_[size - 2], stack_[size - 1], current.locals[in.target])) {
         stack_.pop_back();
         stack_.pop_back();
-        current.moved.set(in.target, false);
     } else {
         binary(*in.source);
         store_local(current, in.target);
@@ -446,10 +263,12 @@ void Machine::op_store(Frame& current, const Decoded& in) {
 // [l, r] -> [l OP r] or [l CMP r] for a plain operator (VM-8). Two Int64 inline: the
 // result goes over l by the raw store (l is an Int64, so it owns no cell) and r is
 // dropped. Anything else, or a declined kernel: arith_in_place or compare_in_place.
-template <Op kOp>
+// kChecked: an unverified function's code, which counts its operands first.
+template <Op kOp, bool kChecked>
 inline void Machine::hot_stack(const Frame& current, [[maybe_unused]] const Decoded& in) {
     const std::size_t size = stack_.size();
-    if (has_operands(current, 2) && is_int64(stack_[size - 2]) && is_int64(stack_[size - 1])) {
+    if ((!kChecked || has_operands(current, 2)) && is_int64(stack_[size - 2]) &&
+        is_int64(stack_[size - 1])) {
         Value& left = stack_[size - 2];
         const std::int64_t right = stack_[size - 1].integer();
         if constexpr (is_comparison(kOp)) {
@@ -466,9 +285,9 @@ inline void Machine::hot_stack(const Frame& current, [[maybe_unused]] const Deco
         }
     }
     if constexpr (is_comparison(kOp)) {
-        compare_in_place(current, kOp);
+        compare_in_place(current, kOp, kChecked);
     } else {
-        arith_in_place(current, in);
+        arith_in_place(current, in, kChecked);
     }
 }
 
@@ -498,27 +317,91 @@ template <Op kOp>
 inline void Machine::hot_store(Frame& current, Value* locals, const Decoded& in,
                                const Value& left, const Value& right, bool fast_store) {
     if (!fast_store || !is_int64(left) || !is_int64(right) ||
-        !store_int64<kOp>(current, locals, in.target, left.integer(), right.integer())) {
-        op_into_local(current, in, left, right);
+        !store_int64<kOp>(locals, in.target, left.integer(), right.integer())) {
+        op_into_local(current, in, left, right, fast_store);
     }
 }
 
 // [l, r] OP; store_local y (kOpStore, VM-8): two Int64 operands inline by store_int64
 // while on_destroy is empty, then dropped. Anything else, or a declined kernel:
-// op_store on the untouched stack.
-template <Op kOp>
+// op_store on the untouched stack. kChecked as in hot_stack.
+template <Op kOp, bool kChecked>
 inline void Machine::hot_op_store(Frame& current, Value* locals, const Decoded& in,
                                   bool fast_store) {
     const std::size_t size = stack_.size();
-    if (fast_store && has_operands(current, 2) && is_int64(stack_[size - 2]) &&
+    if (fast_store && (!kChecked || has_operands(current, 2)) && is_int64(stack_[size - 2]) &&
         is_int64(stack_[size - 1]) &&
-        store_int64<kOp>(current, locals, in.target, stack_[size - 2].integer(),
+        store_int64<kOp>(locals, in.target, stack_[size - 2].integer(),
                          stack_[size - 1].integer())) {
         stack_.pop_back();
         stack_.pop_back();
         return;
     }
-    op_store(current, in);
+    op_store(current, in, kChecked);
+}
+
+// The Int64 codes of a verified function (VM-10): every operand they read was proven
+// Int64 at this pc (vm_verify.hpp), so proven_int64 reads it without a kind test and
+// a popped one goes without ~Value (drop_scalar). Only the kernel's overflow and
+// division checks stay; where they decline, the generic helper on the untouched
+// operands raises the panic at the operator's span, as the checked codes do.
+
+// [l, r] -> [l OP r] or [l CMP r], l and r proven Int64.
+template <Op kOp>
+inline void Machine::int64_stack([[maybe_unused]] const Frame& current,
+                                 [[maybe_unused]] const Decoded& in) {
+    Value& left = stack_[stack_.size() - 2];
+    const std::int64_t a = proven_int64(left);
+    const std::int64_t b = proven_int64(stack_.back());
+    if constexpr (is_comparison(kOp)) {
+        overwrite_scalar(left, make_bool(int64_compare<kOp>(a, b)));
+    } else {
+        std::int64_t result = 0;
+        if (!int64_arith<kOp>(a, b, result)) [[unlikely]] {
+            return arith_in_place(current, in, false);  // panics
+        }
+        overwrite_scalar(left, make_signed(Num::int64, result));
+    }
+    drop_scalar();
+}
+
+// x OP k, x proven Int64 and k an Int64 constant: the result pushed into the room
+// enter_frame reserved.
+template <Op kOp>
+inline void Machine::int64_const_op(const Value& left, const Decoded& in) {
+    const std::int64_t a = proven_int64(left);
+    if constexpr (is_comparison(kOp)) {
+        push_reserved(make_bool(int64_compare<kOp>(a, in.imm)));
+    } else {
+        std::int64_t result = 0;
+        if (!int64_arith<kOp>(a, in.imm, result)) [[unlikely]] {
+            return local_const_op(left, in);  // panics
+        }
+        push_reserved(make_signed(Num::int64, result));
+    }
+}
+
+// local in.target = x OP k (kConstant) or x OP y, x and y proven Int64.
+template <Op kOp, bool kConstant>
+inline void Machine::int64_store(Frame& current, Value* locals, const Decoded& in) {
+    const Value& left = locals[in.a];
+    const std::int64_t a = proven_int64(left);
+    const std::int64_t b = kConstant ? in.imm : proven_int64(locals[in.b]);
+    if (!store_int64<kOp>(locals, in.target, a, b)) [[unlikely]] {
+        op_into_local(current, in, left, kConstant ? constant(in) : locals[in.b], true);
+    }
+}
+
+// [l, r] OP; store_local y, l and r proven Int64: both dropped after the store.
+template <Op kOp>
+inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded& in) {
+    const std::size_t size = stack_.size();
+    if (!store_int64<kOp>(locals, in.target, proven_int64(stack_[size - 2]),
+                          proven_int64(stack_[size - 1]))) [[unlikely]] {
+        return op_store(current, in, false);  // panics
+    }
+    drop_scalar();
+    drop_scalar();
 }
 
 // The counted loop (RunHooks::step_limit or RunHooks::flow set), as before VM-8: the
@@ -606,42 +489,86 @@ void Machine::run<true>() {
     }
 }
 
-// The operator cases of run<false>, one per per-operator code (VM-8). A list macro
-// expands CASE once per operator; each CASE is one case of the switch, over the
-// loop's own variables (current, code, ip, locals, in and fast_store).
+// The operator cases of run<false>, one per per-operator code (VM-8, VM-10). A list
+// macro expands CASE once per operator; each CASE is one case of the switch, over the
+// loop's own variables (current, code, ip, locals, in and fast_store). The checked
+// codes (an unverified function's) count their operands and test fast_store; the
+// verified ones (rewrite_verified) run what the verifier proved without re-checking
+// it, and a Machine with on_destroy never runs them.
 #define AZRI_ARITHMETIC(CASE) CASE(add) CASE(sub) CASE(mul) CASE(div) CASE(rem)
 #define AZRI_COMPARISONS(CASE) CASE(eq) CASE(ne) CASE(lt) CASE(le) CASE(gt) CASE(ge)
-#define AZRI_STACK(OP)                   \
-    case code_of(Op::OP):                \
-        hot_stack<Op::OP>(*current, in); \
+#define AZRI_CONST_OPERATORS(CASE) CASE(add) CASE(sub) CASE(mul) CASE(rem) AZRI_COMPARISONS(CASE)
+#define AZRI_STACK(OP)                                                    \
+    case code_of(Op::OP):                                                 \
+        hot_stack<Op::OP, true>(*current, in);                            \
+        break;                                                            \
+    case family_code(Family::stack, Op::OP):                              \
+        hot_stack<Op::OP, false>(*current, in);                           \
+        break;                                                            \
+    case family_code(Family::stack_int64, Op::OP):                        \
+        int64_stack<Op::OP>(*current, in);                                \
         break;
-#define AZRI_CONST_OP(OP)                       \
-    case specialized(kLocalConstOp, Op::OP):    \
-        hot_const_op<Op::OP>(locals[in.a], in); \
-        ip += 2;                                \
+#define AZRI_CONST_OP(OP)                                                 \
+    case specialized(kLocalConstOp, Op::OP):                              \
+        hot_const_op<Op::OP>(locals[in.a], in);                           \
+        ip += 2;                                                          \
+        break;                                                            \
+    case family_code(Family::const_op_int64, Op::OP):                     \
+        int64_const_op<Op::OP>(locals[in.a], in);                         \
+        ip += 2;                                                          \
         break;
-#define AZRI_LOCALS_BRANCH(OP)                                                      \
-    case specialized(kLocalsBranch, Op::OP):                                        \
-        ip = holds<Op::OP>(locals[in.a], locals[in.b]) ? ip + 3 : code + in.target; \
+#define AZRI_BRANCHES(OP)                                                                  \
+    case specialized(kLocalsBranch, Op::OP):                                               \
+        ip = holds<Op::OP>(locals[in.a], locals[in.b]) ? ip + 3 : code + in.target;        \
+        break;                                                                             \
+    case specialized(kLocalConstBranch, Op::OP):                                           \
+        ip = holds<Op::OP>(locals[in.a], constant(in)) ? ip + 3 : code + in.target;        \
+        break;                                                                             \
+    case family_code(Family::locals_branch_int64, Op::OP):                                 \
+        ip = int64_compare<Op::OP>(proven_int64(locals[in.a]), proven_int64(locals[in.b])) \
+                 ? ip + 3                                                                  \
+                 : code + in.target;                                                       \
+        break;                                                                             \
+    case family_code(Family::const_branch_int64, Op::OP):                                  \
+        ip = int64_compare<Op::OP>(proven_int64(locals[in.a]), in.imm) ? ip + 3            \
+                                                                        : code + in.target; \
         break;
-#define AZRI_CONST_BRANCH(OP)                                                       \
-    case specialized(kLocalConstBranch, Op::OP):                                    \
-        ip = holds<Op::OP>(locals[in.a], constant(in)) ? ip + 3 : code + in.target; \
-        break;
-#define AZRI_CONST_STORE(OP)                                                             \
+#define AZRI_STORES(OP)                                                                  \
     case specialized(kLocalConstStore, Op::OP):                                          \
         hot_store<Op::OP>(*current, locals, in, locals[in.a], constant(in), fast_store); \
         ip += 3;                                                                         \
-        break;
-#define AZRI_LOCALS_STORE(OP)                                                            \
+        break;                                                                           \
+    case family_code(Family::const_store_fast, Op::OP):                                  \
+        hot_store<Op::OP>(*current, locals, in, locals[in.a], constant(in), true);       \
+        ip += 3;                                                                         \
+        break;                                                                           \
+    case family_code(Family::const_store_int64, Op::OP):                                 \
+        int64_store<Op::OP, true>(*current, locals, in);                                 \
+        ip += 3;                                                                         \
+        break;                                                                           \
     case specialized(kLocalsStore, Op::OP):                                              \
         hot_store<Op::OP>(*current, locals, in, locals[in.a], locals[in.b], fast_store); \
         ip += 3;                                                                         \
-        break;
-#define AZRI_OP_STORE(OP)                                       \
-    case specialized(kOpStore, Op::OP):                         \
-        hot_op_store<Op::OP>(*current, locals, in, fast_store); \
-        ++ip;                                                   \
+        break;                                                                           \
+    case family_code(Family::locals_store_fast, Op::OP):                                 \
+        hot_store<Op::OP>(*current, locals, in, locals[in.a], locals[in.b], true);       \
+        ip += 3;                                                                         \
+        break;                                                                           \
+    case family_code(Family::locals_store_int64, Op::OP):                                \
+        int64_store<Op::OP, false>(*current, locals, in);                                \
+        ip += 3;                                                                         \
+        break;                                                                           \
+    case specialized(kOpStore, Op::OP):                                                  \
+        hot_op_store<Op::OP, true>(*current, locals, in, fast_store);                    \
+        ++ip;                                                                            \
+        break;                                                                           \
+    case family_code(Family::op_store_fast, Op::OP):                                     \
+        hot_op_store<Op::OP, false>(*current, locals, in, true);                         \
+        ++ip;                                                                            \
+        break;                                                                           \
+    case family_code(Family::op_store_int64, Op::OP):                                    \
+        int64_op_store<Op::OP>(*current, locals, in);                                    \
+        ++ip;                                                                            \
         break;
 
 // The uncounted loop (VM-8), after LuaJIT's interpreter. Its dispatch state lives in
@@ -650,6 +577,10 @@ void Machine::run<true>() {
 // moves past an instruction before running it, as Frame::pc does) and `locals` (the
 // frame's locals, which never move while it is live, see LocalStack). The plain and
 // fused operators run under a code per operator (specialize), the Int64 case inline.
+// A verified function's code (VM-10) also has the single verified codes of
+// vm_decode.hpp: kVerifiedLoad and kVerifiedPushInt push into the room enter_frame
+// reserved, the others run store_local, jump_if_false, call, ret and a value-level
+// call_builtin without the operand count the verifier proved.
 //
 // Where that state meets the Frame, every place:
 // - save (Frame::pc = ip - code): before call (ret resumes the caller there), before
@@ -661,7 +592,7 @@ void Machine::run<true>() {
 // Nothing else reads Frame::pc or pushes a frame: report() reads each frame's
 // function and call_span; the fallbacks (fast_arith, fast_compare, apply_binary,
 // binary, comparison, store_local, destroy) and run_builtin work on values and the
-// operand stack; only enter, from call, pushes a frame.
+// operand stack; only enter_frame, from call and call_verified, pushes a frame.
 template <>
 void Machine::run<false>() {
     Frame* current = nullptr;
@@ -690,8 +621,14 @@ void Machine::run<false>() {
                 case code_of(Op::push_int):
                     push(constant(in));
                     break;
+                case kVerifiedPushInt:
+                    push_reserved(constant(in));
+                    break;
                 case code_of(Op::load_local):
                     stack_.push_back(locals[in.a]);  // one copy, no temporary
+                    break;
+                case kVerifiedLoad:
+                    push_reserved(locals[in.a]);  // one copy, no temporary
                     break;
                 case code_of(Op::store_local):
                     if (fast_store) {
@@ -699,6 +636,10 @@ void Machine::run<false>() {
                     } else {
                         store_local(*current, in.a);
                     }
+                    break;
+                case kVerifiedStore:  // assign_local without the operand count
+                    overwrite(locals[in.a], std::move(stack_.back()));
+                    stack_.pop_back();
                     break;
                 case code_of(Op::pop):
                     pop();
@@ -718,9 +659,24 @@ void Machine::run<false>() {
                         ip = code + in.a;
                     }
                     break;
+                case kVerifiedBranch:
+                    if (!truth(take())) {
+                        ip = code + in.a;
+                    }
+                    break;
+                case kVerifiedBranchBool:
+                    if (!take_flag()) {
+                        ip = code + in.a;
+                    }
+                    break;
                 case code_of(Op::call):
                     save();
                     call(*in.source);
+                    reload();
+                    break;
+                case kVerifiedCall:
+                    save();
+                    call_verified(in);
                     reload();
                     break;
                 case code_of(Op::ret):
@@ -729,6 +685,16 @@ void Machine::run<false>() {
                         return;
                     }
                     reload();
+                    break;
+                case kVerifiedRet:  // ret without the operand count
+                    leave(take());
+                    if (frames_.empty()) {
+                        return;
+                    }
+                    reload();
+                    break;
+                case kVerifiedBuiltin:  // a value-level built-in: no frame changes
+                    run_builtin(*in.source, stack_, module_);
                     break;
                 case code_of(Op::expect):
                     save();
@@ -740,16 +706,9 @@ void Machine::run<false>() {
                     break;
                 AZRI_ARITHMETIC(AZRI_STACK)
                 AZRI_COMPARISONS(AZRI_STACK)
-                AZRI_CONST_OP(add)
-                AZRI_CONST_OP(sub)
-                AZRI_CONST_OP(mul)
-                AZRI_CONST_OP(rem)
-                AZRI_COMPARISONS(AZRI_CONST_OP)
-                AZRI_COMPARISONS(AZRI_LOCALS_BRANCH)
-                AZRI_COMPARISONS(AZRI_CONST_BRANCH)
-                AZRI_ARITHMETIC(AZRI_CONST_STORE)
-                AZRI_ARITHMETIC(AZRI_LOCALS_STORE)
-                AZRI_ARITHMETIC(AZRI_OP_STORE)
+                AZRI_CONST_OPERATORS(AZRI_CONST_OP)
+                AZRI_COMPARISONS(AZRI_BRANCHES)
+                AZRI_ARITHMETIC(AZRI_STORES)
                 case kTrap:
                     ran_past(*current);
                     break;
@@ -768,12 +727,10 @@ void Machine::run<false>() {
 
 #undef AZRI_ARITHMETIC
 #undef AZRI_COMPARISONS
+#undef AZRI_CONST_OPERATORS
 #undef AZRI_STACK
 #undef AZRI_CONST_OP
-#undef AZRI_LOCALS_BRANCH
-#undef AZRI_CONST_BRANCH
-#undef AZRI_CONST_STORE
-#undef AZRI_LOCALS_STORE
-#undef AZRI_OP_STORE
+#undef AZRI_BRANCHES
+#undef AZRI_STORES
 
 }  // namespace azri::vm_detail

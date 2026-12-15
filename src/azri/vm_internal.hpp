@@ -19,16 +19,19 @@
 #include "azri/vm_decode.hpp"
 #include "azri/vm_value.hpp"
 
-// The Machine, its frames and the helpers its two halves share: vm.cpp holds the
-// ir-level semantics (cold instructions, calls, returns, destruction, the panic
-// report), vm_decode.cpp the decoder and the run loop over the decoded code. Not
-// part of the public contract.
+// The Machine, its frames and the helpers its parts share: vm.cpp holds the ir-level
+// semantics (cold instructions, calls, returns, destruction, the panic report),
+// vm_verify.cpp the decode-time work (the decoder, the verifier, decode_first) and
+// vm_decode.cpp the run loops over the decoded code. Not part of the public contract.
 namespace azri::vm_detail {
 
 // The runtime moved flags of a frame's locals (§6.5), one bit per local: locals 0-63
 // in one inline word, so enter clears the flags of a frame with at most 64 locals with
 // one store, and the rest in 64-bit words that only a frame with more locals sizes.
-// Every reader and writer of a moved flag goes through test and set.
+// Every reader and writer of a moved flag goes through test and set. Only
+// Machine::destroy reads them, and only to decide a RunHooks::on_destroy event, so the
+// Machine maintains them (reset in enter, set by every write of a local) only when
+// on_destroy is set, decided once at its construction (Machine::track_moved_, VM-10).
 class MovedBits {
 public:
     // `count` flags, all false; the words past the first keep their capacity.
@@ -157,15 +160,126 @@ private:
     std::size_t next_ = 0;           // chunks in use: the last is chunks_[next_ - 1]
 };
 
-// A frame's layout: function, decoded code and pc; locals, the frame's
-// function->locals.size() slots of the Machine's LocalStack (taken in enter, given
-// back in ret), with their moved flags and live list; the open scopes, the operand
-// stack height at entry and the call site.
+// What enter needs of a function, read once (VM-10): Machine::decode_first fills it on
+// the function's first enter in the run, with its decoded code (null until then).
+// max_depth is the verifier's maximum operand depth of a function whose verified codes
+// run (0 for any other): enter_frame reserves that room on stack_ above the frame's
+// base once per call, so those codes push without a capacity test (push_reserved).
+struct FunctionInfo {
+    const Decoded* code = nullptr;
+    const ir::Function* function = nullptr;
+    std::uint32_t params = 0;     // param_count
+    std::uint32_t locals = 0;     // locals.size()
+    std::uint32_t max_depth = 0;
+};
+
+// The operands built-in `builtin` takes off the operand stack (exit reads its one in
+// place); every built-in that returns pushes one result. As vm_builtins.cpp,
+// vm_text.cpp, vm_collections.cpp and Machine::host_builtin (vm_files.cpp) pop them:
+// keep them in step. The verifier counts a call_builtin with it (VM-10), and
+// Machine::step checks a value-level built-in of an unverified function with it before
+// the built-in runs, because run_builtin pops stack_ without a frame's base.
+inline std::uint32_t builtin_operands(ir::Builtin builtin) {
+    using ir::Builtin;
+    switch (builtin) {
+        case Builtin::vector_empty:
+        case Builtin::dictionary_empty:
+        case Builtin::args:
+        case Builtin::read_stdin:
+            return 0;
+        case Builtin::to_string:
+        case Builtin::int64_from_int32:
+        case Builtin::float64_from_int32:
+        case Builtin::checked_from:
+        case Builtin::round_from:
+        case Builtin::checked_neg:
+        case Builtin::wrapping_neg:
+        case Builtin::is_ascii_digit:
+        case Builtin::is_ascii_letter:
+        case Builtin::is_ascii_space:
+        case Builtin::string_length:
+        case Builtin::string_clone:
+        case Builtin::string_to_int:
+        case Builtin::string_to_float64:
+        case Builtin::string_trim:
+        case Builtin::vector_length:
+        case Builtin::vector_pop:
+        case Builtin::is_some:
+        case Builtin::is_none:
+        case Builtin::is_ok:
+        case Builtin::is_error:
+        case Builtin::enum_name:
+        case Builtin::shared_clone:
+        case Builtin::vector_clear:
+        case Builtin::dictionary_length:
+        case Builtin::dictionary_keys:
+        case Builtin::dictionary_clear:
+        case Builtin::print:
+        case Builtin::print_error:
+        case Builtin::read_text_file:
+        case Builtin::panic:
+        case Builtin::exit:
+            return 1;
+        case Builtin::checked_add:
+        case Builtin::checked_sub:
+        case Builtin::checked_mul:
+        case Builtin::checked_div:
+        case Builtin::checked_rem:
+        case Builtin::wrapping_add:
+        case Builtin::wrapping_sub:
+        case Builtin::wrapping_mul:
+        case Builtin::string_byte_at:
+        case Builtin::string_concat:
+        case Builtin::string_split:
+        case Builtin::string_contains:
+        case Builtin::string_starts_with:
+        case Builtin::string_ends_with:
+        case Builtin::string_find:
+        case Builtin::vector_push:
+        case Builtin::vector_join:
+        case Builtin::ok_or:
+        case Builtin::vector_remove_at:
+        case Builtin::vector_contains:
+        case Builtin::vector_index_of:
+        case Builtin::dictionary_contains_key:
+        case Builtin::dictionary_remove:
+        case Builtin::dictionary_next:
+        case Builtin::dictionary_key_at:
+        case Builtin::write_text_file:
+            return 2;
+        case Builtin::string_slice:
+        case Builtin::vector_insert:
+        case Builtin::dictionary_add:
+        case Builtin::dictionary_set:
+            return 3;
+    }
+    fault("unknown built-in");
+}
+
+// The fault of a value-level built-in short of its operands, worded as its own pop
+// words an empty stack (the families as run_builtin dispatches them).
+[[noreturn]] inline void builtin_underflow(ir::Builtin builtin) {
+    using ir::Builtin;
+    if (builtin > Builtin::string_to_float64 &&
+        (builtin <= Builtin::string_trim || builtin == Builtin::vector_join)) {
+        fault("a text built-in without its operands");
+    }
+    if (builtin > Builtin::shared_clone && builtin <= Builtin::dictionary_key_at) {
+        fault("operand stack underflow in a collection built-in");
+    }
+    fault("operand stack underflow in a built-in");
+}
+
+// A frame's layout: function, decoded code and pc; locals, the frame's local_count
+// (function->locals.size()) slots of the Machine's LocalStack (taken in enter, given
+// back in ret), with their moved flags (only with on_destroy, see MovedBits) and live
+// list; the open scopes, the operand stack height at entry and the call site.
 struct Frame {
     const ir::Function* function = nullptr;
     const Decoded* code = nullptr;  // the decoded function: one slot per pc, then the trap
     std::size_t pc = 0;
     Value* locals = nullptr;           // never moves while the frame is live (LocalStack)
+    std::uint32_t local_count = 0;     // function->locals.size()
     MovedBits moved;                   // runtime moved flags (§6.5)
     LiveList live;                     // bound locals in binding order
     std::vector<std::size_t> scopes;   // live.size() at each open scope_begin
@@ -201,8 +315,24 @@ inline void overwrite(Value& slot, Value&& value) noexcept {
     }
 }
 
+// The raw store into a slot the verifier proved holds an Int64, Float64 or Bool
+// (VM-10): it owns no cell, so `value` is built in its place without a kind test.
+inline void overwrite_scalar(Value& slot, Value&& value) noexcept {
+    ::new (static_cast<void*>(&slot)) Value(std::move(value));
+}
+
 inline bool is_int64(const Value& value) noexcept {
     return value.kind() == Value::Kind::int64;
+}
+
+// The integer of an operand or local the verifier proved Int64 (VM-10): the hint lets
+// the compiler drop integer()'s kind test. Only a verified function's codes call it,
+// at a pc whose facts prove the kind, so the hint holds.
+inline std::int64_t proven_int64(const Value& value) noexcept {
+    if (!is_int64(value)) {
+        std::unreachable();
+    }
+    return value.integer();
 }
 
 // The Int64 kernels (VM-8): both operands Int64, the operator a template argument, so
@@ -420,7 +550,8 @@ inline bool fast_compare(ir::Op op, const Value& left, const Value& right) {
 class Machine {
 public:
     // fuse_: fused decoding only when nothing counts ir instructions (VM-5).
-    // fast_store_: store_local's fast path only when nothing observes destruction.
+    // fast_store_: store_local's fast path only when nothing observes destruction;
+    // track_moved_: the moved flags only when something does (VM-10).
     Machine(const ir::Module& module, std::span<const std::string_view> args,
             std::ostream& out, std::ostream& err, const RunHooks& hooks)
         : module_(module),
@@ -430,8 +561,9 @@ public:
           hooks_(hooks),
           fuse_(hooks.step_limit == 0 && hooks.flow == nullptr),
           fast_store_(!hooks.on_destroy),
+          track_moved_(static_cast<bool>(hooks.on_destroy)),
           decoded_(module.functions.size()),
-          code_(module.functions.size(), nullptr) {}
+          info_(module.functions.size()) {}
 
     // Runs a function without parameters until it returns or an expect fails.
     // In vm_decode.cpp.
@@ -446,13 +578,14 @@ private:
     // The run loops (vm_decode.cpp), the two explicit specializations declared after
     // the class: run<true> checks the step limit and records RunHooks::flow before
     // each instruction and runs the generic helpers; run<false> tests neither, keeps
-    // its dispatch state in locals and runs the kernels below (VM-6, VM-8).
+    // its dispatch state in locals and runs the kernels below (VM-6, VM-8, VM-10).
     template <bool kCounted>
     void run();
     void count(const Frame& current);
     // run<false>'s operators, one instantiation per operator (VM-8, vm_decode.cpp):
     // two Int64 operands inline, anything else through the VM-6 helpers after them.
-    template <ir::Op kOp>
+    // kChecked: the code of an unverified function, which counts its operands (VM-10).
+    template <ir::Op kOp, bool kChecked>
     [[gnu::always_inline]] inline void hot_stack(const Frame& current, const Decoded& in);
     template <ir::Op kOp>
     [[gnu::always_inline]] inline void hot_const_op(const Value& left, const Decoded& in);
@@ -460,25 +593,38 @@ private:
     [[gnu::always_inline]] inline void hot_store(Frame& current, Value* locals,
                                                  const Decoded& in, const Value& left,
                                                  const Value& right, bool fast_store);
-    template <ir::Op kOp>
+    template <ir::Op kOp, bool kChecked>
     [[gnu::always_inline]] inline void hot_op_store(Frame& current, Value* locals,
                                                     const Decoded& in, bool fast_store);
+    // The operators of a verified function on operands proven Int64 (VM-10,
+    // vm_decode.cpp): no kind test, only the kernel's overflow and division checks.
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void int64_stack(const Frame& current, const Decoded& in);
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void int64_const_op(const Value& left, const Decoded& in);
+    template <ir::Op kOp, bool kConstant>
+    [[gnu::always_inline]] inline void int64_store(Frame& current, Value* locals,
+                                                   const Decoded& in);
+    template <ir::Op kOp>
+    [[gnu::always_inline]] inline void int64_op_store(Frame& current, Value* locals,
+                                                      const Decoded& in);
     void local_const_op(const Value& left, const Decoded& in);
-    void arith_in_place(const Frame& current, const Decoded& in);
-    void compare_in_place(const Frame& current, ir::Op op);
+    void arith_in_place(const Frame& current, const Decoded& in, bool checked);
+    void compare_in_place(const Frame& current, ir::Op op, bool checked);
     void assign_local(Frame& current, std::uint32_t slot);
-    void op_into_local(Frame& current, const Decoded& in, const Value& left, const Value& right);
-    void op_store(Frame& current, const Decoded& in);
-    // The decoded code of `function`: one load once enter met it, else decode_first
-    // decodes it.
-    const Decoded* decoded(std::uint32_t function) {
-        const Decoded* code = code_[function];
-        if (code == nullptr) [[unlikely]] {
+    void op_into_local(Frame& current, const Decoded& in, const Value& left, const Value& right,
+                       bool fast_store);
+    void op_store(Frame& current, const Decoded& in, bool checked);
+    // What enter needs of `function`: one load once enter met it, else decode_first
+    // decodes and verifies it (vm_verify.cpp).
+    const FunctionInfo& decoded(std::uint32_t function) {
+        const FunctionInfo& info = info_[function];
+        if (info.code == nullptr) [[unlikely]] {
             return decode_first(function);
         }
-        return code;
+        return info;
     }
-    const Decoded* decode_first(std::uint32_t function);
+    const FunctionInfo& decode_first(std::uint32_t function);
 
     // The ir-level semantics (vm.cpp); the run loop calls step for the cold ones.
     void step(const ir::Instruction& in);
@@ -488,10 +634,13 @@ private:
     void operator_op(const ir::Instruction& in);
     void control_op(const ir::Instruction& in);
     void aggregate_op(const ir::Instruction& in);
-    void host_builtin(const ir::Instruction& in);
+    void host_builtin(const ir::Instruction& in);  // vm_files.cpp
     void call(const ir::Instruction& in);
+    void call_verified(const Decoded& in);
     void enter(std::uint32_t function, Span call_span);
+    void enter_frame(const FunctionInfo& info, Span call_span);
     void ret();
+    void leave(Value result);
     void destroy(Frame& frame, std::uint32_t slot);
     void destroy_from(Frame& frame, std::size_t first);
 
@@ -519,9 +668,31 @@ private:
         if (frames_.empty() || stack_.size() <= frame().stack_base) {
             fault("operand stack underflow");
         }
+        return take();
+    }
+
+    // pop without the underflow test, where the verifier counted the operand (VM-10).
+    Value take() {
         Value value = std::move(stack_.back());
         stack_.pop_back();
         return value;
+    }
+
+    // pop_back of an operand the verifier proved Int64, Float64 or Bool (VM-10): it
+    // owns no cell, so the hint lets the compiler drop ~Value's kind test.
+    void drop_scalar() {
+        if (stack_.back().kind() > Value::Kind::float64) {
+            std::unreachable();
+        }
+        stack_.pop_back();
+    }
+
+    // jump_if_false's operand where the verifier proved it Bool (VM-10): its flag,
+    // popped without truth's kind test or ~Value.
+    bool take_flag() {
+        const bool flag = stack_.back().flag();
+        drop_scalar();
+        return flag;
     }
 
     Value& top() {
@@ -532,6 +703,18 @@ private:
     }
 
     void push(Value value) { stack_.push_back(std::move(value)); }
+
+    // push where a verified function's code has room (VM-10): enter_frame reserved the
+    // function's max_depth above the frame's base and the verifier counted this push
+    // in it, so the hint lets the compiler drop push_back's capacity test. Hypothesis,
+    // not measured on its own: the bench/vm callgrind runs decide whether it stays.
+    template <typename T>
+    void push_reserved(T&& value) {
+        if (stack_.size() >= stack_.capacity()) {
+            std::unreachable();
+        }
+        stack_.push_back(std::forward<T>(value));
+    }
     Frame& frame() { return *frames_.back(); }
 
     const ir::Module& module_;
@@ -541,15 +724,20 @@ private:
     const RunHooks& hooks_;
     const bool fuse_;
     // RunHooks::on_destroy is empty, as in every production run (only tests set
-    // it): the uncounted loop may then store without the destroy round trip (VM-6).
-    // Tested once here, never per store.
+    // it): the uncounted loop may then store without the destroy round trip (VM-6),
+    // and a verified function runs its verified codes (VM-10). Tested once here,
+    // never per store.
     const bool fast_store_;
+    // RunHooks::on_destroy is set: only then are the moved flags reset in enter and
+    // set by every write of a local, because only destroy's event reads them (VM-10).
+    const bool track_moved_;
     // The decoded code per function index, filled when enter first meets it and kept
     // for the run: bounded by module_.functions.size() entries, never resized, so a
-    // Frame's code pointer stays valid. code_ holds each one's first instruction, null
-    // until it is decoded, so a warm enter finds the code with one load (decoded).
+    // Frame's code pointer stays valid. info_ holds each one's code pointer (null until
+    // it is decoded) and the constants enter reads, so a warm enter finds them with one
+    // load (decoded).
     std::vector<std::vector<Decoded>> decoded_;
-    std::vector<const Decoded*> code_;
+    std::vector<FunctionInfo> info_;
     // The live call stack only (report() and AZ-P0009 read it); explicit, never the C++ stack.
     std::vector<Frame*> frames_;
     // frame_pool_[d] is the Frame of every call at depth d: made by the first enter
