@@ -52,7 +52,7 @@ const std::vector<std::string_view>& builtin_names() {
         // built-in types
         "Int32", "Int64", "UInt64", "Int256", "UInt256", "Float64", "Bool", "String", "Unit",
         "Option", "Result", "List", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError",
-        "Dictionary", "Bytes",
+        "Dictionary", "Bytes", "ProcessResult",
         // reserved type names and constructors
         "Weak", "Raw", "Mutex", "Some", "None", "Ok", "Error",
         // built-in functions
@@ -62,7 +62,7 @@ const std::vector<std::string_view>& builtin_names() {
         "is_ascii_space", "exit", "read_stdin", "from_code_point", "env_var", "now_unix_millis",
         "monotonic_nanos", "file_exists", "remove_file", "rename_file", "append_text_file",
         "create_dir", "list_dir", "read_file_bytes", "write_file_bytes", "append_file_bytes",
-        "read_stdin_bytes", "write_stdout", "write_stderr",
+        "read_stdin_bytes", "write_stdout", "write_stderr", "run_process",
         // methods
         "to_string", "length", "slice", "byte_at", "concat", "clone", "to_int32", "to_int64",
         "to_uint64", "to_int256", "to_uint256", "to_float64", "pop", "is_some", "is_none", "is_ok",

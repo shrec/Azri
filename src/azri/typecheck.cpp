@@ -20,8 +20,9 @@
 namespace azri {
 namespace {
 
-constexpr std::array<Effect, 4> canonical_effects{Effect::io_stdout, Effect::io_stderr,
-                                                  Effect::io_fs, Effect::process};
+constexpr std::array<Effect, 5> canonical_effects{Effect::io_stdout, Effect::io_stderr,
+                                                  Effect::io_fs, Effect::process,
+                                                  Effect::process_spawn};
 
 constexpr std::size_t max_lines = 800;
 constexpr std::size_t max_statements = 80;
@@ -68,6 +69,19 @@ void report_missing_entry(const ast::File& file, const TypedProgram& typed, Diag
     sink.report(Diagnostic{"AZ-E0701", Severity::error,
                            "no `entry main` for `run`, or more than one entry: the file has none",
                            file.module_span, {}, std::nullopt});
+}
+
+// STD-3: `ProcessResult` is a built-in struct with no declaring item, so its fields are
+// registered here rather than in TypedProgram::members.
+std::vector<ParamSig> process_result_fields() {
+    using typecheck_detail::make_type;
+    using typecheck_detail::option_of;
+    std::vector<ParamSig> fields;
+    fields.push_back(ParamSig{"exit_code", option_of(make_type(TypeTag::int64))});
+    fields.push_back(ParamSig{"signal", option_of(make_type(TypeTag::int64))});
+    fields.push_back(ParamSig{"stdout", make_type(TypeTag::bytes)});
+    fields.push_back(ParamSig{"stderr", make_type(TypeTag::bytes)});
+    return fields;
 }
 
 namespace typecheck_detail {
@@ -450,7 +464,8 @@ void Checker::check_effects(const ast::Item& item, const ast::Clauses& clauses,
     }
 }
 
-// §5.3: a test case may use io.stdout, io.stderr and io.fs, never process.
+// §5.3: a test case may use io.stdout, io.stderr and io.fs, never process or
+// process.spawn (STD-3).
 void Checker::check_test_effects() {
     constexpr auto allowed = static_cast<EffectSet>(
         static_cast<EffectSet>(Effect::io_stdout) | static_cast<EffectSet>(Effect::io_stderr) |

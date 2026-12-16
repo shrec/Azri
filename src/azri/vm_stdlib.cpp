@@ -260,6 +260,8 @@ Value stdlib_builtin(const ir::Instruction& instruction, Value* operands) {
         case Builtin::bytes_to_list:
         case Builtin::bytes_to_utf8:
             return bytes_builtin(instruction, operands);
+        case Builtin::run_process:  // STD-3: its own NUL checks (vm_process.cpp)
+            return process_builtin(operands[0]);
         default:
             return file_builtin(instruction, operands);
     }

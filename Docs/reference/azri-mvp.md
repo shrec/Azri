@@ -31,9 +31,9 @@ if else while for in match return try requires ensures effects true false hole p
 ```
 
 - Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
-- Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
+- Contextual words are ordinary ValueNames except `none io stdout stderr fs process spawn` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
-- Exactly the 37 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`, `read_file_bytes`, `write_file_bytes`, `append_file_bytes`, `read_stdin_bytes`, `write_stdout`, `write_stderr`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
+- Exactly the 38 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`, `read_file_bytes`, `write_file_bytes`, `append_file_bytes`, `read_stdin_bytes`, `write_stdout`, `write_stderr`, `run_process`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
 - No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`, and `from_list` of `Bytes` alone) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
@@ -101,7 +101,7 @@ The only acceptable layout is the formatter's output [spec], made by `azri fmt`;
 - L8. One space each side of binary operators and `=`, `=>`, `->`; one space after `,` and `:` unless at line end, none before them; no space just inside `( )` or `[ ]`, between a function, method, constructor or type name and its `(`, before an index `[`, around `.`, around type-argument `<` `>`, or between a unary `-`, `!`, `~` and its operand (a `-` before a `-` takes the parentheses above); one space after `ref`, `mut`, `move`, `try`, `return`, `expect`, `let`, `if`, `while`, `for`, `in`, `match`.
 - L9. A statement is exactly one line (the formatter joins continuation lines), of unlimited length.
 - L10. A comment has its own line at the current indentation or follows code after one space; `//` is followed by one space. One inside a one-line form (L5) or inside parentheses or brackets moves to its own line above the enclosing statement or item.
-- L11. Effects in canonical order: `io.stdout, io.stderr, io.fs, process`.
+- L11. Effects in canonical order: `io.stdout, io.stderr, io.fs, process, process.spawn`.
 
 ## 2. Syntax
 
@@ -119,7 +119,7 @@ entry_decl = "entry" "main" "(" ")" "->" "ExitCode" NL clauses block ;
 param = ValueName ":" type ;
 clauses = { "requires" ":" expr NL } { "ensures" ":" expr NL } "effects" ":" effects NL ;
 effects = "none" | effect { "," effect } ;
-effect = "io" "." ( "stdout" | "stderr" | "fs" ) | "process" ;
+effect = "io" "." ( "stdout" | "stderr" | "fs" ) | "process" [ "." "spawn" ] ;
 
 struct_decl = "struct" TypeName "{" [ field { "," field } ] "}" ;
 field = ValueName ":" type ;
@@ -263,6 +263,7 @@ All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs, `Bytes` and `Io
 | `type S = semantic B` | a new nominal type with the representation of `B` |
 | `ExitCode` | built-in enum `{ Success, Failure }` |
 | `IoError` | built-in enum `{ NotFound, PermissionDenied, InvalidUtf8, Other }` |
+| `ProcessResult` | built-in struct `{ exit_code: Option<Int64>, signal: Option<Int64>, stdout: Bytes, stderr: Bytes }`, what `run_process` returns (§4.6); its literal and fields are written as a user struct's; `==`, not copy (§4.3) |
 
 An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `Int256`, `UInt256`, `String`, `Bytes`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `List`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
 
@@ -378,6 +379,7 @@ effects: none
 | `write_file_bytes(path: String, data: Bytes)`, `append_file_bytes(path: String, data: Bytes)` | `Result<Unit, IoError>` | `io.fs`; as `write_text_file` and `append_text_file`, the bytes exactly |
 | `read_stdin_bytes()` | `Bytes` | `process`; `read_stdin` without the UTF-8 check, and the same one read: the first call of either reads the input, every later one is empty; empty when the input is empty, closed or reading fails |
 | `write_stdout(data: Bytes)`, `write_stderr(data: Bytes)` | `Unit` | `io.stdout`, `io.stderr`; writes `data` exactly, no LF |
+| `run_process(program: String, args: List<String>, input: Bytes)` | `Result<ProcessResult, IoError>` | `process.spawn`; runs `program` with `args` and waits for it to end, with no shell between: a `program` without a path separator is found on `PATH` (Windows: `PATH` only, never the current directory, with `.exe` added when it has no extension; a `.bat` or `.cmd` file is `Error(IoError.Other)`, as `cmd.exe` would run it). `input` is written to its standard input, which is then closed; its stdout and stderr are read whole while it runs, so it never waits on a full pipe. `exit_code` is `Some(code)` when it exited (Windows: the 32-bit exit code, 0..4294967295), `signal` is `Some(n)` when POSIX signal `n` ended it; the other is `None`. The child inherits the environment and only its three pipes (POSIX: `posix_spawnp`; Windows: `CreateProcessW`, arguments quoted by the MSVCRT rules). An empty or missing `program` is `Error(IoError.NotFound)`, any other failure to start `Error(IoError.Other)`, a NUL in `program` or an argument `Error(IoError.Other)` before any system call; none panics. `args` and `input` are only read |
 
 ## 5. Static semantics
 
@@ -429,10 +431,10 @@ effects: none
 
 ### 5.3 Effects
 
-- Every function and `entry` declares `effects:` (`none`, `io.stdout`, `io.stderr`, `io.fs`, `process`) [spec], else AZ-E0102 (fix: insert the computed set).
+- Every function and `entry` declares `effects:` (`none`, `io.stdout`, `io.stderr`, `io.fs`, `process`, `process.spawn`) [spec], else AZ-E0102 (fix: insert the computed set). `process.spawn` (starting another program, `run_process`) is an effect of its own: `process` does not imply it.
 - A body's effects (those of every function it calls and built-in it uses, §4.6) must be declared [spec], else AZ-E0501 (fix: add in canonical order, replacing `none`); an unused declared one is AZ-E0502 (fix: remove it, or write `none` if nothing remains).
 - An unknown or duplicate effect, `none` with another, or a non-canonical order (§1.8 L11) is AZ-E0503 (fix: delete or reorder). Clause order is `requires:`, `ensures:`, `effects:`, else AZ-E0103 (fix: reorder).
-- Effects are compile-time only, without runtime handlers [spec §12.1]. A test case body may use `io.stdout`, `io.stderr`, `io.fs`, not `process` (AZ-E0501), so it never calls `args()` or `exit(...)`.
+- Effects are compile-time only, without runtime handlers [spec §12.1]. A test case body may use `io.stdout`, `io.stderr`, `io.fs`, not `process` or `process.spawn` (AZ-E0501), so it never calls `args()`, `exit(...)` or `run_process(...)`.
 
 ### 5.4 Contracts
 

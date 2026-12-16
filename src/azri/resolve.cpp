@@ -15,16 +15,16 @@
 namespace azri {
 namespace {
 
-constexpr std::array<std::string_view, 20> builtin_type_names{
+constexpr std::array<std::string_view, 21> builtin_type_names{
     "Int32", "Int64", "UInt64", "Int256", "UInt256", "Float64",  "Bool",    "String",
     "Unit",  "Option", "Result", "List",  "Own",     "Shared",   "Ref",     "Mut",
-    "ExitCode", "IoError", "Dictionary", "Bytes"};
+    "ExitCode", "IoError", "Dictionary", "Bytes", "ProcessResult"};
 
 constexpr std::array<std::string_view, 3> reserved_type_names{"Weak", "Raw", "Mutex"};
 
 constexpr std::array<std::string_view, 4> constructor_names{"Some", "None", "Ok", "Error"};
 
-constexpr std::array<std::string_view, 37> builtin_functions{
+constexpr std::array<std::string_view, 38> builtin_functions{
     "checked_add",   "checked_sub",    "checked_mul",     "checked_div",
     "checked_rem",   "checked_neg",    "wrapping_add",    "wrapping_sub",
     "wrapping_mul",  "wrapping_neg",   "print",           "print_error",
@@ -34,7 +34,7 @@ constexpr std::array<std::string_view, 37> builtin_functions{
     "monotonic_nanos", "file_exists",  "remove_file",     "rename_file",
     "append_text_file", "create_dir",  "list_dir",        "read_file_bytes",
     "write_file_bytes", "append_file_bytes", "read_stdin_bytes", "write_stdout",
-    "write_stderr"};
+    "write_stderr",  "run_process"};
 
 constexpr std::array<std::string_view, 29> keywords{
     "module", "fn",    "entry",    "struct",  "enum",  "type",   "semantic",

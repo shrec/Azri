@@ -173,6 +173,20 @@ constexpr std::array<FloatRow, 25> float_rows{{
     {"to_string_general", BuiltinOp::float_to_string_general, "precision", TypeTag::int64, kText},
 }};
 
+// STD-3: `run_process(program: String, args: List<String>, input: Bytes)
+// -> Result<ProcessResult, IoError>`, the one built-in with the effect `process.spawn`.
+BuiltinFunction run_process_function() {
+    BuiltinFunction out;
+    out.op = BuiltinOp::run_process;
+    out.params = {"program", "args", "input"};
+    out.param_types.push_back(make_type(TypeTag::string));
+    out.param_types.push_back(list_of_strings());
+    out.param_types.push_back(make_type(TypeTag::bytes));
+    out.result = result_of(make_type(TypeTag::process_result), make_type(TypeTag::io_error));
+    out.effects = bit(Effect::process_spawn);
+    return out;
+}
+
 }  // namespace
 
 std::optional<BuiltinFunction> builtin_function(std::string_view name) {
@@ -203,6 +217,9 @@ std::optional<BuiltinFunction> builtin_function(std::string_view name) {
             return out;
         }
     }
+    if (name == "run_process") {
+        return run_process_function();  // STD-3: three parameters, one a List<String>
+    }
     for (const FunctionRow& row : function_rows) {
         if (row.name != name) {
             continue;
@@ -213,7 +230,7 @@ std::optional<BuiltinFunction> builtin_function(std::string_view name) {
             if (!entry.empty()) {
                 out.params.emplace_back(entry);
                 // STD-2: `data` is the one parameter of another type than the row's.
-                out.param_types.push_back(entry == "data" ? TypeTag::bytes : row.param_type);
+                out.param_types.push_back(make_type(entry == "data" ? TypeTag::bytes : row.param_type));
             }
         }
         out.result = shape_type(row.result);
@@ -261,6 +278,9 @@ std::optional<Effect> parse_effect(std::string_view name) {
     }
     if (name == "process") {
         return Effect::process;
+    }
+    if (name == "process.spawn") {  // STD-3: starting programs, not implied by `process`
+        return Effect::process_spawn;
     }
     return std::nullopt;
 }

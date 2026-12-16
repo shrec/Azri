@@ -257,6 +257,7 @@ struct FunctionInfo {
         case Builtin::read_file_bytes:
         case Builtin::write_stdout:
         case Builtin::write_stderr:
+        case Builtin::run_process:  // STD-3: its three arguments as one struct
         case Builtin::to_string:
         case Builtin::int64_from_int32:
         case Builtin::float64_from_int32:

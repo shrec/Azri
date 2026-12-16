@@ -6,12 +6,12 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 
 - UTF-8, no BOM E0001. Only ASCII outside strings and comments, and no `;` `$` `@` `#` `?` `'` backtick `\` E0002.
 - TypeName `[A-Z][A-Za-z0-9]*` (modules, structs, enums, variants, semantic and built-in types); ValueName `[a-z][a-z0-9_]*` (all else); other shapes E0204.
-- Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
-- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 37 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
+- Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process spawn` and `main` are words only in `effects:` and after `entry`.
+- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 38 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
 - An INT takes the expected type (§5.2), only an `I` (§4): `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative unsigned, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
-- Layout is exactly `azri fmt` output, else E0007: LF only, 4-space indent, one blank line between top-level items, one-line struct, enum and struct literal `Name { a: T }`, one space around binary operators, none inside brackets; effects `io.stdout, io.stderr, io.fs, process`.
+- Layout is exactly `azri fmt` output, else E0007: LF only, 4-space indent, one blank line between top-level items, one-line struct, enum and struct literal `Name { a: T }`, one space around binary operators, none inside brackets; effects `io.stdout, io.stderr, io.fs, process, process.spawn`.
 
 ## 2. Syntax
 
@@ -24,7 +24,7 @@ item = fn ValueName "(" [p,..] ")" -> t NL clauses block
   | test ValueName "{" NL {case STRING : NL stmt NL {stmt NL}} "}"
 p = ValueName : t ; v = TypeName ["(" t ")"] ; t = TypeName ["<" t,.. ">"]
 clauses = {requires : expr NL} {ensures : expr NL} effects : (none | e,..) NL
-e = io . (stdout|stderr|fs) | process ; block = "{" NL {stmt NL} "}"
+e = io . (stdout|stderr|fs) | process [. spawn] ; block = "{" NL {stmt NL} "}"
 stmt = let [mut] (ValueName|_) : t = value | place = value | return [value]
   | if expr block [else (if | block)] | while expr block | expect expr | value
   | for ValueName : t in place block | match expr "{" NL {arm NL} "}"
@@ -96,6 +96,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `file_exists` `remove_file` `rename_file` `append_text_file` `create_dir` `list_dir` | `(path: String) -> Bool` (file or directory); `(path: String)`, `(from: String, to: String)` (replaces), `(path: String, text: String)`, `(path: String) -> Result<Unit, IoError>` (one level; existing `Other`); `(path: String) -> Result<List<String>, IoError>` (sorted); `io.fs`; no panic |
 | `push` `to_list` `to_utf8` `to_bytes` `from_list` | `b.push(byte: Int64) -> Unit` mutates, P0001 outside 0..255; `Bytes.from_list(items: List<Int64>) -> Option<Bytes>` (None outside 0..255); `b.to_list() -> List<Int64>`; `b.to_utf8() -> Option<String>` (None unless UTF-8); `s.to_bytes() -> Bytes` |
 | `read_file_bytes` `write_file_bytes` `append_file_bytes` `read_stdin_bytes` `write_stdout` `write_stderr` | `(path: String) -> Result<Bytes, IoError>`, `(path: String, data: Bytes) -> Result<Unit, IoError>`, `io.fs`; `() -> Bytes`, `process`, `read_stdin`'s one read, failure empty; `(data: Bytes) -> Unit`, `io.stdout`, `io.stderr`, exact bytes, no LF; no UTF-8 check |
+| `run_process` `ProcessResult` | `(program: String, args: List<String>, input: Bytes) -> Result<ProcessResult, IoError>`, `process.spawn`; no shell, a `program` without path separator found on PATH; `input` to stdin, then closed; stdout, stderr read whole, no deadlock; waits; built-in struct `ProcessResult { exit_code: Option<Int64>, signal: Option<Int64>, stdout: Bytes, stderr: Bytes }`, `signal` (POSIX) or `exit_code` set; missing program `NotFound`, other start failure or NUL `Other` |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |
@@ -123,7 +124,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 ### 5.3 Effects and contracts
 
-- Every function and entry declares `effects:` E0102; used but undeclared E0501, declared but unused E0502; unknown or duplicate effect, `none` with another, non-canonical order E0503; clause order `requires`, `ensures`, `effects` E0103. Test cases may use `io.stdout` `io.stderr` `io.fs`, not `process`.
+- Every function and entry declares `effects:` E0102; used but undeclared E0501, declared but unused E0502; unknown or duplicate effect, `none` with another, non-canonical order E0503; clause order `requires`, `ensures`, `effects` E0103. Test cases may use `io.stdout` `io.stderr` `io.fs`, not `process` or `process.spawn`.
 - `requires` and `ensures` are `Bool`, checked at run time; they call only `effects: none` functions E0504. `result` is the return value in `ensures`, else E0320 (`requires`, `Unit` function).
 
 ### 5.4 Ownership

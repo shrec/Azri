@@ -50,6 +50,26 @@ std::uint32_t append_builtin_enum(ir::Module& module, std::string name,
     return count(module.enums) - 1;
 }
 
+// STD-3: the Module::structs index of the built-in struct ProcessResult, appended with
+// its fields (process_result_fields, typecheck.cpp) on first use, like the built-in
+// enums. No user struct takes its name, a built-in type name (AZ-E0202), so the name
+// finds the one appended. It adds nothing to a module that never names it.
+std::uint32_t process_result_struct(const Context& cx) {
+    constexpr std::string_view name = "ProcessResult";
+    for (std::size_t index = 0; index < cx.module.structs.size(); ++index) {
+        if (cx.module.structs[index].name == name) {
+            return static_cast<std::uint32_t>(index);
+        }
+    }
+    ir::StructDecl decl;
+    decl.name = std::string(name);
+    for (const ParamSig& field : process_result_fields()) {
+        decl.fields.push_back(ir::Local{field.name, cx.ir_type(field.type)});
+    }
+    cx.module.structs.push_back(std::move(decl));
+    return count(cx.module.structs) - 1;
+}
+
 const Type& member(const std::vector<std::optional<Type>>& members, std::size_t index) {
     if (index >= members.size() || !members[index]) {
         internal_error("a declaration member without a checked type");
@@ -87,14 +107,18 @@ void number_items(Context& cx, const ast::File& file) {
     }
 }
 
-// Field, payload and base types; every user type already has its index.
+// Field, payload and base types; every user type already has its index. A field's
+// type is lowered before Module::structs is indexed: lowering a ProcessResult appends
+// to it (STD-3), so no reference into it is held across ir_type.
 void fill_declarations(Context& cx, const ast::File& file) {
     for (const ast::Item& item : file.items) {
         if (const auto* decl = std::get_if<ast::StructDecl>(&item.node)) {
             const auto& members = members_of(cx, item);
-            ir::StructDecl& out = cx.module.structs[cx.structs.at(&item)];
+            const std::uint32_t index = cx.structs.at(&item);
             for (std::size_t i = 0; i < decl->fields.size(); ++i) {
-                out.fields.push_back(ir::Local{decl->fields[i].name.name, cx.ir_type(member(members, i))});
+                ir::Type field = cx.ir_type(member(members, i));
+                cx.module.structs[index].fields.push_back(
+                    ir::Local{decl->fields[i].name.name, std::move(field)});
             }
         } else if (const auto* decl = std::get_if<ast::EnumDecl>(&item.node)) {
             const auto& members = members_of(cx, item);
@@ -294,6 +318,8 @@ ir::Type Context::ir_type(const Type& type) const {
         case TypeTag::mut: return ir::make_type(K::mut, std::move(args));
         case TypeTag::structure:
             return ir::make_decl_type(K::user_struct, lookup(structs, type.item, "an unknown struct type"));
+        case TypeTag::process_result:  // STD-3: the built-in struct, appended on first use
+            return ir::make_decl_type(K::user_struct, process_result_struct(*this));
         case TypeTag::enumeration:
             return ir::make_decl_type(K::user_enum, lookup(enums, type.item, "an unknown enum type"));
         case TypeTag::semantic:

@@ -326,6 +326,10 @@ void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr)
         case BuiltinOp::bytes_empty:  // STD-2: `Bytes.empty()` is the empty string value
             emit(ir::push_string(std::string()));
             return;
+        case BuiltinOp::run_process:  // STD-3: program, args and input as one operand
+            emit(ir::make_operand(Op::make_struct, 3));
+            emit(ir::make_builtin(Builtin::run_process, expr.span));
+            return;
         default: {
             ir::Instruction instruction = ir::make_builtin(plain_builtin(signature.op), expr.span);
             instruction.b = wide_operands(signature);

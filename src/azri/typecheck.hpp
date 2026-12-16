@@ -78,6 +78,7 @@ enum class TypeTag : std::uint8_t {
     enumeration,
     semantic,
     bytes,  // STD-2: a byte sequence without an encoding invariant
+    process_result,  // STD-3: the built-in struct run_process returns
 };
 
 // A computed type (§4.1). `name` is the spelling (`Int64`, `Option`, or the
@@ -100,8 +101,15 @@ bool is_handle(const Type& type);
 // The canonical spelling, as a fix writes it: `Result<Unit, IoError>`.
 std::string type_text(const Type& type);
 
-// §5.3 effects as a bit set; canonical order is the bit order.
-enum class Effect : std::uint8_t { io_stdout = 1, io_stderr = 2, io_fs = 4, process = 8 };
+// §5.3 effects as a bit set; canonical order is the bit order. process_spawn (STD-3,
+// `process.spawn`) starts other programs; `process` does not imply it.
+enum class Effect : std::uint8_t {
+    io_stdout = 1,
+    io_stderr = 2,
+    io_fs = 4,
+    process = 8,
+    process_spawn = 16,
+};
 using EffectSet = std::uint8_t;
 // `none`, or the effects in canonical order joined by `, `.
 std::string effects_text(EffectSet effects);
@@ -232,11 +240,12 @@ enum class BuiltinOp : std::uint8_t {
     read_stdin_bytes,
     write_stdout,
     write_stderr,
+    run_process,  // STD-3
 };
 
 // §5.5: the built-ins that only read their arguments, never keep them: the
-// `String` and `Bytes` operations, the file, stream and environment built-ins, and the
-// `contains`, `index_of` and `contains_key` lookups.
+// `String` and `Bytes` operations, the file, stream, environment and process (STD-3:
+// `run_process`) built-ins, and the `contains`, `index_of` and `contains_key` lookups.
 constexpr bool reads_arguments(BuiltinOp op) {
     switch (op) {
     case BuiltinOp::print:
@@ -257,6 +266,7 @@ constexpr bool reads_arguments(BuiltinOp op) {
     case BuiltinOp::append_file_bytes:
     case BuiltinOp::write_stdout:
     case BuiltinOp::write_stderr:
+    case BuiltinOp::run_process:
     case BuiltinOp::string_concat:
     case BuiltinOp::string_split:
     case BuiltinOp::string_contains:
@@ -277,6 +287,11 @@ struct ParamSig {
     std::string name;
     Type type;
 };
+
+// STD-3: the fields of the built-in struct `ProcessResult` in declaration order, its
+// runtime field order (vm_process.cpp builds it so): `exit_code: Option<Int64>`,
+// `signal: Option<Int64>`, `stdout: Bytes`, `stderr: Bytes`. In typecheck.cpp.
+std::vector<ParamSig> process_result_fields();
 
 // The resolved signature of one call: a CallExpr, a MethodCallExpr or a
 // StaticCallExpr. Once the call checked without an error, its arguments are

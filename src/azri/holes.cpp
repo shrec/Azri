@@ -14,7 +14,7 @@ namespace azri {
 namespace {
 
 // The declared effects of the item that owns a hole, in canonical order. A test
-// case may use io.stdout, io.stderr and io.fs (§5.3).
+// case may use io.stdout, io.stderr and io.fs (§5.3), never process or process.spawn.
 std::vector<std::string> effect_names(const TypedProgram& typed, const ast::Item* owner) {
     EffectSet effects = 0;
     if (owner != nullptr && std::holds_alternative<ast::TestDecl>(owner->node)) {
@@ -25,8 +25,8 @@ std::vector<std::string> effect_names(const TypedProgram& typed, const ast::Item
         effects = found->second.effects;
     }
     std::vector<std::string> names;
-    for (const Effect effect :
-         {Effect::io_stdout, Effect::io_stderr, Effect::io_fs, Effect::process}) {
+    for (const Effect effect : {Effect::io_stdout, Effect::io_stderr, Effect::io_fs,
+                                Effect::process, Effect::process_spawn}) {
         if ((effects & static_cast<EffectSet>(effect)) != 0) {
             names.push_back(effects_text(static_cast<EffectSet>(effect)));
         }

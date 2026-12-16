@@ -243,11 +243,24 @@ bool valid_utf8(std::string_view text);
 // Machine::host_builtin runs, outside the fused loop, after popping their
 // builtin_operands into `operands` (written order; a receiver may be an address).
 // stdlib_builtin (vm_stdlib.cpp) runs the Float64, code point, env_var and clock ones,
-// hands the io.fs ones to file_builtin (vm_files.cpp) and the Bytes ones (STD-2:
-// bytes_push to bytes_to_utf8) to bytes_builtin (vm_bytes.cpp), before any path check.
+// hands the io.fs ones to file_builtin (vm_files.cpp), the Bytes ones (STD-2:
+// bytes_push to bytes_to_utf8) to bytes_builtin (vm_bytes.cpp), before any path check,
+// and run_process (STD-3) to process_builtin (vm_process.cpp).
 Value stdlib_builtin(const ir::Instruction& instruction, Value* operands);
 Value file_builtin(const ir::Instruction& instruction, Value* operands);
 Value bytes_builtin(const ir::Instruction& instruction, Value* operands);
+
+// STD-3 (reference §4.6), in vm_process.cpp. process_builtin unpacks the one operand of
+// ir::Builtin::run_process, the struct of program, args and input (a value or its
+// address), and calls run_process: `program` (found on PATH when it holds no path
+// separator) runs with `args`, no shell between, `input` written to its standard input,
+// which is then closed; its stdout and stderr are read whole, without deadlock, while
+// it runs. The result is Ok(ProcessResult) once it ran, Error(NotFound) when `program`
+// does not exist, Error(Other) when it cannot start for another reason or when
+// `program` or an argument holds a NUL (checked before any system call).
+Value process_builtin(const Value& arguments);
+Value run_process(const std::string& program, const std::vector<std::string>& args,
+                  const std::string& input);
 
 // `value` through C snprintf with "%.*f" ('f'), "%.*e" ('e') or "%.*g" (any other
 // `conversion`) and `precision`: to_string_fixed, to_string_exponent, to_string_general.
@@ -261,6 +274,10 @@ std::optional<std::string> encode_code_point(std::int64_t code);
 // PermissionDenied for denied access, else Other. std::errc compares the POSIX errno and
 // the Windows error codes alike.
 std::uint32_t io_error_tag_of(std::error_code error);
+
+// Error(IoError) with the variant `tag` (ir::kIoNotFoundTag ...), as the host built-ins
+// answer a failure; in vm_files.cpp.
+Value io_error_result(std::uint32_t tag);
 
 // `==` on dictionaries: the same keys with equal values, in any order.
 bool dictionaries_equal(const Value& left, const Value& right);

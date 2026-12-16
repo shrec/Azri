@@ -43,11 +43,12 @@ Fix insertion_fix(std::string title, std::vector<std::pair<std::uint32_t, std::s
 
 // A built-in function. The integer generics (checked_* and wrapping_*) type their
 // parameters from the first argument; every other one has `param_types`, one per
-// parameter, and returns `result`.
+// parameter (a whole type: `run_process` takes a `List<String>`, STD-3), and returns
+// `result`.
 struct BuiltinFunction {
     BuiltinOp op = BuiltinOp::none;
     std::vector<std::string> params;
-    std::vector<TypeTag> param_types;
+    std::vector<Type> param_types;
     Type result;
     EffectSet effects = 0;
     bool integer_generic = false;  // checked_* and wrapping_*: (a: I, b: I)

@@ -289,13 +289,18 @@ enum class Builtin : std::uint8_t {
     read_stdin_bytes,    // [] -> [Bytes], read_stdin's one read; a failed read is empty
     write_stdout,        // [data] -> [()], the bytes exactly to stdout, no LF
     write_stderr,        // [data] -> [()], the bytes exactly to stderr, no LF
+    // STD-3, appended for the image numbering; a host built-in (vm_process.cpp). Its
+    // three arguments arrive as one struct (the lowering's make_struct 3), so no host
+    // built-in takes more than two operands. The result's ProcessResult is a struct of
+    // exit_code: Option<Int64>, signal: Option<Int64>, stdout: Bytes, stderr: Bytes.
+    run_process,         // [(program, args, input)] -> [Result<ProcessResult, IoError>]
 };
 
 // Enumerator counts, for tables indexed by Op or Builtin (VmFlow). They name the
 // last enumerator of each enum: keep that one last, or move the name here.
 // vm_flow.cpp static_asserts that every enumerator up to it has a name.
 inline constexpr std::size_t kOpCount = static_cast<std::size_t>(Op::expect) + 1;
-inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::write_stderr) + 1;
+inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::run_process) + 1;
 
 // Instruction::b of a call_builtin of the numeric family (to_string to wrapping_neg):
 // kWideOperands when an operand or the result is an Int256 or UInt256, which the

@@ -250,7 +250,7 @@ Type Checker::node(const ast::FieldExpr& n, const ast::Expr& e, const Type*) {
             return target;
         }
     }
-    if (target.tag == TypeTag::structure) {
+    if (target.tag == TypeTag::structure || target.tag == TypeTag::process_result) {  // STD-3
         const std::vector<ParamSig> fields = struct_params(target);
         detail::Candidates candidates;
         for (std::size_t i = 0; i < fields.size(); ++i) {
@@ -526,6 +526,9 @@ Type Checker::comparison(const ast::BinaryExpr& n, const ast::Expr& e, const Typ
 // Struct literals (§2: every field once, in declaration order, AZ-E0109).
 
 std::vector<ParamSig> Checker::struct_params(const Type& structure) const {
+    if (structure.tag == TypeTag::process_result) {
+        return process_result_fields();  // STD-3: a built-in struct (typecheck.cpp)
+    }
     std::vector<ParamSig> out;
     if (structure.tag != TypeTag::structure || structure.item == nullptr) {
         return out;
@@ -556,7 +559,10 @@ Type Checker::node(const ast::StructLiteralExpr& n, const ast::Expr& e, const Ty
         silent_fields();
         return error_;
     }
-    if (binding->kind != TypeKind::structure) {
+    // STD-3: the built-in struct `ProcessResult` is written like a user struct.
+    const bool builtin_struct =
+        binding->kind == TypeKind::builtin && builtin_tag(binding->name) == TypeTag::process_result;
+    if (binding->kind != TypeKind::structure && !builtin_struct) {
         report("AZ-E0201", "unresolved name: `" + n.type_name.name + "` is not a struct",
                n.type_name.span);
         silent_fields();

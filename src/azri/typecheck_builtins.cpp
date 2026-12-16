@@ -425,10 +425,11 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
         return generic_integer_call(n, e, *builtin);
     }
     // Every parameter has its row's type (typecheck_tables.cpp): `String`, the `Int32`
-    // of `exit`, the `Int64` of `byte` and `code`, or the `Bytes` of `data` (STD-2).
+    // of `exit`, the `Int64` of `byte` and `code`, the `Bytes` of `data` (STD-2), or the
+    // `List<String>` and `Bytes` of `run_process` (STD-3).
     std::vector<ParamSig> params;
     for (std::size_t i = 0; i < builtin->params.size(); ++i) {
-        params.push_back(param(builtin->params[i], make_type(builtin->param_types.at(i))));
+        params.push_back(param(builtin->params[i], builtin->param_types.at(i)));
     }
     check_args(n.args, params, e, std::string(name));
     Signature signature;

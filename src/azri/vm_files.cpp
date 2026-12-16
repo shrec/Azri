@@ -135,6 +135,10 @@ Value read_file(const std::string& path, bool utf8) {
 
 }  // namespace
 
+Value io_error_result(std::uint32_t tag) {
+    return io_error(tag);
+}
+
 Value read_text_file(const std::string& path) {
     return read_file(path, true);
 }

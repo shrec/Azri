@@ -168,6 +168,31 @@ TEST_CASE("AZ-E0503 unknown or duplicate effect, none combined, non-canonical or
     fixed_clean(combined, only(combined, "AZ-E0503"));
 }
 
+TEST_CASE("process.spawn (STD-3) is an effect of its own, after process in canonical order") {
+    const std::string list = "let list: List<String> = List<String>.empty()";
+    const std::string input = "let input: Bytes = Bytes.empty()";
+    const std::string spawn = "let done: Result<ProcessResult, IoError> = "
+                              "run_process(program: \"p\", args: list, input: input)";
+    // `process` does not cover run_process, and is then unused.
+    const Run only_process = run(in_function("", {list, input, spawn}, "process"));
+    CHECK(codes_of(only_process.diagnostics) == Codes{"AZ-E0501", "AZ-E0502"});
+    CHECK(clean(in_function("", {list, input, spawn}, "process.spawn")));
+    const std::string undeclared = in_function("", {list, input, spawn});
+    const azri::Diagnostic missing = only(undeclared, "AZ-E0501");
+    CHECK(missing.message == "undeclared effect process.spawn (run_process)");
+    CHECK(fixed_clean(undeclared, missing).find("effects: process.spawn\n") != std::string::npos);
+    const std::string order = in_function(
+        "", {list, input, spawn, "let v: List<String> = args()"}, "process.spawn, process");
+    CHECK(fixed_clean(order, only(order, "AZ-E0503")).find("effects: process, process.spawn\n") !=
+          std::string::npos);
+    // A test case may use neither process nor process.spawn.
+    const std::string test =
+        "module Test\n\nfn g() -> Bool\neffects: none\n{\n    return true\n}\n\n"
+        "test g {\n    case \"a\":\n        " + list + "\n        " + input + "\n        " + spawn +
+        "\n        expect g()\n}\n";
+    CHECK_FALSE(only(test, "AZ-E0501").fix.has_value());
+}
+
 TEST_CASE("AZ-E0504 contract calls a function that has effects") {
     const std::string noisy =
         "fn noisy() -> Bool\neffects: io.stdout\n{\n    print(text: \"x\")\n    return true\n}\n\n";

@@ -27,7 +27,7 @@ struct TagRow {
     std::size_t arity;
 };
 
-constexpr std::array<TagRow, 20> builtin_types{{
+constexpr std::array<TagRow, 21> builtin_types{{
     {TypeTag::int32, "Int32", 0},
     {TypeTag::int64, "Int64", 0},
     {TypeTag::uint64, "UInt64", 0},
@@ -48,6 +48,7 @@ constexpr std::array<TagRow, 20> builtin_types{{
     {TypeTag::ref, "Ref", 1},
     {TypeTag::mut, "Mut", 1},
     {TypeTag::bytes, "Bytes", 0},  // STD-2
+    {TypeTag::process_result, "ProcessResult", 0},  // STD-3
 }};
 
 enum class Capability : std::uint8_t { copy, equality };
@@ -79,6 +80,7 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
         return true;
     case TypeTag::string:
     case TypeTag::bytes:  // STD-2: as String, `==` and ordering bytewise, not copy
+    case TypeTag::process_result:  // STD-3: as a struct of two Option<Int64> and two Bytes
         return capability == Capability::equality;
     case TypeTag::option:
     case TypeTag::result:
@@ -209,11 +211,12 @@ std::string effects_text(EffectSet effects) {
     if (effects == 0) {
         return "none";
     }
-    constexpr std::array<std::pair<Effect, std::string_view>, 4> names{{
+    constexpr std::array<std::pair<Effect, std::string_view>, 5> names{{
         {Effect::io_stdout, "io.stdout"},
         {Effect::io_stderr, "io.stderr"},
         {Effect::io_fs, "io.fs"},
         {Effect::process, "process"},
+        {Effect::process_spawn, "process.spawn"},  // STD-3
     }};
     std::string out;
     for (const auto& [effect, name] : names) {
