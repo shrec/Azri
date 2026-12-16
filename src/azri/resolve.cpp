@@ -15,10 +15,10 @@
 namespace azri {
 namespace {
 
-constexpr std::array<std::string_view, 17> builtin_type_names{
-    "Int32", "Int64", "UInt64", "Float64", "Bool",   "String", "Unit",     "Option",
-    "Result", "List", "Own",   "Shared",  "Ref",    "Mut",    "ExitCode", "IoError",
-    "Dictionary"};
+constexpr std::array<std::string_view, 19> builtin_type_names{
+    "Int32", "Int64", "UInt64", "Int256", "UInt256", "Float64",  "Bool",    "String",
+    "Unit",  "Option", "Result", "List",  "Own",     "Shared",   "Ref",     "Mut",
+    "ExitCode", "IoError", "Dictionary"};
 
 constexpr std::array<std::string_view, 3> reserved_type_names{"Weak", "Raw", "Mutex"};
 

@@ -161,6 +161,7 @@ constexpr std::array<Named<Builtin>, ir::kBuiltinCount> kBuiltinNames{{
     {Builtin::panic, "panic"},
     {Builtin::exit, "exit"},
     {Builtin::read_stdin, "read_stdin"},
+    {Builtin::wide_from, "wide_from"},
 }};
 static_assert(names_cover(kBuiltinNames),
               "every ir::Builtin needs a name in kBuiltinNames, in enumerator order");

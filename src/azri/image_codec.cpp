@@ -150,7 +150,7 @@ void put_type(Writer& out, const ir::Type& type) {
 
 ir::Type get_type(Reader& in, int depth) {
     ir::Type type;
-    type.kind = read_enum(in, ir::TypeKind::dictionary);
+    type.kind = read_enum(in, ir::TypeKind::uint256);
     type.decl = in.u32();
     const std::uint32_t arguments = in.count();
     if (depth >= max_type_depth && arguments > 0) {
@@ -212,8 +212,8 @@ void put_instruction(Writer& out, const ir::Instruction& instruction) {
 ir::Instruction get_instruction(Reader& in) {
     ir::Instruction instruction;
     instruction.op = read_enum(in, ir::Op::expect);
-    instruction.num = read_enum(in, ir::Num::float64);
-    instruction.builtin = read_enum(in, ir::Builtin::read_stdin);
+    instruction.num = read_enum(in, ir::Num::uint256);
+    instruction.builtin = read_enum(in, ir::Builtin::wide_from);
     instruction.a = in.u32();
     instruction.b = in.u32();
     instruction.integer = static_cast<std::int64_t>(in.u64());

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -24,8 +25,9 @@
 //   bytes 4-7   the aggregate variant tag (zero for every other kind)
 //   bytes 8-15  payload: an Int32 or Int64 as int64, a UInt64, a Float64, an
 //               address's Value*, or the one pointer to the heap cell of a
-//               string, aggregate, vector, dictionary or box
-// Unit, Bool, the numbers and addresses never allocate. A null cell pointer is
+//               string, aggregate, vector, dictionary, box, Int256 or UInt256
+// Unit, Bool, the 64-bit numbers and addresses never allocate; an Int256 or UInt256
+// always has its 32-byte WideCell (INT-2). A null cell pointer is
 // the empty string, aggregate, vector or dictionary, so an empty one (None, an
 // ExitCode, a payload-less enum, "", List.empty()) does not allocate either.
 //
@@ -79,7 +81,10 @@
 // or byte. The lists are per thread (no Value crosses threads, above) and in use
 // only while a CellRecycling is alive on the thread; at thread exit they free
 // their cells, and a release after that (a thread_local or static Value
-// destroyed later) deletes directly. Dictionary and box cells are not recycled.
+// destroyed later) deletes directly. A WideCell (Int256, UInt256; INT-2) is
+// recycled the same way, its own list under the same kCellCache limit; it has no
+// buffer, and make_wide fills all four limbs. Dictionary and box cells are not
+// recycled.
 namespace azri::vm_detail {
 
 class Value;
@@ -87,14 +92,15 @@ struct StringCell;
 struct ListCell;
 struct DictionaryCell;
 struct BoxCell;
+struct WideCell;
 
 // Faults are malformed IR, never program behavior. In vm_builtins.cpp.
 [[noreturn]] void fault(std::string_view problem);
 
 // The two limits of the recycled cells (the class comment), each overridable by a
 // compile definition so a build can measure other values without a code change:
-//   AZRI_VM_CELL_CACHE        cells kept per type (StringCell, ListCell) and
-//                             thread; 0 turns recycling off: every cell is new
+//   AZRI_VM_CELL_CACHE        cells kept per type (StringCell, ListCell, WideCell)
+//                             and thread; 0 turns recycling off: every cell is new
 //                             and delete, as before VM-12.
 //   AZRI_VM_CELL_CACHE_BYTES  a cell whose buffer capacity is larger is freed,
 //                             not kept.
@@ -116,9 +122,11 @@ inline constexpr std::size_t kCellCacheBytes = AZRI_VM_CELL_CACHE_BYTES;
 #endif
 
 // A cell to fill: refs 1, unpinned, empty contents (a recycled one keeps its
-// buffer capacity). In vm_value.cpp.
+// buffer capacity; a WideCell's limbs are stale until make_wide writes them). In
+// vm_value.cpp.
 StringCell* acquire_string_cell();
 ListCell* acquire_list_cell();
+WideCell* acquire_wide_cell();
 
 // Turns recycling on for the calling thread while one is alive: run_module and
 // run_test_case hold one for the whole run. When the last one on the thread goes,
@@ -165,6 +173,10 @@ public:
         address,    // Ref<T>, Mut<T>, and addresses produced by addr_*
         box,        // Own<T>, Shared<T>
         dictionary,  // Dictionary<K, V>, see vm_collections.cpp
+        // INT-2, after every other kind: owns_cell (string on, address excepted) and
+        // overwrite (float64 and below own no cell, vm_decode.hpp) hold for them as is.
+        int256,      // Int256, a WideCell
+        uint256,     // UInt256, a WideCell
     };
 
     // The tag of the relocating constructor.
@@ -276,14 +288,22 @@ public:
     // or a shared cell, which the built-in leaves as it is and copies from instead.
     std::string* text_alone() noexcept;
 
+    // Int256 and UInt256 (INT-2): the four limbs of the cell, least significant first;
+    // nullptr for another kind. limbs_alone: the same where this value owns its cell
+    // alone (refs 1), for an operator that owns this value to write its result in place
+    // (vm_wide.cpp); nullptr for a shared cell, which it never writes.
+    const std::uint64_t* limbs() const noexcept;
+    std::uint64_t* limbs_alone() noexcept;
+
     // Sets the variant tag of an aggregate. The tag is in the Value, not in its
     // cell, so a value sharing the cell keeps its own (Some(x) -> Ok(x) in ok_or).
     void set_tag(std::uint32_t tag);
 
     // Test observers (tests/vm_cow_test.cpp); the VM never consults them. The cell
-    // of a string, aggregate, vector, dictionary or box (nullptr without one), how
-    // many Values share it (0 without one), and whether it is pinned. Frees are not
-    // counted here, so the free path pays for no observer: the test counts them.
+    // of a string, aggregate, vector, dictionary, box, Int256 or UInt256 (nullptr
+    // without one), how many Values share it (0 without one), and whether it is
+    // pinned. Frees are not counted here, so the free path pays for no observer: the
+    // test counts them.
     const void* cell() const noexcept;
     std::size_t cell_refs() const noexcept;
     bool cell_pinned() const noexcept;
@@ -305,6 +325,7 @@ private:
     friend Value make_vector(std::vector<Value> items);
     friend Value make_dictionary() noexcept;
     friend Value make_box(Value referent);
+    friend Value make_wide(Kind which, const std::uint64_t* limbs);
 
     // A value of `which` and `tag` whose cell holds `items` (make_aggregate,
     // make_vector); no cell for no items.
@@ -322,6 +343,7 @@ private:
         ListCell* list;               // aggregate, vector; null is no items
         DictionaryCell* dictionary;   // dictionary; null is empty
         BoxCell* box;                 // box, never null
+        WideCell* wide;               // int256, uint256, never null
     };
 
     // of_kind and owns_cell are forced inline (VM-15): every make_* of the run loop and
@@ -332,7 +354,8 @@ private:
         return out;
     }
 
-    // string, aggregate, vector, box and dictionary hold a cell pointer.
+    // string, aggregate, vector, box, dictionary, int256 and uint256 hold a cell
+    // pointer: every kind from string on but address.
     [[gnu::always_inline]] bool owns_cell() const noexcept {
         const Kind current = kind();
         return current >= Kind::string && current != Kind::address;
@@ -356,11 +379,20 @@ static_assert(sizeof(Value) == 16, "a Value is 16 bytes");
 static_assert(alignof(Value) == 8, "a Value is 8-byte aligned");
 static_assert(std::is_standard_layout_v<Value>, "offsetof applies to a Value");
 static_assert(Value::payload_offset() == 8, "the payload follows the header and the tag");
-static_assert(static_cast<unsigned>(Value::Kind::dictionary) <= 0x0F,
+static_assert(static_cast<unsigned>(Value::Kind::uint256) <= 0x0F,
               "every Kind fits the 4 kind bits of the header");
 static_assert(std::is_nothrow_move_constructible_v<Value> &&
                   std::is_nothrow_move_assignable_v<Value>,
               "a vector<Value> moves its elements when it grows");
+
+// Int256 or UInt256 (INT-2): the kinds whose number lives in a WideCell.
+[[gnu::always_inline]] constexpr bool is_wide(Value::Kind kind) noexcept {
+    return kind == Value::Kind::int256 || kind == Value::Kind::uint256;
+}
+
+// An Int256 or UInt256 (`which`) of the four limbs at `limbs`, least significant
+// first, in a WideCell from acquire_wide_cell; faults for another kind.
+inline Value make_wide(Value::Kind which, const std::uint64_t* limbs);
 
 // The Machine's operand stack (VM-15): raw base, top and end over one buffer instead
 // of a std::vector<Value>, whose out-of-line push_back was 3.7% of calls' Ir and 6.9%
@@ -483,6 +515,14 @@ struct DictionaryCell {
 struct BoxCell {
     std::size_t refs = 1;
     Value value;
+};
+
+// An Int256 (two's complement) or UInt256: four 64-bit limbs, least significant
+// first (src/azri/wide_int.hpp). Never written while shared: an operator writes its
+// result into it only through limbs_alone (refs 1), else it takes another cell.
+struct WideCell {
+    std::uint64_t limb[4]{};
+    std::size_t refs = 1;
 };
 
 inline const std::string kEmptyText{};
@@ -719,6 +759,24 @@ inline Value make_box(Value referent) {
     Value out = Value::of_kind(Value::Kind::box);
     out.payload_.box = new BoxCell{1, std::move(referent)};
     return out;
+}
+
+inline Value make_wide(Value::Kind which, const std::uint64_t* limbs) {
+    if (!is_wide(which)) {
+        fault("a wide value of a kind that is not Int256 or UInt256");
+    }
+    Value out = Value::of_kind(which);
+    out.payload_.wide = acquire_wide_cell();
+    std::copy_n(limbs, 4, out.payload_.wide->limb);
+    return out;
+}
+
+inline const std::uint64_t* Value::limbs() const noexcept {
+    return is_wide(kind()) ? payload_.wide->limb : nullptr;
+}
+
+inline std::uint64_t* Value::limbs_alone() noexcept {
+    return is_wide(kind()) && payload_.wide->refs == 1 ? payload_.wide->limb : nullptr;
 }
 
 inline Value make_some(Value payload) {

@@ -55,8 +55,8 @@ UNIT    = "(" ")" ;
 Literal typing [spec: no implicit conversion]: a literal never converts a typed value; its type is fixed once.
 
 - `true`/`false` are `Bool`, a STRING `String`, `()` `Unit`, a FLOAT `Float64`.
-- An INT literal takes its expected type (§5.2), which must be `Int32`, `Int64` or `UInt64`: expected `Float64` is AZ-E0307 (fix for a decimal literal: append `.0`; none for hex or binary), another type AZ-E0301, none AZ-E0306.
-- The value must fit (two's complement for `Int32`/`Int64`, 0..2^64-1 for `UInt64`; hex and binary are non-negative), else AZ-E0305, as is a negative `UInt64` constant or a FLOAT literal rounding to infinity. A prefix `-` whose whole operand is a bare INT literal without postfix forms one negative constant: `-2147483648` fits `Int32`.
+- An INT literal takes its expected type (§5.2), which must be `Int32`, `Int64`, `UInt64`, `Int256` or `UInt256`: expected `Float64` is AZ-E0307 (fix for a decimal literal: append `.0`; none for hex or binary), another type AZ-E0301, none AZ-E0306.
+- The value must fit (two's complement for `Int32`/`Int64`/`Int256`, 0..2^64-1 for `UInt64`, 0..2^256-1 for `UInt256`; hex and binary are non-negative), else AZ-E0305, as is a negative `UInt64` or `UInt256` constant or a FLOAT literal rounding to infinity. A prefix `-` whose whole operand is a bare INT literal without postfix forms one negative constant: `-2147483648` fits `Int32`, -2^255 fits `Int256`.
 - Postfix binds tighter than prefix (§3.2 rule 6): `-5.to_string()` is `-(5.to_string())`, `-` on a `String`, AZ-E0303 with the fix `(-5).to_string()`. A method receiver gets no expected type, so the receiver `5` is AZ-E0306 in either spelling (its `to_string()` is still a `String`); bind it to a typed local first.
 - `Some(x)`, `None`, `Ok(x)`, `Error(x)` take their full type from the expected type likewise; without one, AZ-E0306.
 
@@ -246,6 +246,7 @@ All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs and `IoError`.
 |---|---|
 | `Int32`, `Int64` | two's complement signed integers, 32 and 64 bit |
 | `UInt64` | unsigned integer, 0..2^64-1 |
+| `Int256`, `UInt256` | two's complement signed integer, 256 bit; unsigned integer, 0..2^256-1; same rules as `Int64` and `UInt64` |
 | `Float64` | IEEE 754 binary64 |
 | `Bool` | `true` or `false` |
 | `String` | immutable UTF-8 byte sequence |
@@ -262,7 +263,7 @@ All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs and `IoError`.
 | `ExitCode` | built-in enum `{ Success, Failure }` |
 | `IoError` | built-in enum `{ NotFound, PermissionDenied, InvalidUtf8, Other }` |
 
-An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `String`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `List`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
+An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `Int256`, `UInt256`, `String`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `List`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
 
 ### 4.2 Identity, assignability, equality
 
@@ -307,14 +308,14 @@ effects: none
 
 ### 4.6 Built-in operations
 
-`I` is any of `Int32`, `Int64`, `UInt64`. Effects are `none` unless the rule names one. "Mutating" methods need a mutable receiver (§5.5).
+`I` is any of `Int32`, `Int64`, `UInt64`, `Int256`, `UInt256`. Effects are `none` unless the rule names one. "Mutating" methods need a mutable receiver (§5.5).
 
 | Operation | Result | Rule |
 |---|---|---|
 | `x.to_string()` on `I`, `Float64`, `Bool` | `String` | integers: decimal digits, a leading `-` when negative; `Bool`: `true`/`false`; `Float64`: exactly the characters of C++ `std::to_chars(first, last, value)`, the plain shortest-round-trip overload, except every NaN is `nan` (never `-nan`); infinities are `inf` and `-inf`. So `1.0`: `1`, `0.1`: `0.1`, `1.0e20`: `1e+20`, `-0.0`: `-0` |
-| `Int64.from(x: Int32)`, `Float64.from(x: Int32)` | target | lossless widening, the only `from` conversions [spec] |
+| `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `Int256.from(x)` from `Int32`, `Int64` or `UInt64`, `UInt256.from(x: UInt64)` | target | lossless widening, the only `from` conversions [spec] |
 | `I.checked_from(x)` from another integer type or `Float64` | `Option<I>` | `None` if out of range; floats truncate toward zero; NaN or infinity give `None` |
-| `Float64.round_from(x)` from `Int64` or `UInt64` | `Float64` | rounds to nearest, ties to even |
+| `Float64.round_from(x)` from `Int64`, `UInt64`, `Int256` or `UInt256` | `Float64` | rounds to nearest, ties to even |
 | `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` `(a: I, b: I)`, `checked_neg(a: I)` | `Option<I>` | `None` on overflow or a zero divisor [spec] |
 | `wrapping_add`, `wrapping_sub`, `wrapping_mul` `(a: I, b: I)`, `wrapping_neg(a: I)` | `I` | modulo 2^bits [spec] |
 | `s.length()` | `Int64` | byte count |
@@ -322,7 +323,7 @@ effects: none
 | `s.byte_at(index: Int64)` | `Int64` | the byte at `index`, 0..255 (128 or more is non-ASCII); panics AZ-P0003 unless 0 <= index < length |
 | `s.concat(other: String)` | `String` | a new string; `s` is only read |
 | `s.clone()` | `String` | copy |
-| `s.to_int32()`, `s.to_int64()`, `s.to_uint64()` | `Option<I>` | the whole string matches `-?[0-9]+` (no `-` for `UInt64`) and the value is in range; else `None` |
+| `s.to_int32()`, `s.to_int64()`, `s.to_uint64()`, `s.to_int256()`, `s.to_uint256()` | `Option<I>` | the whole string matches `-?[0-9]+` (no `-` for `UInt64` and `UInt256`) and the value is in range; else `None` |
 | `s.to_float64()` | `Option<Float64>` | the whole string matches `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?`; else `None` |
 | `s.split(separator: String)` | `List<String>` | pieces between non-overlapping occurrences, left to right: n occurrences give n+1, empty ones kept; an empty `separator` panics AZ-P0011 |
 | `v.join(separator: String)` on `List<String>` | `String` | the elements with `separator` between them; `""` if empty; `v` is only read |
@@ -380,7 +381,7 @@ The checker enforces this section; a program with any error never runs, in any m
 - Every `let` states its type [spec], else AZ-E0104 (fix: insert the computed type when determinable). Functions state parameter and return types [spec G2], `-> Unit` when returning nothing.
 - No implicit conversions: `Int32` to `Int64`, integer to float and number to string are explicit (§4.6) [spec]. A mismatch is AZ-E0301 (fix: insert `ref ` when `Ref<T>` was expected and a place of type `T` given, else wrap in the lossless `from` (§4.6) or, for a semantic wrap, `S.from(...)`, else none).
 - Conditions of `if` and `while`, `requires`, `ensures`, `expect`, and operands of `&&`, `||`, `!` must be `Bool`, no truthiness [spec], else AZ-E0302, never AZ-E0303.
-- Operand types, else AZ-E0303: arithmetic, two operands of one integer type or `Float64`; `%`, integers only; unary `-`, a signed integer or `Float64`; bitwise and shift, `UInt64` only, shift amount `UInt64`. Equality and ordering: §4.2. `String` has no `+`; use `concat`.
+- Operand types, else AZ-E0303: arithmetic, two operands of one integer type or `Float64`; `%`, integers only; unary `-`, a signed integer or `Float64`; bitwise and shift, `UInt64` or `UInt256` only, the shift amount of the shifted value's type. Equality and ordering: §4.2. `String` has no `+`; use `concat`.
 - Expected-type sources for literals (§1.4) and constructors: the `let` annotation; the assigned place's type; the callee's parameter type; the declared return type for `return`; the field type in struct literals and `create`; the payload type for variant constructors; the element type for `add`; `Int64` (a dictionary's `K`) for index, `slice` and `byte_at` arguments; for a binary operator, the other operand's type when determinable without context, else the whole arithmetic expression's expected type; for `checked_*`/`wrapping_*`, the first argument whose type is determinable. Never a method receiver (§1.4).
 - A call supplies exactly the declared parameters, else AZ-E0308.
 - A `hole` takes its expected type like a literal (§1.4), else AZ-E0306. As the last statement of a function body it stands for the rest: the return type is expected and control flow ends. In `requires:`/`ensures:`, or as any other statement, it is AZ-E0112. It uses no place and adds no effect. `check` lists each hole (AZ-H0001); `run` and `test` refuse it (AZ-E0111).
@@ -476,7 +477,7 @@ The P1 executor is a bytecode VM; later native and JIT modes must match this sec
 
 - Integer `+`, `-`, `*` overflow panics AZ-P0001 in every mode and build, release included [spec].
 - `/` truncates toward zero; `%` takes the dividend's sign; a zero divisor panics AZ-P0002; `MIN / -1`, `MIN % -1`, `-MIN` panic AZ-P0001.
-- Shifts and bitwise operators take `UInt64`: a shift amount of 64 or more panics AZ-P0008; `<<` drops bits shifted out; `>>` is logical; `&`, `^`, `|`, `~` are bitwise.
+- Shifts and bitwise operators take `UInt64` or `UInt256`: a shift amount of the bit width (64, 256) or more panics AZ-P0008; `<<` drops bits shifted out; `>>` is logical; `&`, `^`, `|`, `~` are bitwise. `Int256` and `UInt256` follow every other rule of this section as `Int64` and `UInt64` do, with MIN -2^255 and 2^bits 2^256.
 - `wrapping_*` computes modulo 2^bits; `checked_*` returns `None` wherever the plain operator would panic (§4.6) [spec].
 - `Float64` is IEEE 754 binary64, round-to-nearest-even, never panicking: division by zero yields an infinity or NaN; `==` and every ordering are false with NaN. No semantics-changing flags exist [spec].
 

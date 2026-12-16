@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,15 +24,16 @@ bool is_error(const Type& type);
 std::optional<TypeTag> builtin_tag(std::string_view name);
 std::size_t builtin_arity(TypeTag tag);
 
-// An INT literal's spelling read as a non-negative value (§1.4).
+// An INT literal's spelling read as a non-negative value (§1.4), up to 256 bits.
 struct IntText {
-    bool valid = false;  // false when the value exceeds 2^64 - 1
+    bool valid = false;  // false when malformed or 2^256 or more
     bool decimal = true;
-    std::uint64_t magnitude = 0;
+    std::array<std::uint64_t, 4> magnitude{};  // least significant limb first
 };
 IntText parse_int_text(std::string_view text);
-// §1.4: two's complement for Int32/Int64, 0..2^64-1 (never negative) for UInt64.
-bool int_fits(const Type& type, std::uint64_t magnitude, bool negative);
+// §1.4: two's complement for Int32, Int64 and Int256; 0..2^64-1 for UInt64 and
+// 0..2^256-1 for UInt256, never negative.
+bool int_fits(const Type& type, const std::array<std::uint64_t, 4>& magnitude, bool negative);
 
 // A fix of pure insertions, given in increasing offset order.
 Fix insertion_fix(std::string title, std::vector<std::pair<std::uint32_t, std::string>> inserts);

@@ -91,6 +91,9 @@ std::uint64_t key_hash(const Value& key) {
             return mix(static_cast<std::uint64_t>(key.integer()));
         case Kind::uint64:
             return mix(key.natural());
+        case Kind::int256:
+        case Kind::uint256:
+            return wide_hash(key);  // the limbs, the same on every platform (vm_wide.cpp)
         case Kind::boolean:
             return mix(key.flag() ? 1U : 0U);
         case Kind::aggregate:

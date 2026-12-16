@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -57,6 +58,8 @@ enum class TypeTag : std::uint8_t {
     int32,
     int64,
     uint64,
+    int256,   // INT-2
+    uint256,
     float64,
     boolean,
     string,
@@ -108,6 +111,7 @@ enum class BuiltinOp : std::uint8_t {
     to_string,
     int64_from,
     float64_from,
+    wide_from,  // Int256.from, UInt256.from
     semantic_from,
     semantic_raw,
     checked_from,
@@ -133,6 +137,8 @@ enum class BuiltinOp : std::uint8_t {
     string_to_int32,
     string_to_int64,
     string_to_uint64,
+    string_to_int256,
+    string_to_uint256,
     string_to_float64,
     string_split,
     string_contains,
@@ -244,9 +250,11 @@ struct FieldAccess {
 
 // The value of an INT or FLOAT literal, or of a negative INT constant (§1.4,
 // keyed by its UnaryExpr). Integers are two's complement bits (an Int32 is sign
-// extended); `real` holds a Float64.
+// extended): `bits` the low 64, `wide` all 256, least significant limb first (an
+// Int256 or UInt256 reads `wide`, INT-2); `real` holds a Float64.
 struct Constant {
     std::uint64_t bits = 0;
+    std::array<std::uint64_t, 4> wide{};
     double real = 0.0;
 };
 

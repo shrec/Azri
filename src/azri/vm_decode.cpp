@@ -54,6 +54,9 @@ bool values_equal(const Value& left, const Value& right) {
             return values_equal(left.boxed(), right.boxed());
         case Value::Kind::dictionary:
             return dictionaries_equal(left, right);
+        case Value::Kind::int256:
+        case Value::Kind::uint256:
+            return wide_equal(left, right);  // vm_wide.cpp
     }
     return false;
 }
@@ -72,6 +75,9 @@ bool values_less(const Value& left, const Value& right) {
             return left.real() < right.real();
         case Value::Kind::string:
             return left.text() < right.text();  // char_traits<char> compares bytes as unsigned
+        case Value::Kind::int256:
+        case Value::Kind::uint256:
+            return wide_less(left, right);  // vm_wide.cpp
         default:
             fault("ordering on a type without it");
     }
@@ -234,12 +240,15 @@ void Machine::assign_local(Frame& current, std::uint32_t slot) {
 
 // local = left OP right for kLocalConstStore and kLocalsStore, the local in
 // in.target. Fast path, only while on_destroy is empty (fast_store): fast_arith
-// writes the local, as assign_local would. Fallback (on_destroy set, or fast_arith
-// declines): apply_binary pushes the result and store_local assigns it, with the
-// plain sequence's panics, faults and destroy events.
+// writes the local, as assign_local would; for an Int256 or UInt256 (INT-2), which
+// fast_arith declines, wide_into does, into the local's own cell when it is unshared,
+// so `x = x + y` writes x in place. Fallback (on_destroy set, or both decline):
+// apply_binary pushes the result and store_local assigns it, with the plain
+// sequence's panics, faults and destroy events.
 void Machine::op_into_local(Frame& current, const Decoded& in, const Value& left,
                             const Value& right, bool fast_store) {
-    if (fast_store && fast_arith(in.op, left, right, current.locals[in.target])) {
+    if (fast_store && (fast_arith(in.op, left, right, current.locals[in.target]) ||
+                       wide_into(*in.source, current.locals[in.target], left, right))) {
         return;
     }
     push(apply_binary(*in.source, left, right));
@@ -428,6 +437,9 @@ void Machine::run<true>() {
                 break;
             case code_of(Op::push_int):
                 push(constant(in));
+                break;
+            case kPushWide:  // an Int256 or UInt256 constant: one more reference
+                push(wide_constant(in));
                 break;
             case code_of(Op::load_local):
                 stack_.push(current.locals[in.a]);  // one copy, no temporary
@@ -632,6 +644,9 @@ void Machine::run<false>() {
                     break;
                 case kVerifiedPushInt:
                     stack_.push_unchecked(constant(in));
+                    break;
+                case kPushWide:  // an Int256 or UInt256 constant: one more reference
+                    stack_.push(wide_constant(in));
                     break;
                 case code_of(Op::load_local):
                     stack_.push(locals[in.a]);  // one copy, no temporary

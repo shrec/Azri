@@ -155,9 +155,37 @@ bool values_equal(const Value& left, const Value& right);
 // Ordering of integers, Float64 and String (bytewise); see ir::Op::lt.
 bool values_less(const Value& left, const Value& right);
 
-// Plain operators of reference §6.2; integer failures panic.
+// Plain operators of reference §6.2; integer failures panic. Operands are read where
+// they lie and never copied, except an Int256 or UInt256 `left`, which the lvalue form
+// copies (one more reference) for wide_binary. A caller that owns its left operand or
+// its unary operand (popped) hands it over with std::move: an Int256 or UInt256 one
+// that then owns its cell alone gets the result written into that cell.
 Value apply_binary(const ir::Instruction& instruction, const Value& left, const Value& right);
-Value apply_unary(const ir::Instruction& instruction, const Value& operand);
+Value apply_binary(const ir::Instruction& instruction, Value&& left, const Value& right);
+Value apply_unary(const ir::Instruction& instruction, Value&& operand);
+
+// Int256 and UInt256 (INT-2), in vm_wide.cpp, through src/azri/wide_int.hpp. The
+// operators, with the §6.2 panics of Int64 and UInt64 at the instruction's span: the
+// result goes into `left`'s (`operand`'s) cell when no other value shares it (refs 1),
+// else into a recycled cell (acquire_wide_cell); a shared cell is never written.
+Value wide_binary(const ir::Instruction& instruction, Value left, const Value& right);
+Value wide_unary(const ir::Instruction& instruction, Value operand);
+// `target` = left OP right for a store into a local (vm_decode.cpp op_into_local), the
+// result computed before anything is written: into target's own cell when it is of
+// the result's kind and unshared, else a recycled one. False, nothing done, unless
+// `left` is an Int256 or UInt256.
+bool wide_into(const ir::Instruction& instruction, Value& target, const Value& left,
+               const Value& right);
+// The numeric built-ins (to_string to wrapping_neg) the lowering marked
+// ir::kWideOperands, which builtin_in_place hands here, and wide_from, which
+// Machine::host_builtin does.
+Value wide_builtin(const ir::Instruction& instruction, const Value* operands);
+// s.to_int256() and s.to_uint256(): -?[0-9]+ (no `-` for UInt256), else None.
+Value parse_wide(ir::Num target, const std::string& text);
+// ==, < and the Dictionary key hash of two Int256 or two UInt256.
+bool wide_equal(const Value& left, const Value& right);
+bool wide_less(const Value& left, const Value& right);
+std::uint64_t wide_hash(const Value& key);
 
 // Reference §4.6 Float64.to_string.
 std::string float_to_string(double value);

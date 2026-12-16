@@ -227,6 +227,41 @@ std::optional<Int256> parse_int256(std::string_view text) noexcept {
     return detail::signed_of(negative ? detail::negate(*m) : *m);
 }
 
+// Chunks of as many digits as stay below 2^64 (19 decimal, 15 hex, 63 binary), each
+// folded in by scale_and_add, as parse_digits does for decimal text.
+std::optional<UInt256> parse_uint256_digits(std::string_view digits, unsigned base) noexcept {
+    if (digits.empty() || (base != 2 && base != 10 && base != 16)) {
+        return std::nullopt;
+    }
+    const int per_chunk = base == 10 ? 19 : (base == 16 ? 15 : 63);
+    UInt256 value;
+    std::size_t i = 0;
+    while (i < digits.size()) {
+        std::uint64_t chunk = 0;
+        std::uint64_t scale = 1;
+        for (int d = 0; d < per_chunk && i < digits.size(); ++d, ++i) {
+            const char ch = digits[i];
+            unsigned digit = base;
+            if (ch >= '0' && ch <= '9') {
+                digit = static_cast<unsigned>(ch - '0');
+            } else if (ch >= 'a' && ch <= 'f') {
+                digit = static_cast<unsigned>(ch - 'a') + 10;
+            } else if (ch >= 'A' && ch <= 'F') {
+                digit = static_cast<unsigned>(ch - 'A') + 10;
+            }
+            if (digit >= base) {
+                return std::nullopt;
+            }
+            chunk = chunk * base + digit;
+            scale *= base;
+        }
+        if (!detail::scale_and_add(value, scale, chunk)) {
+            return std::nullopt;
+        }
+    }
+    return value;
+}
+
 // The 64 bits from the leading 1 down, with bit 0 set when any lower bit is: bit 0
 // lies below the rounding bit (bit 10), so the hardware's nearest-even conversion of
 // those 64 bits rounds as the whole value would, and ldexp scales exactly.

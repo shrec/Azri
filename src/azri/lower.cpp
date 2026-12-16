@@ -275,6 +275,8 @@ ir::Type Context::ir_type(const Type& type) const {
         case TypeTag::int32: return ir::make_type(K::int32);
         case TypeTag::int64: return ir::make_type(K::int64);
         case TypeTag::uint64: return ir::make_type(K::uint64);
+        case TypeTag::int256: return ir::make_type(K::int256);
+        case TypeTag::uint256: return ir::make_type(K::uint256);
         case TypeTag::float64: return ir::make_type(K::float64);
         case TypeTag::boolean: return ir::make_type(K::boolean);
         case TypeTag::string: return ir::make_type(K::string);
@@ -356,6 +358,10 @@ ir::Num num_of(const Type& type) {
             return ir::Num::int64;
         case TypeTag::uint64:
             return ir::Num::uint64;
+        case TypeTag::int256:
+            return ir::Num::int256;
+        case TypeTag::uint256:
+            return ir::Num::uint256;
         case TypeTag::float64:
             return ir::Num::float64;
         default:

@@ -9,7 +9,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 - Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
 - Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 21 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
-- An INT takes the expected type (§5.2), only `Int32` `Int64` `UInt64`: `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative `UInt64`, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
+- An INT takes the expected type (§5.2), only an `I` (§4): `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative unsigned, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
 - Layout is exactly `azri fmt` output, else E0007: LF only, 4-space indent, one blank line between top-level items, one-line struct, enum and struct literal `Name { a: T }`, one space around binary operators, none inside brackets; effects `io.stdout, io.stderr, io.fs, process`.
 
@@ -48,11 +48,11 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 
 ## 4. Types
 
-`I` is `Int32`, `Int64` or `UInt64`. `ord` is `<` `<=` `>` `>=`. Every built-in call names its arguments (§2), in the order written here; a built-in has no effect unless named.
+`I` is `Int32`, `Int64`, `UInt64`, `Int256` or `UInt256`. `ord` is `<` `<=` `>` `>=`. Every built-in call names its arguments (§2), in the order written here; a built-in has no effect unless named.
 
 | Name | Signature; rule |
 |---|---|
-| `Int32` `Int64` `UInt64` | `I`: two's complement 32, 64 bit, 0..2^64-1; copy, `==`, ord |
+| `Int32` `Int64` `UInt64` `Int256` `UInt256` | `I`: two's complement 32, 64, 256 bit; 0..2^64-1, 0..2^256-1; copy, `==`, ord |
 | `Float64` | IEEE binary64, never panics; copy, `==`, ord, NaN compares false |
 | `Bool` `Unit` `ExitCode` `IoError` | `true`/`false`; `()`; `Success`/`Failure`; `NotFound`/`PermissionDenied`/`InvalidUtf8`/`Other`; copy, `==` |
 | `String` | immutable UTF-8 bytes; `==`, bytewise ord, not copy |
@@ -63,14 +63,14 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `Own` `Shared` | `Own<T>`, `Shared<T>`, `T` a struct; not copy, no `==`; `Shared` read-only |
 | `Ref` `Mut` | `Ref<T>`, `Mut<T>`; `Ref` copy; no `==` |
 | `to_string` | `x.to_string() -> String`, x `I` `Float64` `Bool`: decimal, `true`, Float64 as C++ `std::to_chars(first,last,value)`, NaN `nan`, `inf`, `-inf` |
-| `from` | `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `S.from(x: B)` (`S` semantic over `B`); lossless |
+| `from` | `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `Int256.from(x: v)` v `Int32` `Int64` `UInt64`, `UInt256.from(x: UInt64)`, `S.from(x: B)` (`S` semantic over `B`); lossless |
 | `checked_from` | `I.checked_from(x: v) -> Option<I>`, v another integer or `Float64` (truncated); None out of range, NaN, infinity |
-| `round_from` | `Float64.round_from(x: v) -> Float64`, v `Int64` or `UInt64`; ties to even |
+| `round_from` | `Float64.round_from(x: v) -> Float64`, v `Int64` `UInt64` `Int256` `UInt256`; ties to even |
 | `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | `(a: I, b: I) -> Option<I>`, `checked_neg(a: I)`; None on overflow or zero divisor |
 | `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | `(a: I, b: I) -> I`, `wrapping_neg(a: I)`; modulo 2^bits |
 | `length` `concat` `clone` | `s.length()`, `v.length() -> Int64`, `s.concat(other: String)`, `s.clone() -> String`, `p.clone() -> Shared<T>` |
 | `slice` `byte_at` | `s.slice(start: Int64, end: Int64) -> String` (bytes [start, end)), `s.byte_at(index: Int64) -> Int64`; P0007 unless 0<=start<=end<=length on UTF-8 boundaries, P0003 index out of range |
-| `to_int32` `to_int64` `to_uint64` | `s.to_int32() -> Option<I>`; whole string `-?[0-9]+`, in range |
+| `to_int32` `to_int64` `to_uint64` `to_int256` `to_uint256` | `s.to_int32() -> Option<I>`; whole string `-?[0-9]+` (no `-` if unsigned), in range |
 | `to_float64` | `s.to_float64() -> Option<Float64>`; whole string `-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?` |
 | `split` `join` | `s.split(separator: String) -> List<String>`: n hits, n+1 pieces, empties kept, empty separator P0011; `v.join(separator: String) -> String`, `List<String>` |
 | `contains` `starts_with` `ends_with` | `s.contains(part: String) -> Bool`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)`; empty argument true |
@@ -106,7 +106,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 ### 5.2 Typing
 
 - Every `let` states its type E0104; functions state parameter and return types (`-> Unit`). No implicit conversion E0301. Wrong argument count E0308.
-- `if` `while` `requires` `ensures` `expect` conditions and `&&` `||` `!` operands are `Bool` E0302. Else E0303: arithmetic needs two operands of one integer type or `Float64`, `%` integers, unary `-` signed or `Float64`, bitwise and shift `UInt64` (shift amount too); `String` has no `+`.
+- `if` `while` `requires` `ensures` `expect` conditions and `&&` `||` `!` operands are `Bool` E0302. Else E0303: arithmetic needs two operands of one integer type or `Float64`, `%` integers, unary `-` signed or `Float64`, bitwise and shift `UInt64` or `UInt256` (shift amount too); `String` has no `+`.
 - Expected type of a literal or constructor: the `let` annotation, assigned place, parameter, return type, field, payload, `add` element, `Int64` for index (`K` for a dictionary), `slice`, `byte_at`; a binary operator's other operand, else the whole expression's; the first determinable argument of `checked_*` `wrapping_*`; never a method receiver.
 - `hole` takes its expected type; as a body's last statement it stands for the rest, elsewhere or in `requires`/`ensures` E0112; `check` lists it (H0001), `run` and `test` refuse it (E0111).
 - A non-`Unit` function returns on every path E0312 (`return`, `panic(..)`, `exit(..)`, a block containing one, an `if`/`else` or `match` whose branches all return; never a loop); a statement after one E0313. An expression statement is `Unit` E0314.
@@ -177,7 +177,7 @@ effects: none
 ## 6. Dynamic semantics
 
 - `run` checks, then calls `main`: `Success` exits 0, `Failure` 1, `exit(code: c)` c at once, no destructors (2 and 3 coincide with the CLI's own codes). Evaluation is left to right; `&&` `||` short-circuit; `/` truncates toward zero, `%` has the dividend's sign, `>>` is logical.
-- A panic aborts, exit code 4: P0001 integer `+ - *` overflow, `MIN / -1`, `MIN % -1`, `-MIN`; P0002 zero divisor; P0004, P0005 false `requires`, `ensures`; P0008 shift by 64 or more; P0009 call depth over 10,000; P0010 `azri mcp` limit; P0014 `exit` code outside 0..255.
+- A panic aborts, exit code 4: P0001 integer `+ - *` overflow, `MIN / -1`, `MIN % -1`, `-MIN`; P0002 zero divisor; P0004, P0005 false `requires`, `ensures`; P0008 shift by the bit width (64, 256) or more; P0009 call depth over 10,000; P0010 `azri mcp` limit; P0014 `exit` code outside 0..255.
 
 ## 7. Diagnostics
 

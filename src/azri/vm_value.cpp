@@ -51,8 +51,15 @@ struct CellLists {
     CellLists& operator=(const CellLists&) = delete;
     ~CellLists();
 
+    void drain() noexcept {
+        strings.drain();
+        lists.drain();
+        wides.drain();
+    }
+
     FreeList<StringCell> strings;
     FreeList<ListCell> lists;
+    FreeList<WideCell> wides;
 };
 
 // Trivially destructible, so still readable while the thread's thread_locals and
@@ -68,13 +75,13 @@ constinit thread_local bool lists_gone = false;
 CellLists::CellLists() {
     strings.cells.reserve(strings.limit);
     lists.cells.reserve(lists.limit);
+    wides.cells.reserve(wides.limit);
 }
 
 CellLists::~CellLists() {
     lists_gone = true;
     active_lists = nullptr;
-    strings.drain();
-    lists.drain();
+    drain();
 }
 
 CellLists& lists_of_thread() {
@@ -101,6 +108,14 @@ void retire(ListCell* cell) noexcept {
         if (active_lists != nullptr && active_lists->lists.keep(cell)) {
             return;
         }
+    }
+    delete cell;
+}
+
+// Four limbs and a count: nothing to destroy, and make_wide writes every limb.
+void retire(WideCell* cell) noexcept {
+    if (active_lists != nullptr && active_lists->wides.keep(cell)) {
+        return;
     }
     delete cell;
 }
@@ -171,6 +186,16 @@ ListCell* acquire_list_cell() {
     return new ListCell{};
 }
 
+WideCell* acquire_wide_cell() {
+    if (active_lists != nullptr) {
+        if (WideCell* cell = active_lists->wides.take()) {
+            cell->refs = 1;
+            return cell;
+        }
+    }
+    return new WideCell{};
+}
+
 // With AZRI_VM_CELL_CACHE=0 the lists are never made, so active_lists stays null.
 CellRecycling::CellRecycling() {
     if (kCellCache > 0 && recycling_depth == 0 && !lists_gone) {
@@ -183,8 +208,7 @@ CellRecycling::~CellRecycling() {
     if (--recycling_depth == 0 && active_lists != nullptr) {
         CellLists* ending = active_lists;
         active_lists = nullptr;
-        ending->strings.drain();
-        ending->lists.drain();
+        ending->drain();
     }
 }
 
@@ -222,6 +246,10 @@ void Value::copy_cell() {
                 ++payload_.box->refs;
             }
             return;
+        case Kind::int256:
+        case Kind::uint256:
+            ++payload_.wide->refs;  // never pinned: no address points into it
+            return;
         default:
             return;
     }
@@ -244,6 +272,12 @@ void Value::release_cell() noexcept {
             drop(payload_.box);
             return;
         default:
+            // Int256 and UInt256 sit here, not as cases: with them the eight contiguous
+            // cases became a jump table and cost bench/vm/strings +0.5% (-O2) and +0.7%
+            // (-O3) callgrind Ir; this keeps the compare chain the other kinds had.
+            if (kind() >= Kind::int256) [[unlikely]] {
+                drop(payload_.wide);
+            }
             return;
     }
 }
@@ -288,6 +322,9 @@ const void* Value::cell() const noexcept {
             return payload_.dictionary;
         case Kind::box:
             return payload_.box;
+        case Kind::int256:
+        case Kind::uint256:
+            return payload_.wide;
         default:
             return nullptr;
     }
@@ -304,6 +341,9 @@ std::size_t Value::cell_refs() const noexcept {
             return payload_.dictionary == nullptr ? std::size_t{0} : payload_.dictionary->refs;
         case Kind::box:
             return payload_.box == nullptr ? std::size_t{0} : payload_.box->refs;
+        case Kind::int256:
+        case Kind::uint256:
+            return payload_.wide->refs;
         default:
             return 0;
     }

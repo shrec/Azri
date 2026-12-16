@@ -63,9 +63,12 @@ std::vector<bool> jump_targets(const ir::Function& function) {
     return targets;
 }
 
-// A push_int of a signed or unsigned integer num that the operator `op` shares.
+// A push_int of a signed or unsigned integer num that the operator `op` shares. An
+// Int256 or UInt256 constant never fuses: Decoded::imm holds 64 bits, so it stays
+// its own kPushWide slot (bind_wide_constants) and its operator the plain one.
 bool integer_constant(const ir::Instruction& push, const ir::Instruction& op) {
-    return push.op == Op::push_int && push.num != Num::float64 && op.num == push.num;
+    return push.op == Op::push_int && push.num != Num::float64 && !ir::is_wide(push.num) &&
+           op.num == push.num;
 }
 
 // push_int's constant as Decoded::imm: the integer, or a UInt64's bits.
@@ -665,6 +668,7 @@ const FunctionInfo& Machine::decode_first(std::uint32_t index) {
     std::vector<Decoded>& code = decoded_[index];
     code = decode(function, fuse_);
     classify_addresses(function, code);  // VM-9, both loops
+    bind_wide_constants(function, code, constants_);  // INT-2, both loops
     const FunctionFacts facts = verify_function(module_, function);
     const bool rewritten = fuse_ && fast_store_ && facts.verified();
     if (fuse_) {

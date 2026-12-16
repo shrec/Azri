@@ -381,7 +381,7 @@ Type Checker::node(const ast::UnaryExpr& n, const ast::Expr& e, const Type* hint
     }
     if (n.op == ast::UnaryOp::negate) {
         if (operand.tag == TypeTag::int32 || operand.tag == TypeTag::int64 ||
-            operand.tag == TypeTag::float64) {
+            operand.tag == TypeTag::int256 || operand.tag == TypeTag::float64) {
             return operand;
         }
         report("AZ-E0303",
@@ -390,7 +390,7 @@ Type Checker::node(const ast::UnaryExpr& n, const ast::Expr& e, const Type* hint
                e.span, negated_literal_fix(n));
         return error_;
     }
-    if (operand.tag == TypeTag::uint64) {
+    if (operand.tag == TypeTag::uint64 || operand.tag == TypeTag::uint256) {
         return operand;
     }
     report("AZ-E0303",
@@ -400,6 +400,8 @@ Type Checker::node(const ast::UnaryExpr& n, const ast::Expr& e, const Type* hint
     return error_;
 }
 
+// Shifts and bitwise operators take UInt64 or UInt256, and arithmetic() wants both
+// operands identical, so a shift amount has the shifted value's type.
 bool Checker::operand_fits(const Type& type, ast::BinaryOp op) const {
     switch (ast::family(op)) {
     case ast::OperatorFamily::arithmetic:
@@ -407,7 +409,7 @@ bool Checker::operand_fits(const Type& type, ast::BinaryOp op) const {
                                         : is_integer(type) || type.tag == TypeTag::float64;
     case ast::OperatorFamily::shift:
     case ast::OperatorFamily::bitwise:
-        return type.tag == TypeTag::uint64;
+        return type.tag == TypeTag::uint64 || type.tag == TypeTag::uint256;
     case ast::OperatorFamily::comparison:
     case ast::OperatorFamily::logic:
         return true;

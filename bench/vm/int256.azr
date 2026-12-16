@@ -1,0 +1,47 @@
+module Int256
+
+// VM hot path of INT-2: UInt256 arithmetic on 32-byte cells. Each step advances a
+// 256-bit LCG (wrapping_mul, wrapping_add), mixes it with a xorshift (>>, ^), then
+// divides it by its top 64 bits and folds the quotient and the remainder into a
+// checksum (/, %, |). Every value is unsigned, so the CPython twin's // and % agree.
+// N is the iteration count; prints one checksum line.
+fn work(n: Int64) -> UInt256
+effects: none
+{
+    let mult: UInt256 = 0x9E3779B97F4A7C15F39CC0605CEDC8341082276BF3A27251F86C6A11D0C18E95
+    let inc: UInt256 = 0xD1B54A32D192ED03AEF8A7E2C4F1B9D5F2A1C3E5B7D90F1E2D3C4B5A69788797
+    let mut state: UInt256 = 0x123456789ABCDEF0FEDCBA9876543210
+    let mut sum: UInt256 = 0
+    let mut i: Int64 = 0
+    while i < n {
+        state = wrapping_add(a: wrapping_mul(a: state, b: mult), b: inc)
+        state = state ^ (state >> 17)
+        let divisor: UInt256 = (state >> 192) | 1
+        sum = wrapping_add(a: sum, b: state / divisor)
+        sum = sum ^ (state % divisor)
+        i = i + 1
+    }
+    return sum
+}
+
+fn size_arg() -> Int64
+effects: process
+{
+    let argv: List<String> = args()
+    if argv.length() < 1 {
+        panic(message: "usage: azri run int256.azr N")
+    }
+    let parsed: Option<Int64> = argv[0].to_int64()
+    match parsed {
+        Some(size) => return size
+        None => panic(message: "N must be a decimal Int64")
+    }
+}
+
+entry main() -> ExitCode
+effects: io.stdout, process
+{
+    let n: Int64 = size_arg()
+    print(text: work(n: n).to_string())
+    return ExitCode.Success
+}

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <new>
 #include <utility>
@@ -146,8 +147,12 @@ inline constexpr Code kVerifiedBranchBool = kVerifiedStore + 4;
 inline constexpr Code kVerifiedLoad = kVerifiedStore + 5;
 inline constexpr Code kVerifiedPushInt = kVerifiedStore + 6;
 inline constexpr Code kVerifiedBuiltin = kVerifiedStore + 7;
+// push_int of an Int256 or UInt256 constant (INT-2), in every decoded code, fused or
+// not: Decoded::imm holds the address of the constant Value bind_wide_constants built
+// at decode, so running it is one copy (one reference count increment), never a parse.
+inline constexpr Code kPushWide = kVerifiedStore + 8;
 
-static_assert(kVerifiedBuiltin <= 0xFFFF, "every code fits a Code");
+static_assert(kPushWide <= 0xFFFF, "every code fits a Code");
 
 // One decoded instruction, at most 32 bytes (static_asserted below); an
 // ir::Instruction also carries a std::string and a std::vector.
@@ -165,7 +170,7 @@ static_assert(kVerifiedBuiltin <= 0xFFFF, "every code fits a Code");
 //   kOpStore.
 //   For addr_field and addr_index, how the address is used (classify_addresses).
 // - imm: the constant of push_int, push_bool and the fused ones with a constant:
-//   the integer, or a UInt64's bits.
+//   the integer, or a UInt64's bits; for kPushWide the address of its constant Value.
 // - source: the ir instruction of this pc, whose fields (text, targets, builtin)
 //   and span the cold instructions read; for a fused one the operator, so its
 //   panics carry the operator's span; null for the trap.
@@ -204,6 +209,20 @@ void specialize(std::vector<Decoded>& code);
 // scanning the ir on every execution. The Machine applies it to every function it
 // decodes, with or without fusion; a fused instruction never covers either op.
 void classify_addresses(const ir::Function& function, std::vector<Decoded>& code);
+
+// INT-2: builds, once per function and run, the constant Value of each push_int of an
+// Int256 or UInt256 in `function` (its decimal text read here, never when it runs) and
+// appends it to `pool`, which keeps it for the run; the push_int's slot in `code`, its
+// decoding, becomes kPushWide with the Value's address in imm. A std::deque never moves
+// an element it appends behind, so every address stays valid. Bound: one Value per
+// such push_int of the functions decoded. In vm_wide.cpp.
+void bind_wide_constants(const ir::Function& function, std::vector<Decoded>& code,
+                         std::deque<Value>& pool);
+
+// The constant Value of a kPushWide slot (bind_wide_constants).
+[[gnu::always_inline]] inline const Value& wide_constant(const Decoded& in) noexcept {
+    return *reinterpret_cast<const Value*>(static_cast<std::intptr_t>(in.imm));
+}
 
 // The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
 // values_equal and values_less, exactly as the plain comparison instructions do.

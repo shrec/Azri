@@ -286,6 +286,8 @@ Value float_to_integer(Num target, double value) {
                 return make_none();
             }
             return make_some(make_unsigned(static_cast<std::uint64_t>(whole)));
+        case Num::int256:   // wide_builtin (vm_wide.cpp) runs every wide checked_from
+        case Num::uint256:
         case Num::float64:
             break;
     }
@@ -361,8 +363,13 @@ Value option_of(Outcome outcome) {
     return outcome.status == Status::ok ? make_some(std::move(outcome.value)) : make_none();
 }
 
-// Every operand is read where it lies (vm.hpp builtin_in_place), none is changed.
+// Every operand is read where it lies (vm.hpp builtin_in_place), none is changed. One
+// the lowering marked ir::kWideOperands (an Int256 or UInt256 operand or result) is
+// vm_wide.cpp's (INT-2): decided before the run, one test of an instruction field.
 Value numeric_builtin(const ir::Instruction& in, const Value* operands) {
+    if (in.b == ir::kWideOperands) [[unlikely]] {
+        return wide_builtin(in, operands);
+    }
     switch (in.builtin) {
         case Builtin::checked_add:
         case Builtin::checked_sub:
@@ -463,6 +470,9 @@ Value parse_integer(Num target, const std::string& text) {
             std::uint64_t value = 0;
             return parse_whole(text, value) ? make_some(make_unsigned(value)) : make_none();
         }
+        case Num::int256:
+        case Num::uint256:
+            return parse_wide(target, text);  // vm_wide.cpp
         case Num::float64:
             break;
     }
@@ -682,7 +692,14 @@ const Value& view(const Value& value) {
     return value;
 }
 
-Value apply_binary(const ir::Instruction& instruction, const Value& left, const Value& right) {
+// apply_binary on `left` as the caller holds it: copied (one more reference) only for
+// an Int256 or UInt256, whose result wide_binary writes into left's cell when that is
+// unshared, moved when the caller handed it over; any other kind is read in place.
+template <typename Left>
+Value binary_of(const ir::Instruction& instruction, Left&& left, const Value& right) {
+    if (is_wide(left.kind())) {
+        return wide_binary(instruction, Value(std::forward<Left>(left)), right);  // vm_wide.cpp
+    }
     if (left.kind() != right.kind()) {
         fault("operands of different types");
     }
@@ -707,7 +724,18 @@ Value apply_binary(const ir::Instruction& instruction, const Value& left, const 
     }
 }
 
-Value apply_unary(const ir::Instruction& instruction, const Value& operand) {
+Value apply_binary(const ir::Instruction& instruction, const Value& left, const Value& right) {
+    return binary_of(instruction, left, right);
+}
+
+Value apply_binary(const ir::Instruction& instruction, Value&& left, const Value& right) {
+    return binary_of(instruction, std::move(left), right);
+}
+
+Value apply_unary(const ir::Instruction& instruction, Value&& operand) {
+    if (is_wide(operand.kind())) {
+        return wide_unary(instruction, std::move(operand));  // vm_wide.cpp
+    }
     switch (instruction.op) {
         case Op::neg:
             if (operand.kind() == Kind::float64) {

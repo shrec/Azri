@@ -18,16 +18,6 @@ namespace azri::typecheck_detail {
 
 constexpr std::size_t no_skip = std::numeric_limits<std::size_t>::max();
 
-constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
-
-constexpr std::array<std::string_view, 34> method_list{
-    "to_string", "length",   "slice",    "byte_at",  "concat", "clone",  "to_int32",
-    "to_int64",  "to_uint64", "to_float64", "pop",    "is_some", "is_none",
-    "is_ok",     "is_error", "ok_or",    "map_error", "name",  "raw",     "split",
-    "join",      "contains", "starts_with", "ends_with", "find", "trim",
-    "insert",    "remove_at", "clear",   "index_of", "add",    "contains_key", "remove",
-    "keys"};
-
 ParamSig param(std::string name, Type type) {
     ParamSig out;
     out.name = std::move(name);
@@ -118,6 +108,13 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
     }
     if (name == "to_uint64") {
         return method(BuiltinOp::string_to_uint64, receiver, option_of(make_type(TypeTag::uint64)));
+    }
+    if (name == "to_int256") {
+        return method(BuiltinOp::string_to_int256, receiver, option_of(make_type(TypeTag::int256)));
+    }
+    if (name == "to_uint256") {
+        return method(BuiltinOp::string_to_uint256, receiver,
+                      option_of(make_type(TypeTag::uint256)));
     }
     if (name == "to_float64") {
         return method(BuiltinOp::string_to_float64, receiver,
@@ -255,96 +252,8 @@ std::string name_list(const std::vector<ParamSig>& params) {
 }
 
 // ---------------------------------------------------------------------------
-// §4.6 tables.
-
-std::optional<BuiltinFunction> builtin_function(std::string_view name) {
-    const auto make = [](BuiltinOp op, std::vector<std::string> params, EffectSet effects,
-                         bool generic) {
-        BuiltinFunction out;
-        out.op = op;
-        out.params = std::move(params);
-        out.effects = effects;
-        out.integer_generic = generic;
-        return out;
-    };
-    struct Generic {
-        std::string_view name;
-        BuiltinOp op;
-        bool binary;
-    };
-    constexpr std::array<Generic, 10> generics{{
-        {"checked_add", BuiltinOp::checked_add, true},
-        {"checked_sub", BuiltinOp::checked_sub, true},
-        {"checked_mul", BuiltinOp::checked_mul, true},
-        {"checked_div", BuiltinOp::checked_div, true},
-        {"checked_rem", BuiltinOp::checked_rem, true},
-        {"checked_neg", BuiltinOp::checked_neg, false},
-        {"wrapping_add", BuiltinOp::wrapping_add, true},
-        {"wrapping_sub", BuiltinOp::wrapping_sub, true},
-        {"wrapping_mul", BuiltinOp::wrapping_mul, true},
-        {"wrapping_neg", BuiltinOp::wrapping_neg, false},
-    }};
-    for (const Generic& row : generics) {
-        if (row.name == name) {
-            return make(row.op, row.binary ? std::vector<std::string>{"a", "b"}
-                                           : std::vector<std::string>{"a"},
-                        0, true);
-        }
-    }
-    if (name == "print") {
-        return make(BuiltinOp::print, {"text"}, bit(Effect::io_stdout), false);
-    }
-    if (name == "print_error") {
-        return make(BuiltinOp::print_error, {"text"}, bit(Effect::io_stderr), false);
-    }
-    if (name == "read_text_file") {
-        return make(BuiltinOp::read_text_file, {"path"}, bit(Effect::io_fs), false);
-    }
-    if (name == "write_text_file") {
-        return make(BuiltinOp::write_text_file, {"path", "text"}, bit(Effect::io_fs), false);
-    }
-    if (name == "args") {
-        return make(BuiltinOp::args, {}, bit(Effect::process), false);
-    }
-    if (name == "read_stdin") {
-        return make(BuiltinOp::read_stdin, {}, bit(Effect::process), false);
-    }
-    if (name == "panic") {
-        return make(BuiltinOp::panic, {"message"}, 0, false);
-    }
-    if (name == "exit") {
-        return make(BuiltinOp::exit, {"code"}, bit(Effect::process), false);
-    }
-    if (name == "is_ascii_digit") return make(BuiltinOp::is_ascii_digit, {"byte"}, 0, false);
-    if (name == "is_ascii_letter") return make(BuiltinOp::is_ascii_letter, {"byte"}, 0, false);
-    if (name == "is_ascii_space") return make(BuiltinOp::is_ascii_space, {"byte"}, 0, false);
-    return std::nullopt;
-}
-
-bool is_builtin_method_name(std::string_view name) {
-    for (const std::string_view entry : method_list) {
-        if (entry == name) {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::optional<Effect> parse_effect(std::string_view name) {
-    if (name == "io.stdout") {
-        return Effect::io_stdout;
-    }
-    if (name == "io.stderr") {
-        return Effect::io_stderr;
-    }
-    if (name == "io.fs") {
-        return Effect::io_fs;
-    }
-    if (name == "process") {
-        return Effect::process;
-    }
-    return std::nullopt;
-}
+// §4.6 methods. The tables (builtin_function, the method names, parse_effect) are
+// in typecheck_tables.cpp.
 
 std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiver,
                                    std::string_view name) {
@@ -371,16 +280,6 @@ std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiv
         }
     }
     return std::nullopt;
-}
-
-std::vector<std::string> method_names(const TypedProgram& typed, const Type& receiver) {
-    std::vector<std::string> out;
-    for (const std::string_view name : method_list) {
-        if (method_on(typed, receiver, name)) {
-            out.emplace_back(name);
-        }
-    }
-    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -523,7 +422,8 @@ Type Checker::generic_integer_call(const ast::CallExpr& n, const ast::Expr& e,
         integer = expr(*n.args[chosen].value, nullptr);
         if (!is_error(integer) && !is_integer(integer)) {
             report("AZ-E0301",
-                   "type mismatch: expected an integer type (`Int32`, `Int64` or `UInt64`), found `" +
+                   "type mismatch: expected an integer type (`Int32`, `Int64`, `UInt64`, "
+                   "`Int256` or `UInt256`), found `" +
                        type_text(integer) + "`",
                    n.args[chosen].value->span);
             integer = error_;
@@ -706,22 +606,29 @@ Type Checker::static_call(const ast::StaticCallExpr& n, const ast::Expr& e) {
         return error_;
     }
     const BuiltinOp op = signature->op;
-    if (op == BuiltinOp::checked_from || op == BuiltinOp::round_from) {
+    // The argument's own type decides (§5.2 gives it no expected type) where several
+    // are accepted: checked_from, round_from and Int256.from.
+    const bool own_type = op == BuiltinOp::checked_from || op == BuiltinOp::round_from ||
+                          (op == BuiltinOp::wide_from && type.tag == TypeTag::int256);
+    if (own_type) {
         if (!check_arg_shape(n.args, signature->params, e, n.method.name)) {
             check_arg_values(n.args, {}, false, no_skip);
         } else {
             const Type found = expr_ptr(n.args.front().value, nullptr);
-            const bool accepted =
-                op == BuiltinOp::checked_from
-                    ? (is_integer(found) || found.tag == TypeTag::float64) && !identical(found, type)
-                    : found.tag == TypeTag::int64 || found.tag == TypeTag::uint64;
+            const TypeTag tag = found.tag;
+            bool accepted = tag == TypeTag::int32 || tag == TypeTag::int64 || tag == TypeTag::uint64;
+            std::string expected = "`Int32`, `Int64` or `UInt64`";
+            if (op == BuiltinOp::checked_from) {
+                accepted = (is_integer(found) || tag == TypeTag::float64) && !identical(found, type);
+                expected = "another integer type or `Float64`";
+            } else if (op == BuiltinOp::round_from) {
+                accepted = tag == TypeTag::int64 || tag == TypeTag::uint64 ||
+                           tag == TypeTag::int256 || tag == TypeTag::uint256;
+                expected = "`Int64`, `UInt64`, `Int256` or `UInt256`";
+            }
             if (!is_error(found) && !accepted) {
                 report("AZ-E0301",
-                       std::string("type mismatch: expected ") +
-                           (op == BuiltinOp::checked_from
-                                ? "another integer type or `Float64`"
-                                : "`Int64` or `UInt64`") +
-                           ", found `" + type_text(found) + "`",
+                       "type mismatch: expected " + expected + ", found `" + type_text(found) + "`",
                        n.args.front().span);
             }
             signature->params.front().type = found;
@@ -744,6 +651,14 @@ std::optional<Signature> Checker::static_signature(const ast::StaticCallExpr& n,
         if (type.tag == TypeTag::int64 || type.tag == TypeTag::float64) {
             out.op = type.tag == TypeTag::int64 ? BuiltinOp::int64_from : BuiltinOp::float64_from;
             out.params.push_back(param("x", make_type(TypeTag::int32)));
+            return out;
+        }
+        // INT-2: Int256.from(x) from Int32, Int64 or UInt64 (static_call reads x's own
+        // type), UInt256.from(x: UInt64); both lossless.
+        if (type.tag == TypeTag::int256 || type.tag == TypeTag::uint256) {
+            out.op = BuiltinOp::wide_from;
+            out.params.push_back(
+                param("x", type.tag == TypeTag::int256 ? error_ : make_type(TypeTag::uint64)));
             return out;
         }
         if (const Type* base = out_.semantic_base(type)) {

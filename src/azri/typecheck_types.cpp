@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -10,6 +12,7 @@
 #include <vector>
 
 #include "azri/typecheck_internal.hpp"
+#include "azri/wide_int.hpp"
 
 // Type values, identity and capabilities (reference §4.1-§4.3), type
 // expressions (AZ-E0317), literal typing (§1.4) and assignability (§4.2,
@@ -24,10 +27,12 @@ struct TagRow {
     std::size_t arity;
 };
 
-constexpr std::array<TagRow, 17> builtin_types{{
+constexpr std::array<TagRow, 19> builtin_types{{
     {TypeTag::int32, "Int32", 0},
     {TypeTag::int64, "Int64", 0},
     {TypeTag::uint64, "UInt64", 0},
+    {TypeTag::int256, "Int256", 0},
+    {TypeTag::uint256, "UInt256", 0},
     {TypeTag::float64, "Float64", 0},
     {TypeTag::boolean, "Bool", 0},
     {TypeTag::string, "String", 0},
@@ -63,6 +68,8 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
     case TypeTag::int32:
     case TypeTag::int64:
     case TypeTag::uint64:
+    case TypeTag::int256:   // Copy and `==` as the 64-bit integers (§4.3)
+    case TypeTag::uint256:
     case TypeTag::float64:
     case TypeTag::boolean:
     case TypeTag::unit:
@@ -111,14 +118,17 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
 }
 
 // C3: a dictionary key type other than a semantic one: `Int32`, `Int64`,
-// `UInt64`, `String`, `Bool` or a payload-less enum (`ExitCode` and `IoError`
-// included). The error type passes, so a reported error never causes a second one.
+// `UInt64`, `Int256`, `UInt256`, `String`, `Bool` or a payload-less enum (`ExitCode`
+// and `IoError` included). The error type passes, so a reported error never causes a
+// second one.
 bool hashable_key(const Type& type) {
     switch (type.tag) {
     case TypeTag::error:
     case TypeTag::int32:
     case TypeTag::int64:
     case TypeTag::uint64:
+    case TypeTag::int256:
+    case TypeTag::uint256:
     case TypeTag::string:
     case TypeTag::boolean:
     case TypeTag::exit_code:
@@ -164,7 +174,8 @@ bool identical(const Type& a, const Type& b) {
 
 bool is_integer(const Type& type) {
     return type.tag == TypeTag::int32 || type.tag == TypeTag::int64 ||
-           type.tag == TypeTag::uint64;
+           type.tag == TypeTag::uint64 || type.tag == TypeTag::int256 ||
+           type.tag == TypeTag::uint256;
 }
 
 bool is_handle(const Type& type) {
@@ -311,43 +322,36 @@ std::size_t builtin_arity(TypeTag tag) {
 
 IntText parse_int_text(std::string_view text) {
     IntText out;
-    std::uint64_t base = 10;
-    std::size_t at = 0;
+    unsigned base = 10;
     if (text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'b')) {
         base = text[1] == 'x' ? 16 : 2;
-        at = 2;
+        text.remove_prefix(2);
         out.decimal = false;
     }
-    std::uint64_t value = 0;
-    for (; at < text.size(); ++at) {
-        const char c = text[at];
-        std::uint64_t digit = 0;
-        if (c >= '0' && c <= '9') {
-            digit = static_cast<std::uint64_t>(c - '0');
-        } else if (c >= 'a' && c <= 'f') {
-            digit = static_cast<std::uint64_t>(c - 'a' + 10);
-        } else if (c >= 'A' && c <= 'F') {
-            digit = static_cast<std::uint64_t>(c - 'A' + 10);
-        } else {
-            return out;
-        }
-        if (digit >= base || value > (std::numeric_limits<std::uint64_t>::max() - digit) / base) {
-            return out;
-        }
-        value = value * base + digit;
+    if (const std::optional<wide::UInt256> value = wide::parse_uint256_digits(text, base)) {
+        out.valid = true;
+        std::copy_n(value->limb, 4, out.magnitude.begin());
     }
-    out.valid = true;
-    out.magnitude = value;
     return out;
 }
 
-bool int_fits(const Type& type, std::uint64_t magnitude, bool negative) {
+bool int_fits(const Type& type, const std::array<std::uint64_t, 4>& magnitude, bool negative) {
+    const bool small = (magnitude[1] | magnitude[2] | magnitude[3]) == 0;
+    const std::uint64_t low = magnitude[0];
     switch (type.tag) {
     case TypeTag::int32:
-        return negative ? magnitude <= 2147483648ULL : magnitude <= 2147483647ULL;
+        return small && (negative ? low <= 2147483648ULL : low <= 2147483647ULL);
     case TypeTag::int64:
-        return negative ? magnitude <= 9223372036854775808ULL : magnitude <= 9223372036854775807ULL;
+        return small && (negative ? low <= 9223372036854775808ULL : low <= 9223372036854775807ULL);
     case TypeTag::uint64:
+        return small && !negative;
+    case TypeTag::int256: {
+        // Below 2^255, or exactly 2^255 when negative: -2^255 is MIN.
+        const std::uint64_t sign = std::uint64_t{1} << 63;
+        const bool exactly_min = magnitude[3] == sign && (magnitude[0] | magnitude[1] | magnitude[2]) == 0;
+        return (magnitude[3] & sign) == 0 || (negative && exactly_min);
+    }
+    case TypeTag::uint256:
         return !negative;
     default:
         return false;
@@ -446,8 +450,8 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
     if (type.tag == TypeTag::dictionary && !key_ok(args.front())) {
         report("AZ-E0317",
                "broken type-argument rule: the key of `Dictionary<K, V>` is `Int32`, `Int64`, "
-               "`UInt64`, `String`, `Bool`, a payload-less enum or a semantic type over one of "
-               "those, found `" +
+               "`UInt64`, `Int256`, `UInt256`, `String`, `Bool`, a payload-less enum or a "
+               "semantic type over one of those, found `" +
                    type_text(args.front()) + "`",
                type_expr.args.front().span);
         return error_;
@@ -535,8 +539,15 @@ Type Checker::int_literal(const ast::Expr& literal, const ast::Expr& whole, bool
                    whole.span);
             return *hint;
         }
+        // Two's complement over 256 bits; `bits` is its low 64, as before INT-2.
+        wide::UInt256 bits{{value.magnitude[0], value.magnitude[1], value.magnitude[2],
+                            value.magnitude[3]}};
+        if (negative) {
+            bits = wide::detail::negate(bits);
+        }
         Constant constant;
-        constant.bits = negative ? ~value.magnitude + 1 : value.magnitude;
+        std::copy_n(bits.limb, 4, constant.wide.begin());
+        constant.bits = bits.limb[0];
         out_.constants[&whole] = constant;
     }
     return *hint;
@@ -572,8 +583,15 @@ void Checker::mismatch(const ast::Expr& value, const Type& found, const Type& ex
     } else if (!std::holds_alternative<ast::TryExpr>(value.node)) {
         std::string wrapper;
         const Type* base = out_.semantic_base(expected);
+        // The lossless `from`s: Int64 and Float64 from Int32, Int256 from Int32, Int64
+        // and UInt64, UInt256 from UInt64 (§4.6).
+        const bool narrow = found.tag == TypeTag::int32 || found.tag == TypeTag::int64 ||
+                            found.tag == TypeTag::uint64;
         if (found.tag == TypeTag::int32 &&
             (expected.tag == TypeTag::int64 || expected.tag == TypeTag::float64)) {
+            wrapper = expected.name;
+        } else if ((expected.tag == TypeTag::int256 && narrow) ||
+                   (expected.tag == TypeTag::uint256 && found.tag == TypeTag::uint64)) {
             wrapper = expected.name;
         } else if (base != nullptr && identical(*base, found)) {
             wrapper = expected.name;

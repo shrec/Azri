@@ -409,11 +409,13 @@ void Machine::place_op(const ir::Instruction& in) {
     }
 }
 
-// The run loop dispatches the binary operators itself; this is the same code.
+// The run loop dispatches the binary operators itself; this is the same code. A unary
+// operand is handed over (moved), so an unshared Int256 or UInt256 takes -x or ~x in
+// its own cell (wide_unary).
 void Machine::operator_op(const ir::Instruction& in) {
     if (in.op == Op::neg || in.op == Op::bit_not || in.op == Op::logic_not) {
-        const Value operand = pop();
-        return push(vm_detail::apply_unary(in, operand));
+        Value operand = pop();
+        return push(vm_detail::apply_unary(in, std::move(operand)));
     }
     switch (in.op) {
         case Op::eq:

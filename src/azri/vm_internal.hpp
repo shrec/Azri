@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <new>
@@ -224,6 +225,7 @@ struct FunctionInfo {
         case Builtin::to_string:
         case Builtin::int64_from_int32:
         case Builtin::float64_from_int32:
+        case Builtin::wide_from:
         case Builtin::checked_from:
         case Builtin::round_from:
         case Builtin::checked_neg:
@@ -483,11 +485,13 @@ private:
     [[gnu::noinline]] void destroy(Frame& frame, std::uint32_t slot);
     [[gnu::noinline]] void destroy_from(Frame& frame, std::size_t first);
 
-    // [l, r] -> [l OP r] for the arithmetic and bitwise operators.
+    // [l, r] -> [l OP r] for the arithmetic and bitwise operators. l is handed over
+    // (moved, no count change), so an Int256 or UInt256 temporary's own cell takes the
+    // result (wide_binary).
     void binary(const ir::Instruction& in) {
         const Value right = pop();
-        const Value left = pop();
-        push(apply_binary(in, left, right));
+        Value left = pop();
+        push(apply_binary(in, std::move(left), right));
     }
 
     // [l, r] -> [l CMP r] for eq, ne, lt, le, gt and ge.
@@ -558,6 +562,10 @@ private:
     // so a warm enter finds them with one load (decoded).
     std::vector<std::vector<Decoded>> decoded_;
     std::vector<FunctionInfo> info_;
+    // The Int256 and UInt256 constants of the decoded functions (INT-2,
+    // bind_wide_constants): one Value per such push_int, kept for the run, which its
+    // kPushWide slot copies. Bound: the wide literals of the functions the run entered.
+    std::deque<Value> constants_;
     // The live call stack (VM-15), explicit, never the C++ stack: top_ is the live frame
     // and each frame's caller the one below it, down to root_, which is never live (the
     // caller of the entry frame); depth_ live frames (report() and AZ-P0009 read it).

@@ -205,6 +205,12 @@ Instruction push_uint(std::uint64_t value) {
     return in;
 }
 
+Instruction push_wide(Num num, std::string decimal) {
+    Instruction in = make_num(Op::push_int, num);
+    in.text = std::move(decimal);
+    return in;
+}
+
 Instruction push_float(double value) {
     Instruction in = make_num(Op::push_float, Num::float64);
     in.real = value;

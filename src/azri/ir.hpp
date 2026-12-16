@@ -14,8 +14,9 @@
 // or AST header.
 //
 // Runtime representation (reference §4.1, §4.4):
-// - Int32 and Int64 are signed integers, UInt64 is unsigned, Float64 is IEEE
-//   754 binary64; Bool, String (UTF-8 bytes) and Unit are plain values.
+// - Int32, Int64 and Int256 are signed (two's complement) integers, UInt64 and
+//   UInt256 unsigned, Float64 is IEEE 754 binary64; Bool, String (UTF-8 bytes) and
+//   Unit are plain values.
 // - A struct is an aggregate with tag 0 and its fields in declaration order.
 // - An enum, Option, Result, ExitCode or IoError value is an aggregate whose tag
 //   is the variant index and whose items hold its zero or one payload.
@@ -53,6 +54,8 @@ enum class TypeKind : std::uint8_t {
     exit_code,
     io_error,
     dictionary,  // Dictionary<K, V>: args are K and V
+    int256,      // INT-2, last so a compiled image's earlier kinds keep their numbers
+    uint256,
 };
 
 struct Type {
@@ -77,7 +80,13 @@ inline constexpr std::uint32_t kIoInvalidUtf8Tag = 2;
 inline constexpr std::uint32_t kIoOtherTag = 3;
 
 // Numeric operand type of an arithmetic, comparison or constant instruction.
-enum class Num : std::uint8_t { int32, int64, uint64, float64 };
+// int256 and uint256 (INT-2) come last, so a compiled image's earlier nums keep
+// their numbers.
+enum class Num : std::uint8_t { int32, int64, uint64, float64, int256, uint256 };
+
+constexpr bool is_wide(Num num) {
+    return num == Num::int256 || num == Num::uint256;
+}
 
 // Bytecode operations. Stack effects are written [before] -> [after], top of
 // stack last. `a`, `b`, `num`, `builtin`, `targets` are Instruction fields. An
@@ -86,7 +95,9 @@ enum class Num : std::uint8_t { int32, int64, uint64, float64 };
 enum class Op : std::uint8_t {
     push_unit,    // [] -> [()]
     push_bool,    // [] -> [integer != 0]
-    push_int,     // [] -> [integer] as num int32/int64, or [natural] as uint64
+    push_int,     // [] -> [integer] as num int32/int64, or [natural] as uint64, or
+                  // as int256/uint256 the decimal `text` (-?[0-9]+), which the VM
+                  // turns into one constant cell when it decodes the function
     push_float,   // [] -> [real]
     push_string,  // [] -> [text]
     load_local,   // [] -> [copy of local a]
@@ -113,12 +124,12 @@ enum class Op : std::uint8_t {
     div,          // [l, r] -> [l / r]; integers AZ-P0002, AZ-P0001 (MIN / -1)
     rem,          // [l, r] -> [l % r]; AZ-P0002, AZ-P0001 (MIN % -1)
     neg,          // [x] -> [-x]; integers AZ-P0001 (-MIN)
-    bit_and,      // [l, r] -> [l & r], UInt64
-    bit_or,       // [l, r] -> [l | r], UInt64
-    bit_xor,      // [l, r] -> [l ^ r], UInt64
-    bit_not,      // [x] -> [~x], UInt64
-    shl,          // [l, r] -> [l << r], UInt64; AZ-P0008
-    shr,          // [l, r] -> [l >> r], UInt64, logical; AZ-P0008
+    bit_and,      // [l, r] -> [l & r], UInt64 or UInt256
+    bit_or,       // [l, r] -> [l | r], UInt64 or UInt256
+    bit_xor,      // [l, r] -> [l ^ r], UInt64 or UInt256
+    bit_not,      // [x] -> [~x], UInt64 or UInt256
+    shl,          // [l, r] -> [l << r], UInt64 or UInt256 (r of l's type); AZ-P0008
+    shr,          // [l, r] -> [l >> r], as shl, logical; AZ-P0008
     eq,           // [l, r] -> [l == r], deep (§4.2); NaN is unequal
     ne,           // [l, r] -> [l != r]
     lt,           // [l, r] -> [l < r]; integers, Float64, String (bytewise)
@@ -153,13 +164,15 @@ enum class Op : std::uint8_t {
 // Built-in operations of reference §4.6. A receiver may be passed as a value or
 // as an address; the mutating ones (vector_push, vector_pop, vector_insert, ...,
 // dictionary_add, ...) need an address. Every value-level built-in comes before
-// `print`: the VM runs `print` and the ones after it as host built-ins.
+// `print`: the VM runs `print` and the ones after it as host built-ins. The one
+// exception is wide_from (INT-2), appended last so that a compiled image keeps the
+// number of every earlier built-in; the VM runs it with the host built-ins.
 enum class Builtin : std::uint8_t {
     to_string,           // [integer, Float64 or Bool] -> [String]
     int64_from_int32,    // [Int32] -> [Int64]
     float64_from_int32,  // [Int32] -> [Float64]
     checked_from,        // [integer or Float64] -> [Option<num>]
-    round_from,          // [Int64 or UInt64] -> [Float64]
+    round_from,          // [Int64, UInt64, Int256 or UInt256] -> [Float64]
     checked_add,         // [a, b] -> [Option<I>]
     checked_sub,         // [a, b] -> [Option<I>]
     checked_mul,         // [a, b] -> [Option<I>]
@@ -178,7 +191,7 @@ enum class Builtin : std::uint8_t {
     string_byte_at,      // [s, index] -> [Int64]; AZ-P0003
     string_concat,       // [s, other] -> [String]
     string_clone,        // [s] -> [String]
-    string_to_int,       // [s] -> [Option<num>], num int32, int64 or uint64
+    string_to_int,       // [s] -> [Option<num>], num an integer type
     string_to_float64,   // [s] -> [Option<Float64>]
     string_split,        // [s, separator] -> [List<String>]; AZ-P0011
     string_contains,     // [s, part] -> [Bool]
@@ -223,20 +236,28 @@ enum class Builtin : std::uint8_t {
                          // flushing stdout and stderr; AZ-P0014 unless 0 <= code <= 255
     read_stdin,          // [] -> [Result<String, IoError>], the whole standard input with
                          // its bytes unchanged (RunHooks::read_stdin); Ok("") after the first call
+    wide_from,           // [Int32, Int64 or UInt64] -> [num], num int256 or uint256:
+                         // the lossless Int256.from and UInt256.from (INT-2)
 };
 
 // Enumerator counts, for tables indexed by Op or Builtin (VmFlow). They name the
 // last enumerator of each enum: keep that one last, or move the name here.
 // vm_flow.cpp static_asserts that every enumerator up to it has a name.
 inline constexpr std::size_t kOpCount = static_cast<std::size_t>(Op::expect) + 1;
-inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::read_stdin) + 1;
+inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::wide_from) + 1;
+
+// Instruction::b of a call_builtin of the numeric family (to_string to wrapping_neg):
+// kWideOperands when an operand or the result is an Int256 or UInt256, which the
+// lowering knows from the checker's types. The VM sends exactly those to vm_wide.cpp,
+// so a 64-bit one tests this field and never an operand's kind (INT-2).
+inline constexpr std::uint32_t kWideOperands = 1;
 
 struct Instruction {
     Op op = Op::push_unit;
     Num num = Num::int64;
     Builtin builtin = Builtin::to_string;
     std::uint32_t a = 0;  // slot, field, count, tag, jump target, function or enum
-    std::uint32_t b = 0;  // payload count of make_variant (0 or 1)
+    std::uint32_t b = 0;  // payload count of make_variant (0 or 1); kWideOperands
     std::int64_t integer = 0;
     std::uint64_t natural = 0;
     double real = 0.0;
@@ -327,6 +348,8 @@ Instruction make_variant(std::uint32_t tag, bool has_payload);
 Instruction make_branch(std::vector<std::uint32_t> targets);
 Instruction push_int(Num num, std::int64_t value);
 Instruction push_uint(std::uint64_t value);
+// push_int of an Int256 or UInt256 (`num`) constant, its decimal text in `text`.
+Instruction push_wide(Num num, std::string decimal);
 Instruction push_float(double value);
 Instruction push_bool(bool value);
 Instruction push_string(std::string value);

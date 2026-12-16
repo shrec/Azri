@@ -44,14 +44,15 @@ std::string doc_text(const std::string& file) {
 
 // Mirrors src/azri/resolve.cpp: builtin_type_names, reserved_type_names,
 // constructor_names, builtin_functions, keywords and reserved_words (`hole` is
-// one of its reserved words); and src/azri/typecheck_builtins.cpp: method_list
-// and the type-qualified operations of static_signature. A new built-in needs a
-// line in azri-compact.md and an entry here.
+// one of its reserved words); src/azri/typecheck_tables.cpp: method_list; and
+// src/azri/typecheck_builtins.cpp: the type-qualified operations of static_signature.
+// A new built-in needs a line in azri-compact.md and an entry here.
 const std::vector<std::string_view>& builtin_names() {
     static const std::vector<std::string_view> names{
         // built-in types
-        "Int32", "Int64", "UInt64", "Float64", "Bool", "String", "Unit", "Option", "Result",
-        "List", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError", "Dictionary",
+        "Int32", "Int64", "UInt64", "Int256", "UInt256", "Float64", "Bool", "String", "Unit",
+        "Option", "Result", "List", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError",
+        "Dictionary",
         // reserved type names and constructors
         "Weak", "Raw", "Mutex", "Some", "None", "Ok", "Error",
         // built-in functions
@@ -61,7 +62,8 @@ const std::vector<std::string_view>& builtin_names() {
         "is_ascii_space", "exit", "read_stdin",
         // methods
         "to_string", "length", "slice", "byte_at", "concat", "clone", "to_int32", "to_int64",
-        "to_uint64", "to_float64", "pop", "is_some", "is_none", "is_ok", "is_error",
+        "to_uint64", "to_int256", "to_uint256", "to_float64", "pop", "is_some", "is_none", "is_ok",
+        "is_error",
         "ok_or", "map_error", "name", "raw", "split", "join", "contains", "starts_with",
         "ends_with", "find", "trim", "insert", "remove_at", "clear", "index_of", "add",
         "contains_key", "remove", "keys",

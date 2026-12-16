@@ -82,6 +82,44 @@ Builtin plain_builtin(BuiltinOp op) {
     internal_error("a built-in operation without a plain instruction");
 }
 
+bool wide_type(const Type& type) {
+    return type.tag == TypeTag::int256 || type.tag == TypeTag::uint256;
+}
+
+// ir::kWideOperands or 0 for a numeric built-in (to_string to wrapping_neg): whether an
+// operand or the result is an Int256 or UInt256, read off the checker's types once so
+// that the VM never tests an operand's kind for it (INT-2). checked_*, wrapping_*,
+// round_from and checked_from carry the operand's own type as their first parameter,
+// to_string as its receiver.
+std::uint32_t wide_operands(const Signature& signature) {
+    bool wide = false;
+    switch (signature.op) {
+        case BuiltinOp::to_string:
+            wide = wide_type(signature.receiver);
+            break;
+        case BuiltinOp::checked_from:
+        case BuiltinOp::round_from:
+        case BuiltinOp::checked_add:
+        case BuiltinOp::checked_sub:
+        case BuiltinOp::checked_mul:
+        case BuiltinOp::checked_div:
+        case BuiltinOp::checked_rem:
+        case BuiltinOp::checked_neg:
+        case BuiltinOp::wrapping_add:
+        case BuiltinOp::wrapping_sub:
+        case BuiltinOp::wrapping_mul:
+        case BuiltinOp::wrapping_neg:
+            wide = !signature.params.empty() && wide_type(signature.params.front().type);
+            break;
+        default:
+            break;
+    }
+    if (signature.op == BuiltinOp::checked_from) {
+        wide = wide || wide_type(signature.result.args.at(0));  // Option<target>
+    }
+    return wide ? ir::kWideOperands : 0;
+}
+
 }  // namespace
 
 void FunctionLowerer::arguments(const std::vector<ast::Arg>& args) {
@@ -196,10 +234,13 @@ void FunctionLowerer::expr_node(const ast::TryExpr& node, const ast::Expr& expr)
 
 void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr) {
     switch (signature.op) {
-        case BuiltinOp::checked_from:
-            emit(ir::make_builtin(Builtin::checked_from, num_of(signature.result.args.at(0)),
-                                  expr.span));
+        case BuiltinOp::checked_from: {
+            ir::Instruction instruction = ir::make_builtin(
+                Builtin::checked_from, num_of(signature.result.args.at(0)), expr.span);
+            instruction.b = wide_operands(signature);
+            emit(std::move(instruction));
             return;
+        }
         case BuiltinOp::string_to_int32:
             emit(ir::make_builtin(Builtin::string_to_int, ir::Num::int32, expr.span));
             return;
@@ -209,15 +250,27 @@ void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr)
         case BuiltinOp::string_to_uint64:
             emit(ir::make_builtin(Builtin::string_to_int, ir::Num::uint64, expr.span));
             return;
+        case BuiltinOp::string_to_int256:
+            emit(ir::make_builtin(Builtin::string_to_int, ir::Num::int256, expr.span));
+            return;
+        case BuiltinOp::string_to_uint256:
+            emit(ir::make_builtin(Builtin::string_to_int, ir::Num::uint256, expr.span));
+            return;
+        case BuiltinOp::wide_from:  // Int256.from, UInt256.from: num is the result's
+            emit(ir::make_builtin(Builtin::wide_from, num_of(signature.result), expr.span));
+            return;
         case BuiltinOp::enum_name: {
             ir::Instruction instruction = ir::make_builtin(Builtin::enum_name, expr.span);
             instruction.a = cx_.enum_decl(signature.receiver);
             emit(std::move(instruction));
             return;
         }
-        default:
-            emit(ir::make_builtin(plain_builtin(signature.op), expr.span));
+        default: {
+            ir::Instruction instruction = ir::make_builtin(plain_builtin(signature.op), expr.span);
+            instruction.b = wide_operands(signature);
+            emit(std::move(instruction));
             return;
+        }
     }
 }
 

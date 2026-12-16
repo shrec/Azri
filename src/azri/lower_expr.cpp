@@ -1,8 +1,10 @@
 #include <cstdint>
+#include <string>
 #include <variant>
 
 #include "azri/lower.hpp"
 #include "azri/lower_internal.hpp"
+#include "azri/wide_int.hpp"
 
 // Values and places (reference §2, §4.4, §6.1, §6.2). A place read by value is
 // copied; `ref`/`mut` push its address, and handles dereference one level
@@ -125,7 +127,9 @@ void FunctionLowerer::spill(const ast::Expr& expr) {
     emit(ir::make_operand(Op::addr_local, slot));
 }
 
-// An INT or FLOAT literal, or a negative INT constant (§1.4).
+// An INT or FLOAT literal, or a negative INT constant (§1.4). An Int256 or UInt256
+// constant goes into the ir as its decimal text, exact in a compiled image; the VM
+// builds its cell once, when it decodes the function (vm_wide.cpp bind_wide_constants).
 void FunctionLowerer::constant(const ast::Expr& expr) {
     const auto found = cx_.typed.constants.find(&expr);
     if (found == cx_.typed.constants.end()) {
@@ -141,6 +145,16 @@ void FunctionLowerer::constant(const ast::Expr& expr) {
         case ir::Num::uint64:
             emit(ir::push_uint(known.bits));
             return;
+        case ir::Num::int256: {
+            const wide::Int256 value{{known.wide[0], known.wide[1], known.wide[2], known.wide[3]}};
+            emit(ir::push_wide(num, std::string(wide::to_string(value).view())));
+            return;
+        }
+        case ir::Num::uint256: {
+            const wide::UInt256 value{{known.wide[0], known.wide[1], known.wide[2], known.wide[3]}};
+            emit(ir::push_wide(num, std::string(wide::to_string(value).view())));
+            return;
+        }
         case ir::Num::float64:
             emit(ir::push_float(known.real));
             return;

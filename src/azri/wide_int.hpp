@@ -515,6 +515,10 @@ namespace detail {
 // it is malformed or out of range.
 [[nodiscard]] std::optional<UInt256> parse_uint256(std::string_view text) noexcept;
 [[nodiscard]] std::optional<Int256> parse_int256(std::string_view text) noexcept;
+// The digits of an INT literal without its prefix (reference §1.4): base 10, 16 (0-9,
+// a-f, A-F) or 2, at least one; std::nullopt when malformed or 2^256 or more.
+[[nodiscard]] std::optional<UInt256> parse_uint256_digits(std::string_view digits,
+                                                          unsigned base) noexcept;
 
 // The nearest Float64, ties to even (Float64.round_from).
 [[nodiscard]] double to_double(UInt256 a) noexcept;

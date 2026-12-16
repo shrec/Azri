@@ -151,7 +151,8 @@ constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
 
 // The host built-ins, `print` and the ones after it (Machine::step sends them here;
 // moved from vm.cpp in VM-10 to keep it within the size limit). They take their
-// operands through Machine::pop and top, which stop at the frame's base.
+// operands through Machine::pop and top, which stop at the frame's base. wide_from
+// is value-level but last in ir::Builtin (image numbering), so it runs here too.
 void Machine::host_builtin(const ir::Instruction& in) {
     using ir::Builtin;
     switch (in.builtin) {
@@ -200,6 +201,10 @@ void Machine::host_builtin(const ir::Instruction& in) {
                 bytes = hooks_.read_stdin();
             }
             return push(stdin_result(std::move(bytes)));
+        }
+        case Builtin::wide_from: {  // Int256.from, UInt256.from (vm_wide.cpp)
+            const Value value = pop();
+            return push(wide_builtin(in, &value));
         }
         default:
             fault("not a host built-in");
