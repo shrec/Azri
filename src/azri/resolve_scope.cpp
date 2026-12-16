@@ -492,7 +492,10 @@ void Resolver::expr_node(const ast::VariantExpr& node, const ast::Expr& expr) {
 void Resolver::expr_node(const ast::StaticCallExpr& node, const ast::Expr&) {
     resolve_type(node.type);
     note_name(node.method, false);
-    check_static_op(node.method);
+    // STD-2: `from_list` is a type-qualified operation of `Bytes` alone.
+    if (node.method.name != "from_list" || node.type.name.name != "Bytes") {
+        check_static_op(node.method);
+    }
     walk_args(node.args);
 }
 

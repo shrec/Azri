@@ -42,12 +42,12 @@ Fix insertion_fix(std::string title, std::vector<std::pair<std::uint32_t, std::s
 // typecheck_builtins.cpp and typecheck_tables.cpp: the §4.6 tables.
 
 // A built-in function. The integer generics (checked_* and wrapping_*) type their
-// parameters from the first argument; every other one has `param_type` for each of
-// its parameters and returns `result`.
+// parameters from the first argument; every other one has `param_types`, one per
+// parameter, and returns `result`.
 struct BuiltinFunction {
     BuiltinOp op = BuiltinOp::none;
     std::vector<std::string> params;
-    TypeTag param_type = TypeTag::string;
+    std::vector<TypeTag> param_types;
     Type result;
     EffectSet effects = 0;
     bool integer_generic = false;  // checked_* and wrapping_*: (a: I, b: I)
@@ -174,6 +174,8 @@ private:
     bool operand_fits(const Type& type, ast::BinaryOp op) const;
     std::optional<Fix> negated_literal_fix(const ast::UnaryExpr& node) const;
     void converter_out_of_place(const ast::Expr& expr, const std::string& what);
+    // STD-2: AZ-E0303 at a `b[i]` of a `Bytes` used as a place (assigned, `ref`, `mut`).
+    void byte_place(const ast::Expr& index);
 
     // typecheck_builtins.cpp: calls, arguments, struct literals.
     Type user_call(const ast::CallExpr& node, const ast::Expr& expr, const ast::Item& function);

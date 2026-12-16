@@ -27,7 +27,7 @@ struct TagRow {
     std::size_t arity;
 };
 
-constexpr std::array<TagRow, 19> builtin_types{{
+constexpr std::array<TagRow, 20> builtin_types{{
     {TypeTag::int32, "Int32", 0},
     {TypeTag::int64, "Int64", 0},
     {TypeTag::uint64, "UInt64", 0},
@@ -47,6 +47,7 @@ constexpr std::array<TagRow, 19> builtin_types{{
     {TypeTag::shared, "Shared", 1},
     {TypeTag::ref, "Ref", 1},
     {TypeTag::mut, "Mut", 1},
+    {TypeTag::bytes, "Bytes", 0},  // STD-2
 }};
 
 enum class Capability : std::uint8_t { copy, equality };
@@ -77,6 +78,7 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
     case TypeTag::io_error:
         return true;
     case TypeTag::string:
+    case TypeTag::bytes:  // STD-2: as String, `==` and ordering bytewise, not copy
         return capability == Capability::equality;
     case TypeTag::option:
     case TypeTag::result:
@@ -118,7 +120,7 @@ bool capable(const TypedProgram& typed, const Type& type, Capability capability,
 }
 
 // C3: a dictionary key type other than a semantic one: `Int32`, `Int64`,
-// `UInt64`, `Int256`, `UInt256`, `String`, `Bool` or a payload-less enum (`ExitCode`
+// `UInt64`, `Int256`, `UInt256`, `String`, `Bytes`, `Bool` or a payload-less enum (`ExitCode`
 // and `IoError` included). The error type passes, so a reported error never causes a
 // second one.
 bool hashable_key(const Type& type) {
@@ -130,6 +132,7 @@ bool hashable_key(const Type& type) {
     case TypeTag::int256:
     case TypeTag::uint256:
     case TypeTag::string:
+    case TypeTag::bytes:  // STD-2
     case TypeTag::boolean:
     case TypeTag::exit_code:
     case TypeTag::io_error:
@@ -253,7 +256,7 @@ bool TypedProgram::has_equality(const Type& type) const {
 
 bool TypedProgram::is_orderable(const Type& type) {
     return is_integer(type) || type.tag == TypeTag::float64 || type.tag == TypeTag::string ||
-           type.tag == TypeTag::error;
+           type.tag == TypeTag::bytes || type.tag == TypeTag::error;
 }
 
 const Type* TypedProgram::semantic_base(const Type& type) const {
@@ -450,7 +453,7 @@ Type Checker::resolve_type_node(const ast::TypeExpr& type_expr) {
     if (type.tag == TypeTag::dictionary && !key_ok(args.front())) {
         report("AZ-E0317",
                "broken type-argument rule: the key of `Dictionary<K, V>` is `Int32`, `Int64`, "
-               "`UInt64`, `Int256`, `UInt256`, `String`, `Bool`, a payload-less enum or a "
+               "`UInt64`, `Int256`, `UInt256`, `String`, `Bytes`, `Bool`, a payload-less enum or a "
                "semantic type over one of those, found `" +
                    type_text(args.front()) + "`",
                type_expr.args.front().span);

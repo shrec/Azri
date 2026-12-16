@@ -415,15 +415,15 @@ bool is_char_boundary(const std::string& text, std::int64_t index) {
     return (byte & 0xC0U) != 0x80U;
 }
 
-// s.slice(start, end), bounds checked before anything changes. A receiver this
-// instruction owns alone (Value::text_alone, never an address) is cut in place;
-// otherwise the bytes are copied into a new cell, as before.
-Value slice(Value receiver, std::int64_t start, std::int64_t end, Span span) {
+// s.slice(start, end), bounds checked first (no UTF-8 boundary for a Bytes, ir::kRawBytes);
+// a receiver this instruction owns alone (Value::text_alone) is cut in place, else copied.
+Value slice(Value receiver, std::int64_t start, std::int64_t end, const ir::Instruction& in) {
     const std::string& text = view(receiver).text();
     const auto length = static_cast<std::int64_t>(text.size());
-    if (start < 0 || start > end || end > length || !is_char_boundary(text, start) ||
-        !is_char_boundary(text, end)) {
-        raise_panic(kSliceBounds, span);
+    const bool raw = in.b == ir::kRawBytes;
+    if (start < 0 || start > end || end > length ||
+        (!raw && (!is_char_boundary(text, start) || !is_char_boundary(text, end)))) {
+        raise_panic(kSliceBounds, in.span);
     }
     const auto from = static_cast<std::size_t>(start);
     const auto count = static_cast<std::size_t>(end - start);
@@ -553,7 +553,7 @@ Value string_builtin(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
         case Builtin::string_slice:
             return slice(std::move(operands[0]), operands[1].integer(), operands[2].integer(),
-                         in.span);
+                         in);
         case Builtin::string_byte_at:
             return byte_at(view(operands[0]).text(), operands[1].integer(), in.span);
         case Builtin::string_concat:

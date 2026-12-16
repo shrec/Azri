@@ -43,7 +43,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0212 | `entry main` in a module other than the root | none |
 | AZ-E0301 | type mismatch: expected and found types differ | `ref `, lossless `from`, or semantic `S.from` (§5.2), written `S.from(x: v)` |
 | AZ-E0302 | non-`Bool` condition or logic operand | none |
-| AZ-E0303 | operator or method not defined for the operand type; never used for logic operands (AZ-E0302) or for equality and ordering (AZ-E0304, AZ-E0318) | for `-L.m(...)` with a literal `L` (§1.4): `(-L).m(...)`; otherwise none |
+| AZ-E0303 | operator or method not defined for the operand type, `b[i]` of a `Bytes` used as a place (assigned, `ref`, `mut`) included; never used for logic operands (AZ-E0302) or for equality and ordering (AZ-E0304, AZ-E0318) | for `-L.m(...)` with a literal `L` (§1.4): `(-L).m(...)`; otherwise none |
 | AZ-E0304 | `==`, `!=` or an ordering between different types | none |
 | AZ-E0305 | literal out of range for its type | none |
 | AZ-E0306 | type of a literal or constructor cannot be determined | none |
@@ -97,13 +97,13 @@ AZ-W0002 [proposal, spec §12.2] is not found by the check of one source file: t
 
 | Code | Meaning |
 |---|---|
-| AZ-P0001 | integer overflow |
+| AZ-P0001 | integer overflow; also `b.push(byte: n)` on a `Bytes` with `n` outside 0..255 |
 | AZ-P0002 | integer division or remainder by zero |
-| AZ-P0003 | list index or string byte index out of bounds |
+| AZ-P0003 | list index, string byte index or `Bytes` index `b[i]` out of bounds |
 | AZ-P0004 | `requires` violated |
 | AZ-P0005 | `ensures` violated |
 | AZ-P0006 | explicit `panic(message)` |
-| AZ-P0007 | invalid string slice bounds |
+| AZ-P0007 | invalid string or `Bytes` slice bounds |
 | AZ-P0008 | shift amount of 64 or more |
 | AZ-P0009 | call depth limit exceeded |
 | AZ-P0010 | step limit exceeded |

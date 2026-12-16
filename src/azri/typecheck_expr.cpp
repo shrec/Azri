@@ -294,6 +294,14 @@ Type Checker::node(const ast::IndexExpr& n, const ast::Expr& e, const Type*) {
     if (is_error(base)) {
         return error_;
     }
+    if (target.tag == TypeTag::bytes) {
+        // STD-2: `b[i]` reads the byte at `i` as an Int64 0..255; no place (byte_place).
+        if (derefs) {
+            out_.index_derefs.insert(&e);
+        }
+        out_.byte_indexes.insert(&e);
+        return make_type(TypeTag::int64);
+    }
     if ((target.tag != TypeTag::vector && target.tag != TypeTag::dictionary) ||
         target.args.empty()) {
         report("AZ-E0303",
@@ -308,6 +316,15 @@ Type Checker::node(const ast::IndexExpr& n, const ast::Expr& e, const Type*) {
     return target.args.back();
 }
 
+// STD-2: a byte of a `Bytes` is read, never written or borrowed, so `b[i] = v`, `ref b[i]`
+// and `mut b[i]` are AZ-E0303, the code indexing a String gets; `push` appends a byte.
+void Checker::byte_place(const ast::Expr& index) {
+    report("AZ-E0303",
+           "operator or method not defined for the operand type: indexing `Bytes` as a place; "
+           "`b[i]` only reads a byte",
+           index.span);
+}
+
 // §5.6: `ref place` is `Ref<T>`, `mut place` is `Mut<T>`; on a whole `Ref<U>` or
 // `Mut<U>` variable they reborrow its `U`.
 Type Checker::node(const ast::PlaceOpExpr& n, const ast::Expr&, const Type* hint) {
@@ -320,6 +337,10 @@ Type Checker::node(const ast::PlaceOpExpr& n, const ast::Expr&, const Type* hint
     }
     const Type operand = expr(*n.operand, place ? nullptr : &error_);
     if (is_error(operand)) {
+        return error_;
+    }
+    if (out_.byte_indexes.contains(n.operand.get())) {
+        byte_place(*n.operand);
         return error_;
     }
     Type inner = operand;

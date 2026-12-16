@@ -54,6 +54,19 @@ Builtin stdlib_builtin(BuiltinOp op) {
         case BuiltinOp::append_text_file: return Builtin::append_text_file;
         case BuiltinOp::create_dir: return Builtin::create_dir;
         case BuiltinOp::list_dir: return Builtin::list_dir;
+        // STD-2. `s.to_bytes()` is a copy of s's cell; the byte writes are the text ones,
+        // which never validate.
+        case BuiltinOp::bytes_push: return Builtin::bytes_push;
+        case BuiltinOp::bytes_from_list: return Builtin::bytes_from_list;
+        case BuiltinOp::bytes_to_list: return Builtin::bytes_to_list;
+        case BuiltinOp::bytes_to_utf8: return Builtin::bytes_to_utf8;
+        case BuiltinOp::string_to_bytes: return Builtin::string_clone;
+        case BuiltinOp::read_file_bytes: return Builtin::read_file_bytes;
+        case BuiltinOp::write_file_bytes: return Builtin::write_text_file;
+        case BuiltinOp::append_file_bytes: return Builtin::append_text_file;
+        case BuiltinOp::read_stdin_bytes: return Builtin::read_stdin_bytes;
+        case BuiltinOp::write_stdout: return Builtin::write_stdout;
+        case BuiltinOp::write_stderr: return Builtin::write_stderr;
         default: break;
     }
     internal_error("a built-in operation without a plain instruction");
@@ -310,9 +323,16 @@ void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr)
             emit(std::move(instruction));
             return;
         }
+        case BuiltinOp::bytes_empty:  // STD-2: `Bytes.empty()` is the empty string value
+            emit(ir::push_string(std::string()));
+            return;
         default: {
             ir::Instruction instruction = ir::make_builtin(plain_builtin(signature.op), expr.span);
             instruction.b = wide_operands(signature);
+            if (signature.op == BuiltinOp::string_slice &&
+                signature.receiver.tag == TypeTag::bytes) {
+                instruction.b = ir::kRawBytes;  // STD-2: a Bytes has no UTF-8 boundaries
+            }
             emit(std::move(instruction));
             return;
         }

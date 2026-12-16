@@ -223,6 +223,7 @@ struct FunctionInfo {
         case Builtin::read_stdin:
         case Builtin::now_unix_millis:
         case Builtin::monotonic_nanos:
+        case Builtin::read_stdin_bytes:
             return 0;
         case Builtin::float_sqrt:
         case Builtin::float_floor:
@@ -250,6 +251,12 @@ struct FunctionInfo {
         case Builtin::remove_file:
         case Builtin::create_dir:
         case Builtin::list_dir:
+        case Builtin::bytes_from_list:
+        case Builtin::bytes_to_list:
+        case Builtin::bytes_to_utf8:
+        case Builtin::read_file_bytes:
+        case Builtin::write_stdout:
+        case Builtin::write_stderr:
         case Builtin::to_string:
         case Builtin::int64_from_int32:
         case Builtin::float64_from_int32:
@@ -318,6 +325,7 @@ struct FunctionInfo {
         case Builtin::float_to_string_general:
         case Builtin::rename_file:
         case Builtin::append_text_file:
+        case Builtin::bytes_push:
             return 2;
         case Builtin::string_slice:
         case Builtin::vector_insert:

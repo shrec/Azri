@@ -33,8 +33,8 @@ if else while for in match return try requires ensures effects true false hole p
 - Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
-- Exactly the 31 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
-- No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`) follow a `.` only, so `let length: Int64 = text.length()` is legal.
+- Exactly the 37 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`, `read_file_bytes`, `write_file_bytes`, `append_file_bytes`, `read_stdin_bytes`, `write_stdout`, `write_stderr`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
+- No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`, and `from_list` of `Bytes` alone) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
 
@@ -240,7 +240,7 @@ The fix for AZ-E0401, AZ-E0402, AZ-E0404 and AZ-E0405 (two above are the spec's 
 
 ### 4.1 MVP types
 
-All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs and `IoError`.
+All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs, `Bytes` and `IoError`.
 
 | Type | Meaning |
 |---|---|
@@ -250,6 +250,7 @@ All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs and `IoError`.
 | `Float64` | IEEE 754 binary64 |
 | `Bool` | `true` or `false` |
 | `String` | immutable UTF-8 byte sequence |
+| `Bytes` | owned byte sequence of any bytes, no encoding; grows only by `push` |
 | `Unit` | single value `()` |
 | `Option<T>` | `Some(T)` or `None`; absence without null or sentinel |
 | `Result<T, E>` | `Ok(T)` or `Error(E)` |
@@ -263,12 +264,12 @@ All are [spec] except the `List<T>` and `Dictionary<K, V>` APIs and `IoError`.
 | `ExitCode` | built-in enum `{ Success, Failure }` |
 | `IoError` | built-in enum `{ NotFound, PermissionDenied, InvalidUtf8, Other }` |
 
-An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `Int256`, `UInt256`, `String`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `List`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
+An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is a struct type; `K` is `Int32`, `Int64`, `UInt64`, `Int256`, `UInt256`, `String`, `Bytes`, `Bool`, a payload-less enum or a semantic type over one. `Option`, `List`, `Own`, `Shared`, `Ref`, `Mut` take 1 type argument, `Result`, `Dictionary` 2. A wrong arity, unknown type or broken argument restriction is AZ-E0317.
 
 ### 4.2 Identity, assignability, equality
 
 - Types are identical when their names and type arguments are; user and semantic types are nominal: `type UserId = semantic UInt64` is distinct from `UInt64` and every other semantic type [spec]. A value is assignable to a place or parameter only of identical type, with no subtyping or numeric widening [spec] and no automatic `ref` or dereference at assignment, argument or return; else AZ-E0301.
-- `==`/`!=` operands have identical type [spec], else AZ-E0304. Equality and ordering (`<`, `<=`, `>`, `>=`; `String` bytewise lexicographic) need the §4.3 capability, else AZ-E0318. Struct and enum equality compares field by field, or variant then payload; dictionaries, keys and values in any order.
+- `==`/`!=` operands have identical type [spec], else AZ-E0304. Equality and ordering (`<`, `<=`, `>`, `>=`; `String` and `Bytes` bytewise lexicographic, bytes unsigned) need the §4.3 capability, else AZ-E0318. Struct and enum equality compares field by field, or variant then payload; dictionaries, keys and values in any order.
 
 ### 4.3 Capabilities
 
@@ -276,7 +277,7 @@ An enum variant has zero or one payload type; `T` in `Own<T>` and `Shared<T>` is
 |---|---|---|---|
 | integers, `Float64` | yes | yes | yes |
 | `Bool`, `Unit`, `ExitCode`, `IoError` | yes | yes | no |
-| `String` | no | yes | yes |
+| `String`, `Bytes` | no | yes | yes |
 | `Option<T>` / `Result<T, E>` | if all arguments are copy | if all arguments have `==` | no |
 | `List<T>`, `Dictionary<K, V>` | no | if `T`, `V` has `==` | no |
 | `Own<T>`, `Shared<T>`, `Mut<T>` | no | no | no |
@@ -330,6 +331,14 @@ effects: none
 | `s.contains(part: String)`, `s.starts_with(prefix: String)`, `s.ends_with(suffix: String)` | `Bool` | byte-wise; an empty argument gives `true` |
 | `s.find(part: String)` | `Option<Int64>` | byte index of the first occurrence; an empty `part` gives `Some(0)` |
 | `s.trim()` | `String` | without leading and trailing ASCII space, tab, CR and LF |
+| `s.to_bytes()` | `Bytes` | the UTF-8 bytes of `s` |
+| `Bytes.empty()`, `b.length()`, `b.clone()` | `Bytes`, `Int64`, `Bytes` | no bytes; byte count; copy |
+| `b[i]` | `Int64` | the byte at `i`, 0..255, only read: assigning it, `ref b[i]` and `mut b[i]` are AZ-E0303; panics AZ-P0003 unless 0 <= i < length |
+| `b.slice(start: Int64, end: Int64)`, `b.concat(other: Bytes)` | `Bytes` | as on `String`, but `slice` has no UTF-8 boundary rule: it panics AZ-P0007 unless 0 <= start <= end <= length |
+| `b.contains(part: Bytes)`, `b.starts_with(prefix: Bytes)`, `b.ends_with(suffix: Bytes)`, `b.find(part: Bytes)` | `Bool`, `Option<Int64>` | as on `String` |
+| `b.push(byte: Int64)` | `Unit` | mutating; appends the byte; panics AZ-P0001 unless 0 <= byte <= 255 |
+| `Bytes.from_list(items: List<Int64>)`, `b.to_list()` | `Option<Bytes>`, `List<Int64>` | `None` if an item is outside 0..255; one item 0..255 per byte |
+| `b.to_utf8()` | `Option<String>` | `Some` of the same bytes when they are UTF-8 (shortest forms, scalars only, as `read_text_file` checks), else `None`; no other `Bytes` operation or byte built-in checks UTF-8 |
 | `is_ascii_digit`, `is_ascii_letter`, `is_ascii_space` `(byte: Int64)` | `Bool` | `0`-`9`; `A`-`Z`, `a`-`z`; space, tab, CR, LF (as `trim`); any other value, even negative or above 255, is `false` |
 | `List<T>.empty()`, `v.length()` | `List<T>`, `Int64` | element count |
 | `v.add(item: T)`, `v.pop()` | `Unit`, `Option<T>` | mutating; `pop` removes the last element |
@@ -346,7 +355,7 @@ effects: none
 | `Own<T>.create(...)`, `Shared<T>.create(...)` | handle | §4.4 |
 | `p.clone()` on `Shared<T>` | `Shared<T>` | increments the count |
 | `S.from(x: B)`, `s.raw()` | `S`, `B` | §4.5 |
-| `print(text: String)` | `Unit` | `io.stdout`; writes `text` then LF |
+| `print(text: String)` | `Unit` | `io.stdout`; writes `text` then LF (`azri` puts stdout and stderr in binary mode on Windows: LF, never CRLF) |
 | `print_error(text: String)` | `Unit` | `io.stderr`; writes `text` then LF |
 | `read_text_file(path: String)` | `Result<String, IoError>` | `io.fs`; reads the whole file |
 | `write_text_file(path: String, text: String)` | `Result<Unit, IoError>` | `io.fs`; creates or truncates the file |
@@ -364,7 +373,11 @@ effects: none
 | `now_unix_millis()`, `monotonic_nanos()` | `Int64` | `process`; wall-clock milliseconds since 1970-01-01 UTC; nanoseconds of a steady clock from an unspecified start, never decreasing within a run |
 | `file_exists(path: String)` | `Bool` | `io.fs`; a file or directory is at `path` |
 | `remove_file(path: String)`, `rename_file(from: String, to: String)`, `append_text_file(path: String, text: String)`, `create_dir(path: String)` | `Result<Unit, IoError>` | `io.fs`; `remove_file` deletes a file (a directory is `Error(IoError.Other)`); `rename_file` moves `from` to `to`, replacing a file `to`; `append_text_file` writes `text` at the end, creating the file; `create_dir` makes one directory in an existing parent (an existing `path` is `Error(IoError.Other)`) |
-| `list_dir(path: String)` | `Result<List<String>, IoError>` | `io.fs`; the entry names, without `.` and `..`, sorted bytewise; a `path` that is no directory is `Error(IoError.Other)`, a name that is not UTF-8 `Error(IoError.InvalidUtf8)`. Every `io.fs` built-in: a missing path or parent is `Error(IoError.NotFound)`, denied access `Error(IoError.PermissionDenied)`, any other failure `Error(IoError.Other)`; none panics |
+| `list_dir(path: String)` | `Result<List<String>, IoError>` | `io.fs`; the entry names, without `.` and `..`, sorted bytewise; a `path` that is no directory is `Error(IoError.Other)`, a name that is not UTF-8 `Error(IoError.InvalidUtf8)`. Every `io.fs` built-in: a missing path or parent is `Error(IoError.NotFound)`, denied access `Error(IoError.PermissionDenied)`, a path holding NUL `Error(IoError.Other)` before any system call (`file_exists`: `false`), any other failure `Error(IoError.Other)`; none panics |
+| `read_file_bytes(path: String)` | `Result<Bytes, IoError>` | `io.fs`; `read_text_file` without the UTF-8 check |
+| `write_file_bytes(path: String, data: Bytes)`, `append_file_bytes(path: String, data: Bytes)` | `Result<Unit, IoError>` | `io.fs`; as `write_text_file` and `append_text_file`, the bytes exactly |
+| `read_stdin_bytes()` | `Bytes` | `process`; `read_stdin` without the UTF-8 check, and the same one read: the first call of either reads the input, every later one is empty; empty when the input is empty, closed or reading fails |
+| `write_stdout(data: Bytes)`, `write_stderr(data: Bytes)` | `Unit` | `io.stdout`, `io.stderr`; writes `data` exactly, no LF |
 
 ## 5. Static semantics
 

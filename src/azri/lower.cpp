@@ -280,6 +280,7 @@ ir::Type Context::ir_type(const Type& type) const {
         case TypeTag::float64: return ir::make_type(K::float64);
         case TypeTag::boolean: return ir::make_type(K::boolean);
         case TypeTag::string: return ir::make_type(K::string);
+        case TypeTag::bytes: return ir::make_type(K::string);  // STD-2: a String cell, any bytes
         case TypeTag::unit: return ir::make_type(K::unit);
         case TypeTag::exit_code: return ir::make_type(K::exit_code);
         case TypeTag::io_error: return ir::make_type(K::io_error);

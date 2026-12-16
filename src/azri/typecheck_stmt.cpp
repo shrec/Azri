@@ -190,6 +190,9 @@ void Checker::stmt_node(const ast::LetStmt& n, const ast::Stmt&) {
 
 void Checker::stmt_node(const ast::AssignStmt& n, const ast::Stmt&) {
     const Type target = expr_ptr(n.target, nullptr);
+    if (n.target && out_.byte_indexes.contains(n.target.get())) {
+        byte_place(*n.target);  // STD-2: `b[i] = v` on a Bytes is AZ-E0303
+    }
     check_value(n.value, target);
 }
 

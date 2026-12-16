@@ -16,7 +16,8 @@
 // Runtime representation (reference §4.1, §4.4):
 // - Int32, Int64 and Int256 are signed (two's complement) integers, UInt64 and
 //   UInt256 unsigned, Float64 is IEEE 754 binary64; Bool, String (UTF-8 bytes) and
-//   Unit are plain values.
+//   Unit are plain values. A Bytes (STD-2) is a string of any bytes: TypeKind::string,
+//   the checker alone tells it from a String.
 // - A struct is an aggregate with tag 0 and its fields in declaration order.
 // - An enum, Option, Result, ExitCode or IoError value is an aggregate whose tag
 //   is the variant index and whose items hold its zero or one payload.
@@ -277,19 +278,36 @@ enum class Builtin : std::uint8_t {
     append_text_file,    // [path, text] -> [Result<Unit, IoError>]
     create_dir,          // [path] -> [Result<Unit, IoError>]
     list_dir,            // [path] -> [Result<List<String>, IoError>], names sorted bytewise
+    // STD-2, appended after list_dir for the image numbering: Bytes, a String cell that
+    // may hold any bytes, and the byte I/O; host built-ins like STD-1's (vm_bytes.cpp,
+    // Machine::host_builtin). None validates UTF-8 but bytes_to_utf8.
+    bytes_push,          // [address of b, Int64 byte] -> [()]; AZ-P0001 outside 0..255
+    bytes_from_list,     // [List<Int64>] -> [Option<Bytes>], None if an item is outside 0..255
+    bytes_to_list,       // [b] -> [List<Int64>], one item 0..255 per byte
+    bytes_to_utf8,       // [b] -> [Option<String>], None unless b is UTF-8
+    read_file_bytes,     // [path] -> [Result<Bytes, IoError>]
+    read_stdin_bytes,    // [] -> [Bytes], read_stdin's one read; a failed read is empty
+    write_stdout,        // [data] -> [()], the bytes exactly to stdout, no LF
+    write_stderr,        // [data] -> [()], the bytes exactly to stderr, no LF
 };
 
 // Enumerator counts, for tables indexed by Op or Builtin (VmFlow). They name the
 // last enumerator of each enum: keep that one last, or move the name here.
 // vm_flow.cpp static_asserts that every enumerator up to it has a name.
 inline constexpr std::size_t kOpCount = static_cast<std::size_t>(Op::expect) + 1;
-inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::list_dir) + 1;
+inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::write_stderr) + 1;
 
 // Instruction::b of a call_builtin of the numeric family (to_string to wrapping_neg):
 // kWideOperands when an operand or the result is an Int256 or UInt256, which the
 // lowering knows from the checker's types. The VM sends exactly those to vm_wide.cpp,
 // so a 64-bit one tests this field and never an operand's kind (INT-2).
 inline constexpr std::uint32_t kWideOperands = 1;
+
+// Instruction::b of a string_slice whose receiver is a Bytes (STD-2): no UTF-8 boundary
+// check. Bytes reuse the String built-ins (length, slice, byte_at for `b[i]`, concat,
+// clone, contains, starts_with, ends_with, find), and write_text_file and
+// append_text_file, which never validate, write a Bytes as they write a String.
+inline constexpr std::uint32_t kRawBytes = 2;
 
 struct Instruction {
     Op op = Op::push_unit;

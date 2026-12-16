@@ -79,6 +79,14 @@ int serve(std::span<const std::string_view> args) {
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    // STD-2: write_stdout and write_stderr write their bytes exactly, so on Windows stdout
+    // and stderr are binary for every command, as `azri mcp` already needs stdout: print
+    // and print_error end a line with LF on every platform. _setmode fails only for a
+    // stream without a valid descriptor (closed), which has nothing to translate.
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+    (void)_setmode(_fileno(stderr), _O_BINARY);
+#endif
     std::vector<std::string_view> args;
     for (int i = 1; i < argc; ++i) {
         args.emplace_back(argv[i]);

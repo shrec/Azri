@@ -47,13 +47,17 @@ TEST_CASE("the full language reference azri-mvp.md stays within 60,000 bytes") {
 // of the 5 added lines, and the budget grows by the same 1,334 bytes. It was 20,090 until
 // OWN-7 (same-call value reads beside `mut x`, AZ-E0609): its §5.5 rule line grows from 76
 // to 170 bytes, CR not counted and no line added, so the file grows by 94 bytes (20,282 to
-// 20,376 in a CRLF checkout) and the budget grows by the same 94 bytes.
-TEST_CASE("the compact language reference azri-compact.md fits its 20,184 byte budget") {
+// 20,376 in a CRLF checkout) and the budget grows by the same 94 bytes. It was 20,184 until
+// STD-2 (the built-in type `Bytes` and the byte I/O): its §4 type row, its method and I/O
+// rows, its Dictionary key and the free-function count add 938 bytes, measured as the file's
+// growth from 20,376 to 21,317 bytes in a CRLF checkout less the 3 CRs of the 3 added lines,
+// and the budget grows by the same 938 bytes.
+TEST_CASE("the compact language reference azri-compact.md fits its 21,122 byte budget") {
     std::ifstream in(AZRI_SOURCE_DIR "/Docs/reference/azri-compact.md", std::ios::binary);
     REQUIRE(in.is_open());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 20184, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 20184"));
+    CHECK_MESSAGE(size <= 21122, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 21122"));
 }

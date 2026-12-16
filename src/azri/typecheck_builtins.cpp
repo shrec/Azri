@@ -48,21 +48,13 @@ Type result_of(Type ok, Type error) {
     return make_type(TypeTag::result, std::move(args));
 }
 
-// `split`, `contains`, `starts_with`, `ends_with`, `find` and `trim` (§4.6).
-std::optional<Signature> text_method(const Type& receiver, std::string_view name) {
-    const Type string = make_type(TypeTag::string);
-    if (name == "trim") {
-        return method(BuiltinOp::string_trim, receiver, string);
-    }
-    if (name == "split") {
-        std::vector<Type> pieces;
-        pieces.push_back(string);
-        return method(BuiltinOp::string_split, receiver,
-                      make_type(TypeTag::vector, std::move(pieces)), {param("separator", string)});
-    }
+// `contains`, `starts_with`, `ends_with` and `find` (§4.6), byte-wise on a String, or on a
+// Bytes (STD-2): `part` is the receiver's own type.
+std::optional<Signature> search_method(const Type& receiver, std::string_view name,
+                                       const Type& part) {
     if (name == "find") {
         return method(BuiltinOp::string_find, receiver, option_of(make_type(TypeTag::int64)),
-                      {param("part", string)});
+                      {param("part", part)});
     }
     struct Test {
         std::string_view name;
@@ -75,10 +67,25 @@ std::optional<Signature> text_method(const Type& receiver, std::string_view name
     for (const Test& test : tests) {
         if (test.name == name) {
             return method(test.op, receiver, make_type(TypeTag::boolean),
-                          {param(std::string(test.parameter), string)});
+                          {param(std::string(test.parameter), part)});
         }
     }
     return std::nullopt;
+}
+
+// `split`, `contains`, `starts_with`, `ends_with`, `find` and `trim` (§4.6).
+std::optional<Signature> text_method(const Type& receiver, std::string_view name) {
+    const Type string = make_type(TypeTag::string);
+    if (name == "trim") {
+        return method(BuiltinOp::string_trim, receiver, string);
+    }
+    if (name == "split") {
+        std::vector<Type> pieces;
+        pieces.push_back(string);
+        return method(BuiltinOp::string_split, receiver,
+                      make_type(TypeTag::vector, std::move(pieces)), {param("separator", string)});
+    }
+    return search_method(receiver, name, string);
 }
 
 std::optional<Signature> string_method(const Type& receiver, std::string_view name) {
@@ -126,7 +133,46 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
         return method(BuiltinOp::string_code_points, receiver,
                       make_type(TypeTag::vector, std::move(scalars)));
     }
+    if (name == "to_bytes") {  // STD-2: the UTF-8 bytes of s
+        return method(BuiltinOp::string_to_bytes, receiver, make_type(TypeTag::bytes));
+    }
     return text_method(receiver, name);
+}
+
+// STD-2: the `Bytes` methods. Those String has keep its names, parameter names and
+// operations (`string_*`), with `Bytes` for `String` and no UTF-8 rule; `push` mutates.
+std::optional<Signature> bytes_method(const Type& receiver, std::string_view name) {
+    const Type int64 = make_type(TypeTag::int64);
+    const Type bytes = make_type(TypeTag::bytes);
+    if (name == "length") {
+        return method(BuiltinOp::string_length, receiver, int64);
+    }
+    if (name == "slice") {
+        return method(BuiltinOp::string_slice, receiver, bytes,
+                      {param("start", int64), param("end", int64)});
+    }
+    if (name == "concat") {
+        return method(BuiltinOp::string_concat, receiver, bytes, {param("other", bytes)});
+    }
+    if (name == "clone") {
+        return method(BuiltinOp::string_clone, receiver, bytes);
+    }
+    if (name == "to_list") {
+        std::vector<Type> items;
+        items.push_back(int64);
+        return method(BuiltinOp::bytes_to_list, receiver,
+                      make_type(TypeTag::vector, std::move(items)));
+    }
+    if (name == "to_utf8") {
+        return method(BuiltinOp::bytes_to_utf8, receiver, option_of(make_type(TypeTag::string)));
+    }
+    if (name == "push") {
+        Signature out = method(BuiltinOp::bytes_push, receiver, make_type(TypeTag::unit),
+                               {param("byte", int64)});
+        out.mutating = true;
+        return out;
+    }
+    return search_method(receiver, name, bytes);
 }
 
 // The `List<T>` methods that only read the list (C2). `contains` and
@@ -274,6 +320,9 @@ std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiv
     if (tag == TypeTag::string) {
         return string_method(receiver, name);
     }
+    if (tag == TypeTag::bytes) {
+        return bytes_method(receiver, name);
+    }
     if ((tag == TypeTag::vector || tag == TypeTag::dictionary || tag == TypeTag::option ||
          tag == TypeTag::result || tag == TypeTag::shared) &&
         !receiver.args.empty()) {
@@ -375,11 +424,11 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
     if (builtin->integer_generic) {
         return generic_integer_call(n, e, *builtin);
     }
-    // Every parameter has the row's one type (typecheck_tables.cpp): `String`, the
-    // `Int32` of `exit`, or the `Int64` of `byte` and `code`.
+    // Every parameter has its row's type (typecheck_tables.cpp): `String`, the `Int32`
+    // of `exit`, the `Int64` of `byte` and `code`, or the `Bytes` of `data` (STD-2).
     std::vector<ParamSig> params;
-    for (const std::string& entry : builtin->params) {
-        params.push_back(param(entry, make_type(builtin->param_type)));
+    for (std::size_t i = 0; i < builtin->params.size(); ++i) {
+        params.push_back(param(builtin->params[i], make_type(builtin->param_types.at(i))));
     }
     check_args(n.args, params, e, std::string(name));
     Signature signature;
@@ -672,6 +721,16 @@ std::optional<Signature> Checker::static_signature(const ast::StaticCallExpr& n,
                (type.tag == TypeTag::vector || type.tag == TypeTag::dictionary)) {
         out.op = type.tag == TypeTag::vector ? BuiltinOp::vector_empty
                                              : BuiltinOp::dictionary_empty;
+        return out;
+    } else if (type.tag == TypeTag::bytes && (name == "empty" || name == "from_list")) {
+        // STD-2: `Bytes.empty()`; `Bytes.from_list(items: List<Int64>) -> Option<Bytes>`.
+        out.op = name == "empty" ? BuiltinOp::bytes_empty : BuiltinOp::bytes_from_list;
+        if (out.op == BuiltinOp::bytes_from_list) {
+            std::vector<Type> items;
+            items.push_back(make_type(TypeTag::int64));
+            out.params.push_back(param("items", make_type(TypeTag::vector, std::move(items))));
+            out.result = option_of(type);
+        }
         return out;
     } else if (name == "create" && (type.tag == TypeTag::own || type.tag == TypeTag::shared)) {
         out.op = type.tag == TypeTag::own ? BuiltinOp::own_create : BuiltinOp::shared_create;

@@ -255,6 +255,11 @@ Value stdlib_builtin(const ir::Instruction& instruction, Value* operands) {
             return make_signed(Num::int64, wall_millis());
         case Builtin::monotonic_nanos:
             return make_signed(Num::int64, steady_nanos());
+        case Builtin::bytes_push:  // STD-2: no path, so never file_builtin's NUL check
+        case Builtin::bytes_from_list:
+        case Builtin::bytes_to_list:
+        case Builtin::bytes_to_utf8:
+            return bytes_builtin(instruction, operands);
         default:
             return file_builtin(instruction, operands);
     }

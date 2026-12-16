@@ -77,6 +77,7 @@ enum class TypeTag : std::uint8_t {
     structure,
     enumeration,
     semantic,
+    bytes,  // STD-2: a byte sequence without an encoding invariant
 };
 
 // A computed type (§4.1). `name` is the spelling (`Int64`, `Option`, or the
@@ -218,11 +219,24 @@ enum class BuiltinOp : std::uint8_t {
     append_text_file,
     create_dir,
     list_dir,
+    // STD-2: Bytes (its other methods are the String ones' ops) and the byte I/O.
+    bytes_empty,
+    bytes_from_list,
+    bytes_push,
+    bytes_to_list,
+    bytes_to_utf8,
+    string_to_bytes,
+    read_file_bytes,
+    write_file_bytes,
+    append_file_bytes,
+    read_stdin_bytes,
+    write_stdout,
+    write_stderr,
 };
 
 // §5.5: the built-ins that only read their arguments, never keep them: the
-// `String` operations, the file and environment built-ins, and the `contains`,
-// `index_of` and `contains_key` lookups.
+// `String` and `Bytes` operations, the file, stream and environment built-ins, and the
+// `contains`, `index_of` and `contains_key` lookups.
 constexpr bool reads_arguments(BuiltinOp op) {
     switch (op) {
     case BuiltinOp::print:
@@ -237,6 +251,12 @@ constexpr bool reads_arguments(BuiltinOp op) {
     case BuiltinOp::append_text_file:
     case BuiltinOp::create_dir:
     case BuiltinOp::list_dir:
+    case BuiltinOp::bytes_from_list:
+    case BuiltinOp::read_file_bytes:
+    case BuiltinOp::write_file_bytes:
+    case BuiltinOp::append_file_bytes:
+    case BuiltinOp::write_stdout:
+    case BuiltinOp::write_stderr:
     case BuiltinOp::string_concat:
     case BuiltinOp::string_split:
     case BuiltinOp::string_contains:
@@ -327,6 +347,10 @@ struct TypedProgram {
     std::unordered_map<const ast::Expr*, FieldAccess> fields;
     // IndexExpr whose base was a handle, dereferenced one level.
     std::unordered_set<const ast::Expr*> index_derefs;
+    // STD-2: IndexExpr `b[i]` on a `Bytes` (or a handle of one): it reads the byte as an
+    // `Int64` and is never a place with an address (assignment, `ref` and `mut` are
+    // AZ-E0303).
+    std::unordered_set<const ast::Expr*> byte_indexes;
     std::unordered_map<const ast::Expr*, Constant> constants;
     std::unordered_map<const ast::MatchStmt*, MatchInfo> matches;
     std::unordered_map<const ast::Item*, FunctionInfo> functions;

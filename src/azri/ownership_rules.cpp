@@ -196,7 +196,9 @@ std::optional<Fix> UseRules::consume_fix(std::uint32_t index, const Type& type) 
         }
         return insert_fix("insert `move `", {{at.start, "move "}});
     }
-    if ((type.tag == TypeTag::string || type.tag == TypeTag::shared) && !has_mut_lock(fact)) {
+    if ((type.tag == TypeTag::string || type.tag == TypeTag::bytes ||
+         type.tag == TypeTag::shared) &&
+        !has_mut_lock(fact)) {
         return insert_fix("append `.clone()`", {{use.operand->span.end, ".clone()"}});
     }
     return std::nullopt;

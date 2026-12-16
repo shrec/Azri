@@ -107,9 +107,9 @@ Value ok_value(Value value) {
     return make_aggregate(ir::kOkTag, std::move(payload));
 }
 
-}  // namespace
-
-Value read_text_file(const std::string& path) {
+// read_text_file and read_file_bytes (STD-2): the whole file, checked as UTF-8 only when
+// `utf8`; the same path checks and IoError results either way.
+Value read_file(const std::string& path, bool utf8) {
     if (holds_nul(path)) {
         return io_error(ir::kIoOtherTag);
     }
@@ -127,10 +127,20 @@ Value read_text_file(const std::string& path) {
     if (in.bad()) {
         return io_error(ir::kIoOtherTag);
     }
-    if (!is_valid_utf8(text)) {
+    if (utf8 && !is_valid_utf8(text)) {
         return io_error(ir::kIoInvalidUtf8Tag);
     }
     return ok_value(make_string(std::move(text)));
+}
+
+}  // namespace
+
+Value read_text_file(const std::string& path) {
+    return read_file(path, true);
+}
+
+Value read_file_bytes(const std::string& path) {
+    return read_file(path, false);
 }
 
 Value write_text_file(const std::string& path, const std::string& text) {
@@ -358,9 +368,20 @@ void Machine::host_builtin(const ir::Instruction& in) {
             (in.builtin == Builtin::print ? out_ : err_) << view(text).text() << '\n';
             return push(make_unit());
         }
-        case Builtin::read_text_file: {
+        case Builtin::write_stdout:
+        case Builtin::write_stderr: {  // STD-2: the bytes exactly, no LF added
+            const Value data = pop();
+            const std::string& bytes = view(data).text();
+            (in.builtin == Builtin::write_stdout ? out_ : err_)
+                .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            return push(make_unit());
+        }
+        case Builtin::read_text_file:
+        case Builtin::read_file_bytes: {
             const Value path = pop();
-            return push(read_text_file(view(path).text()));
+            const std::string& name = view(path).text();
+            return push(in.builtin == Builtin::read_text_file ? read_text_file(name)
+                                                              : read_file_bytes(name));
         }
         case Builtin::write_text_file: {
             const Value text = pop();
@@ -389,12 +410,16 @@ void Machine::host_builtin(const ir::Instruction& in) {
             }
             throw Exit{static_cast<int>(code.integer())};
         }
-        case Builtin::read_stdin: {
-            // Only the first call reads the input; a later one, or a run without a
-            // reader (a test case, an embedding), reads an empty one (§4.6).
+        case Builtin::read_stdin:
+        case Builtin::read_stdin_bytes: {
+            // Only the first call of either reads the input; a later one, or a run
+            // without a reader (a test case, an embedding), reads an empty one (§4.6).
             std::optional<std::string> bytes = std::string();
             if (!std::exchange(stdin_read_, true) && hooks_.read_stdin) {
                 bytes = hooks_.read_stdin();
+            }
+            if (in.builtin == Builtin::read_stdin_bytes) {  // STD-2: a failed read is empty
+                return push(make_string(bytes ? std::move(*bytes) : std::string()));
             }
             return push(stdin_result(std::move(bytes)));
         }

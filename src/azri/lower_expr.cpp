@@ -97,6 +97,14 @@ void FunctionLowerer::address(const ast::Expr& place) {
 }
 
 bool FunctionLowerer::base(const ast::Expr& expr, bool derefs, bool need_address) {
+    if (cx_.typed.byte_indexes.contains(&expr)) {  // STD-2: a byte is read, never addressed
+        value(expr);
+        if (need_address) {
+            spill(expr);
+            return true;
+        }
+        return false;
+    }
     if (ast::is_place(expr)) {
         address(expr);
         if (derefs) {
@@ -228,6 +236,13 @@ void FunctionLowerer::expr_node(const ast::FieldExpr& node, const ast::Expr& exp
 }
 
 void FunctionLowerer::expr_node(const ast::IndexExpr& node, const ast::Expr& expr) {
+    if (cx_.typed.byte_indexes.contains(&expr)) {
+        // STD-2: `b[i]` of a Bytes reads the byte (AZ-P0003 out of range); no address.
+        base(*node.base, cx_.typed.index_derefs.contains(&expr), false);
+        value(*node.index);
+        emit(ir::make_builtin(ir::Builtin::string_byte_at, expr.span));
+        return;
+    }
     if (ast::is_place(expr)) {
         address(expr);
         emit(ir::make(Op::load));

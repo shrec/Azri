@@ -198,6 +198,14 @@ constexpr std::array<Named<Builtin>, ir::kBuiltinCount> kBuiltinNames{{
     {Builtin::append_text_file, "append_text_file"},
     {Builtin::create_dir, "create_dir"},
     {Builtin::list_dir, "list_dir"},
+    {Builtin::bytes_push, "bytes_push"},
+    {Builtin::bytes_from_list, "bytes_from_list"},
+    {Builtin::bytes_to_list, "bytes_to_list"},
+    {Builtin::bytes_to_utf8, "bytes_to_utf8"},
+    {Builtin::read_file_bytes, "read_file_bytes"},
+    {Builtin::read_stdin_bytes, "read_stdin_bytes"},
+    {Builtin::write_stdout, "write_stdout"},
+    {Builtin::write_stderr, "write_stderr"},
 }};
 static_assert(names_cover(kBuiltinNames),
               "every ir::Builtin needs a name in kBuiltinNames, in enumerator order");

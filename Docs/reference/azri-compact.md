@@ -7,7 +7,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 - UTF-8, no BOM E0001. Only ASCII outside strings and comments, and no `;` `$` `@` `#` `?` `'` backtick `\` E0002.
 - TypeName `[A-Z][A-Za-z0-9]*` (modules, structs, enums, variants, semantic and built-in types); ValueName `[a-z][a-z0-9_]*` (all else); other shapes E0204.
 - Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
-- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 31 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
+- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 37 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
 - An INT takes the expected type (§5.2), only an `I` (§4): `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative unsigned, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
@@ -56,10 +56,11 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `Float64` | IEEE binary64, never panics; copy, `==`, ord, NaN compares false |
 | `Bool` `Unit` `ExitCode` `IoError` | `true`/`false`; `()`; `Success`/`Failure`; `NotFound`/`PermissionDenied`/`InvalidUtf8`/`Other`; copy, `==` |
 | `String` | immutable UTF-8 bytes; `==`, bytewise ord, not copy |
+| `Bytes` | any bytes, no encoding; `==`, bytewise ord, not copy; `Bytes.empty()`; `length` `slice` `concat` `clone` `contains` `starts_with` `ends_with` `find` as on `String`, `slice` without UTF-8 rule; `b[i] -> Int64` only read (place E0303), P0003 |
 | `Option` `Result` | `Option<T>`, `Result<T, E>`; copy, `==` if arguments are |
 | `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)`: positional payload |
 | `List` | `List<T>`, index `Int64` from 0; `==` if `T`, not copy |
-| `Dictionary` | `Dictionary<K, V>`, `K` an `I`, `String`, `Bool`, payload-less enum or semantic over one, else E0317; insertion order; `==` if `V` (any order), not copy |
+| `Dictionary` | `Dictionary<K, V>`, `K` an `I`, `String`, `Bytes`, `Bool`, payload-less enum or semantic over one, else E0317; insertion order; `==` if `V` (any order), not copy |
 | `Own` `Shared` | `Own<T>`, `Shared<T>`, `T` a struct; not copy, no `==`; `Shared` read-only |
 | `Ref` `Mut` | `Ref<T>`, `Mut<T>`; `Ref` copy; no `==` |
 | `to_string` | `x.to_string() -> String`, x `I` `Float64` `Bool`: decimal, `true`, Float64 as C++ `std::to_chars(first,last,value)`, NaN `nan`, `inf`, `-inf` |
@@ -93,6 +94,8 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `from_code_point` `code_points` | `from_code_point(code: Int64) -> Option<String>`, None if negative, D800-DFFF or above 10FFFF; `s.code_points() -> List<Int64>`, its scalars |
 | `env_var` `now_unix_millis` `monotonic_nanos` | `(name: String) -> Option<String>`, None if unset or not UTF-8; `() -> Int64`: Unix ms, steady ns; `process` |
 | `file_exists` `remove_file` `rename_file` `append_text_file` `create_dir` `list_dir` | `(path: String) -> Bool` (file or directory); `(path: String)`, `(from: String, to: String)` (replaces), `(path: String, text: String)`, `(path: String) -> Result<Unit, IoError>` (one level; existing `Other`); `(path: String) -> Result<List<String>, IoError>` (sorted); `io.fs`; no panic |
+| `push` `to_list` `to_utf8` `to_bytes` `from_list` | `b.push(byte: Int64) -> Unit` mutates, P0001 outside 0..255; `Bytes.from_list(items: List<Int64>) -> Option<Bytes>` (None outside 0..255); `b.to_list() -> List<Int64>`; `b.to_utf8() -> Option<String>` (None unless UTF-8); `s.to_bytes() -> Bytes` |
+| `read_file_bytes` `write_file_bytes` `append_file_bytes` `read_stdin_bytes` `write_stdout` `write_stderr` | `(path: String) -> Result<Bytes, IoError>`, `(path: String, data: Bytes) -> Result<Unit, IoError>`, `io.fs`; `() -> Bytes`, `process`, `read_stdin`'s one read, failure empty; `(data: Bytes) -> Unit`, `io.stdout`, `io.stderr`, exact bytes, no LF; no UTF-8 check |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |

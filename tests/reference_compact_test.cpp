@@ -52,7 +52,7 @@ const std::vector<std::string_view>& builtin_names() {
         // built-in types
         "Int32", "Int64", "UInt64", "Int256", "UInt256", "Float64", "Bool", "String", "Unit",
         "Option", "Result", "List", "Own", "Shared", "Ref", "Mut", "ExitCode", "IoError",
-        "Dictionary",
+        "Dictionary", "Bytes",
         // reserved type names and constructors
         "Weak", "Raw", "Mutex", "Some", "None", "Ok", "Error",
         // built-in functions
@@ -61,7 +61,8 @@ const std::vector<std::string_view>& builtin_names() {
         "read_text_file", "write_text_file", "args", "panic", "is_ascii_digit", "is_ascii_letter",
         "is_ascii_space", "exit", "read_stdin", "from_code_point", "env_var", "now_unix_millis",
         "monotonic_nanos", "file_exists", "remove_file", "rename_file", "append_text_file",
-        "create_dir", "list_dir",
+        "create_dir", "list_dir", "read_file_bytes", "write_file_bytes", "append_file_bytes",
+        "read_stdin_bytes", "write_stdout", "write_stderr",
         // methods
         "to_string", "length", "slice", "byte_at", "concat", "clone", "to_int32", "to_int64",
         "to_uint64", "to_int256", "to_uint256", "to_float64", "pop", "is_some", "is_none", "is_ok",
@@ -71,9 +72,9 @@ const std::vector<std::string_view>& builtin_names() {
         "contains_key", "remove", "keys", "sqrt", "floor", "ceil", "trunc", "round", "abs", "exp",
         "ln", "log10", "log2", "sin", "cos", "tan", "asin", "acos", "atan", "pow", "atan2", "rem",
         "is_nan", "is_infinite", "is_finite", "to_string_fixed", "to_string_exponent",
-        "to_string_general", "code_points",
+        "to_string_general", "code_points", "push", "to_list", "to_utf8", "to_bytes",
         // type-qualified operations
-        "from", "checked_from", "round_from", "empty", "create",
+        "from", "checked_from", "round_from", "empty", "create", "from_list",
         // keywords
         "module", "fn", "entry", "struct", "enum", "type", "semantic", "test", "case", "expect",
         "let", "mut", "ref", "move", "if", "else", "while", "for", "in", "match", "return", "try",

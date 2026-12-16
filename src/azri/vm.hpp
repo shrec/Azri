@@ -226,8 +226,10 @@ const Value& dictionary_entry(const Value& dictionary, const Value& key, Span sp
 
 // The host file built-ins of reference §4.6, in vm_files.cpp: the
 // Result<String, IoError> of reading `path` and the Result<Unit, IoError> of
-// writing `text` to it. Paths are UTF-8 on every platform.
+// writing `text` to it. Paths are UTF-8 on every platform. read_file_bytes (STD-2) is
+// read_text_file's reader without the UTF-8 check: a Result<Bytes, IoError>.
 Value read_text_file(const std::string& path);
+Value read_file_bytes(const std::string& path);
 Value write_text_file(const std::string& path, const std::string& text);
 
 // The Result<String, IoError> of `read_stdin()` for the bytes read: Ok when they
@@ -240,10 +242,12 @@ bool valid_utf8(std::string_view text);
 // The STD-1 built-ins (ir::Builtin float_sqrt to list_dir, reference §4.6), which
 // Machine::host_builtin runs, outside the fused loop, after popping their
 // builtin_operands into `operands` (written order; a receiver may be an address).
-// stdlib_builtin (vm_stdlib.cpp) runs the Float64, code point, env_var and clock ones
-// and hands the io.fs ones to file_builtin (vm_files.cpp).
+// stdlib_builtin (vm_stdlib.cpp) runs the Float64, code point, env_var and clock ones,
+// hands the io.fs ones to file_builtin (vm_files.cpp) and the Bytes ones (STD-2:
+// bytes_push to bytes_to_utf8) to bytes_builtin (vm_bytes.cpp), before any path check.
 Value stdlib_builtin(const ir::Instruction& instruction, Value* operands);
 Value file_builtin(const ir::Instruction& instruction, Value* operands);
+Value bytes_builtin(const ir::Instruction& instruction, Value* operands);
 
 // `value` through C snprintf with "%.*f" ('f'), "%.*e" ('e') or "%.*g" (any other
 // `conversion`) and `precision`: to_string_fixed, to_string_exponent, to_string_general.

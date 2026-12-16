@@ -18,7 +18,7 @@ namespace {
 
 constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
 
-constexpr std::array<std::string_view, 62> method_list{
+constexpr std::array<std::string_view, 66> method_list{
     "to_string", "length",    "slice",     "byte_at",    "concat",   "clone",
     "to_int32",  "to_int64",  "to_uint64", "to_int256",  "to_uint256", "to_float64",
     "pop",       "is_some",   "is_none",   "is_ok",      "is_error", "ok_or",
@@ -29,7 +29,8 @@ constexpr std::array<std::string_view, 62> method_list{
     "exp",       "ln",        "log10",     "log2",       "sin",      "cos",
     "tan",       "asin",      "acos",      "atan",       "pow",      "atan2",
     "rem",       "is_nan",    "is_infinite", "is_finite", "to_string_fixed",
-    "to_string_exponent", "to_string_general", "code_points"};
+    "to_string_exponent", "to_string_general", "code_points",
+    "push",      "to_list",   "to_utf8",   "to_bytes"};  // the last four: STD-2
 
 // The result type of a built-in function (§4.6).
 enum class Shape : std::uint8_t {
@@ -41,6 +42,8 @@ enum class Shape : std::uint8_t {
     result_string,
     result_unit,
     result_list,
+    bytes,         // STD-2
+    result_bytes,  // STD-2
 };
 
 Type list_of_strings() {
@@ -65,6 +68,10 @@ Type shape_type(Shape shape) {
             return result_of(make_type(TypeTag::unit), make_type(TypeTag::io_error));
         case Shape::result_list:
             return result_of(list_of_strings(), make_type(TypeTag::io_error));
+        case Shape::bytes:
+            return make_type(TypeTag::bytes);
+        case Shape::result_bytes:
+            return result_of(make_type(TypeTag::bytes), make_type(TypeTag::io_error));
         case Shape::unit:
             break;
     }
@@ -72,7 +79,7 @@ Type shape_type(Shape shape) {
 }
 
 // One built-in function other than the integer generics: its parameter names (an
-// empty name is no parameter), their one type, its result and its effects.
+// empty name is no parameter), their type (but `data`, STD-2), its result and effects.
 struct FunctionRow {
     std::string_view name;
     BuiltinOp op;
@@ -86,7 +93,7 @@ constexpr EffectSet kFs = bit(Effect::io_fs);
 constexpr EffectSet kProcess = bit(Effect::process);
 constexpr TypeTag kText = TypeTag::string;
 
-constexpr std::array<FunctionRow, 21> function_rows{{
+constexpr std::array<FunctionRow, 27> function_rows{{
     {"print", BuiltinOp::print, {"text", ""}, kText, Shape::unit, bit(Effect::io_stdout)},
     {"print_error", BuiltinOp::print_error, {"text", ""}, kText, Shape::unit,
      bit(Effect::io_stderr)},
@@ -113,6 +120,18 @@ constexpr std::array<FunctionRow, 21> function_rows{{
      kFs},
     {"create_dir", BuiltinOp::create_dir, {"path", ""}, kText, Shape::result_unit, kFs},
     {"list_dir", BuiltinOp::list_dir, {"path", ""}, kText, Shape::result_list, kFs},
+    // STD-2: the byte I/O; a parameter named `data` is a Bytes (builtin_function).
+    {"read_file_bytes", BuiltinOp::read_file_bytes, {"path", ""}, kText, Shape::result_bytes,
+     kFs},
+    {"write_file_bytes", BuiltinOp::write_file_bytes, {"path", "data"}, kText,
+     Shape::result_unit, kFs},
+    {"append_file_bytes", BuiltinOp::append_file_bytes, {"path", "data"}, kText,
+     Shape::result_unit, kFs},
+    {"read_stdin_bytes", BuiltinOp::read_stdin_bytes, {"", ""}, kText, Shape::bytes, kProcess},
+    {"write_stdout", BuiltinOp::write_stdout, {"data", ""}, kText, Shape::unit,
+     bit(Effect::io_stdout)},
+    {"write_stderr", BuiltinOp::write_stderr, {"data", ""}, kText, Shape::unit,
+     bit(Effect::io_stderr)},
 }};
 
 // One Float64 method (STD-1): its one parameter (empty name: none) and result.
@@ -193,9 +212,10 @@ std::optional<BuiltinFunction> builtin_function(std::string_view name) {
         for (const std::string_view entry : row.params) {
             if (!entry.empty()) {
                 out.params.emplace_back(entry);
+                // STD-2: `data` is the one parameter of another type than the row's.
+                out.param_types.push_back(entry == "data" ? TypeTag::bytes : row.param_type);
             }
         }
-        out.param_type = row.param_type;
         out.result = shape_type(row.result);
         out.effects = row.effects;
         return out;
