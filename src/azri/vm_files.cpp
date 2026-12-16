@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
@@ -77,6 +78,12 @@ std::filesystem::path to_path(const std::string& text) {
     return std::filesystem::path(bytes);
 }
 
+// A NUL ends the path the system sees, so the call would act on another file than the
+// one named: every file built-in answers such a path Error(Other), file_exists false.
+bool holds_nul(const std::string& path) {
+    return path.find('\0') != std::string::npos;
+}
+
 Value io_error(std::uint32_t tag) {
     std::vector<Value> payload;
     payload.push_back(make_aggregate(tag, {}));
@@ -103,6 +110,9 @@ Value ok_value(Value value) {
 }  // namespace
 
 Value read_text_file(const std::string& path) {
+    if (holds_nul(path)) {
+        return io_error(ir::kIoOtherTag);
+    }
     const std::filesystem::path file = to_path(path);
     std::error_code ignored;
     if (std::filesystem::is_directory(file, ignored)) {
@@ -124,6 +134,9 @@ Value read_text_file(const std::string& path) {
 }
 
 Value write_text_file(const std::string& path, const std::string& text) {
+    if (holds_nul(path)) {
+        return io_error(ir::kIoOtherTag);
+    }
     errno = 0;
     std::ofstream out(to_path(path), std::ios::binary | std::ios::trunc);
     if (!out) {
@@ -145,6 +158,189 @@ Value stdin_result(std::optional<std::string> bytes) {
         return io_error(ir::kIoInvalidUtf8Tag);
     }
     return ok_value(make_string(std::move(*bytes)));
+}
+
+bool valid_utf8(std::string_view text) {
+    return is_valid_utf8(text);
+}
+
+std::uint32_t io_error_tag_of(std::error_code error) {
+    if (error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory) {
+        return ir::kIoNotFoundTag;
+    }
+    if (error == std::errc::permission_denied || error == std::errc::operation_not_permitted) {
+        return ir::kIoPermissionDeniedTag;
+    }
+    return ir::kIoOtherTag;
+}
+
+// The io.fs built-ins of STD-1 (reference §4.6). Each looks at its path first, so a
+// missing one is NotFound and an existing directory where a file belongs Other on every
+// platform, whatever the system call would report; only the call itself maps its error.
+namespace {
+
+namespace fs = std::filesystem;
+
+Value unit_result(std::error_code error) {
+    return error ? io_error(io_error_tag_of(error)) : ok_value(make_unit());
+}
+
+// The Error of a lookup (symlink_status or status) of type `type`: NotFound when nothing
+// is there, the mapped `error` when the lookup failed; nullopt when something is there.
+std::optional<Value> lookup_failure(fs::file_type type, std::error_code error) {
+    if (type == fs::file_type::not_found) {
+        return io_error(ir::kIoNotFoundTag);
+    }
+    if (type == fs::file_type::none) {
+        return io_error(io_error_tag_of(error));
+    }
+    return std::nullopt;
+}
+
+Value file_exists(const fs::path& file) {
+    std::error_code ignored;  // a failed lookup is no file
+    return make_bool(fs::exists(file, ignored));
+}
+
+Value remove_file(const fs::path& file) {
+    std::error_code error;
+    const fs::file_type type = fs::symlink_status(file, error).type();
+    if (std::optional<Value> failure = lookup_failure(type, error)) {
+        return std::move(*failure);
+    }
+    if (type == fs::file_type::directory) {
+        return io_error(ir::kIoOtherTag);
+    }
+    error.clear();
+    fs::remove(file, error);
+    return unit_result(error);
+}
+
+// Replaces an existing file `to`: rename(2) does on POSIX, MoveFileExW with
+// MOVEFILE_REPLACE_EXISTING on Windows.
+Value rename_file(const fs::path& from, const fs::path& to) {
+    std::error_code error;
+    const fs::file_type type = fs::symlink_status(from, error).type();
+    if (std::optional<Value> failure = lookup_failure(type, error)) {
+        return std::move(*failure);
+    }
+    error.clear();
+    fs::rename(from, to, error);
+    return unit_result(error);
+}
+
+Value append_text_file(const fs::path& file, const std::string& text) {
+    std::error_code ignored;
+    if (fs::is_directory(file, ignored)) {
+        return io_error(ir::kIoOtherTag);
+    }
+    errno = 0;
+    std::ofstream out(file, std::ios::binary | std::ios::app);
+    if (!out) {
+        return io_error(io_error_tag(errno));
+    }
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    if (!out) {
+        return io_error(ir::kIoOtherTag);
+    }
+    return ok_value(make_unit());
+}
+
+// One level: the parent must exist (NotFound), `dir` must not (Other).
+Value create_dir(const fs::path& dir) {
+    std::error_code error;
+    const fs::file_type type = fs::symlink_status(dir, error).type();
+    if (type == fs::file_type::none) {
+        return io_error(io_error_tag_of(error));
+    }
+    if (type != fs::file_type::not_found) {
+        return io_error(ir::kIoOtherTag);
+    }
+    error.clear();
+    if (!fs::create_directory(dir, error) && !error) {
+        return io_error(ir::kIoOtherTag);  // another process made it in between
+    }
+    return unit_result(error);
+}
+
+// A directory entry's name as UTF-8; nullopt when it has none (a POSIX name that is no
+// UTF-8, a Windows name that is no UTF-16).
+std::optional<std::string> utf8_name(const fs::path& name) {
+    try {
+        const std::u8string bytes = name.u8string();
+        std::string text(bytes.begin(), bytes.end());
+        if (is_valid_utf8(text)) {
+            return text;
+        }
+    } catch (const std::system_error&) {
+        // the conversion from UTF-16 failed: no UTF-8 form
+    }
+    return std::nullopt;
+}
+
+// The entry names, sorted bytewise; directory_iterator never yields `.` or `..`.
+Value list_dir(const fs::path& dir) {
+    std::error_code error;
+    const fs::file_type type = fs::status(dir, error).type();
+    if (std::optional<Value> failure = lookup_failure(type, error)) {
+        return std::move(*failure);
+    }
+    if (type != fs::file_type::directory) {
+        return io_error(ir::kIoOtherTag);
+    }
+    error.clear();
+    std::vector<std::string> names;
+    bool invalid = false;
+    for (fs::directory_iterator entry(dir, error), end; !error && entry != end;
+         entry.increment(error)) {
+        std::optional<std::string> name = utf8_name(entry->path().filename());
+        invalid = invalid || !name;
+        if (name) {
+            names.push_back(std::move(*name));
+        }
+    }
+    if (error) {
+        return io_error(io_error_tag_of(error));
+    }
+    if (invalid) {
+        return io_error(ir::kIoInvalidUtf8Tag);
+    }
+    std::sort(names.begin(), names.end());
+    std::vector<Value> items;
+    items.reserve(names.size());
+    for (std::string& name : names) {
+        items.push_back(make_string(std::move(name)));
+    }
+    return ok_value(make_vector(std::move(items)));
+}
+
+}  // namespace
+
+Value file_builtin(const ir::Instruction& instruction, Value* operands) {
+    using ir::Builtin;
+    if (holds_nul(view(operands[0]).text()) ||
+        (instruction.builtin == Builtin::rename_file && holds_nul(view(operands[1]).text()))) {
+        return instruction.builtin == Builtin::file_exists ? make_bool(false)
+                                                           : io_error(ir::kIoOtherTag);
+    }
+    const fs::path path = to_path(view(operands[0]).text());
+    switch (instruction.builtin) {
+        case Builtin::file_exists:
+            return file_exists(path);
+        case Builtin::remove_file:
+            return remove_file(path);
+        case Builtin::rename_file:
+            return rename_file(path, to_path(view(operands[1]).text()));
+        case Builtin::append_text_file:
+            return append_text_file(path, view(operands[1]).text());
+        case Builtin::create_dir:
+            return create_dir(path);
+        case Builtin::list_dir:
+            return list_dir(path);
+        default:
+            fault("not an io.fs built-in");
+    }
 }
 
 constexpr std::int64_t kMaxExitCode = 255;  // `exit(code:)`, reference §6.1
@@ -206,8 +402,22 @@ void Machine::host_builtin(const ir::Instruction& in) {
             const Value value = pop();
             return push(wide_builtin(in, &value));
         }
-        default:
-            fault("not a host built-in");
+        default: {
+            if (in.builtin <= Builtin::wide_from) {
+                fault("not a host built-in");
+            }
+            // STD-1 (float_sqrt to list_dir): its operands off this frame, written order,
+            // then stdlib_builtin (vm_stdlib.cpp). None takes more than two.
+            std::array<Value, 2> operands;
+            const std::uint32_t count = builtin_operands(in.builtin);
+            if (count > operands.size()) {
+                fault("a built-in with more operands than its host call holds");
+            }
+            for (std::uint32_t index = count; index-- > 0;) {
+                operands[index] = pop();
+            }
+            return push(stdlib_builtin(in, operands.data()));
+        }
     }
 }
 

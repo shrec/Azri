@@ -238,13 +238,52 @@ enum class Builtin : std::uint8_t {
                          // its bytes unchanged (RunHooks::read_stdin); Ok("") after the first call
     wide_from,           // [Int32, Int64 or UInt64] -> [num], num int256 or uint256:
                          // the lossless Int256.from and UInt256.from (INT-2)
+    // STD-1, appended after wide_from for the image numbering, so the VM runs them
+    // with the host built-ins (vm_stdlib.cpp, vm_files.cpp), outside the fused loop.
+    // The Float64 ones take the receiver (a value or its address) first.
+    float_sqrt,          // [x] -> [Float64], C sqrt
+    float_floor,         // [x] -> [Float64], C floor
+    float_ceil,          // [x] -> [Float64], C ceil
+    float_trunc,         // [x] -> [Float64], C trunc
+    float_round,         // [x] -> [Float64], C round: halves away from zero
+    float_abs,           // [x] -> [Float64], C fabs
+    float_exp,           // [x] -> [Float64], C exp
+    float_ln,            // [x] -> [Float64], C log
+    float_log10,         // [x] -> [Float64], C log10
+    float_log2,          // [x] -> [Float64], C log2
+    float_sin,           // [x] -> [Float64], C sin
+    float_cos,           // [x] -> [Float64], C cos
+    float_tan,           // [x] -> [Float64], C tan
+    float_asin,          // [x] -> [Float64], C asin
+    float_acos,          // [x] -> [Float64], C acos
+    float_atan,          // [x] -> [Float64], C atan
+    float_pow,           // [x, y] -> [Float64], C pow(x, y)
+    float_atan2,         // [y, x] -> [Float64], C atan2(y, x)
+    float_rem,           // [x, y] -> [Float64], C fmod(x, y)
+    float_is_nan,        // [x] -> [Bool]
+    float_is_infinite,   // [x] -> [Bool]
+    float_is_finite,     // [x] -> [Bool]
+    float_to_string_fixed,     // [x, Int64 digits] -> [String], %.*f; AZ-P0007 outside 0..1000
+    float_to_string_exponent,  // [x, Int64 digits] -> [String], %.*e; AZ-P0007 outside 0..1000
+    float_to_string_general,   // [x, Int64 precision] -> [String], %.*g; AZ-P0007 outside 0..1000
+    from_code_point,     // [Int64 code] -> [Option<String>], None off the Unicode scalars
+    string_code_points,  // [s] -> [List<Int64>], the Unicode scalars of s
+    env_var,             // [name] -> [Option<String>]
+    now_unix_millis,     // [] -> [Int64], wall clock
+    monotonic_nanos,     // [] -> [Int64], steady clock
+    file_exists,         // [path] -> [Bool]
+    remove_file,         // [path] -> [Result<Unit, IoError>]
+    rename_file,         // [from, to] -> [Result<Unit, IoError>]
+    append_text_file,    // [path, text] -> [Result<Unit, IoError>]
+    create_dir,          // [path] -> [Result<Unit, IoError>]
+    list_dir,            // [path] -> [Result<List<String>, IoError>], names sorted bytewise
 };
 
 // Enumerator counts, for tables indexed by Op or Builtin (VmFlow). They name the
 // last enumerator of each enum: keep that one last, or move the name here.
 // vm_flow.cpp static_asserts that every enumerator up to it has a name.
 inline constexpr std::size_t kOpCount = static_cast<std::size_t>(Op::expect) + 1;
-inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::wide_from) + 1;
+inline constexpr std::size_t kBuiltinCount = static_cast<std::size_t>(Builtin::list_dir) + 1;
 
 // Instruction::b of a call_builtin of the numeric family (to_string to wrapping_neg):
 // kWideOperands when an operand or the result is an Int256 or UInt256, which the

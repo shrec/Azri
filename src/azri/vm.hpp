@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -232,6 +233,30 @@ Value write_text_file(const std::string& path, const std::string& text);
 // The Result<String, IoError> of `read_stdin()` for the bytes read: Ok when they
 // are UTF-8, Error(InvalidUtf8) when not, Error(Other) for nullopt (a read failure).
 Value stdin_result(std::optional<std::string> bytes);
+
+// Whether `text` is UTF-8 (shortest forms, scalars only), as read_text_file checks it.
+bool valid_utf8(std::string_view text);
+
+// The STD-1 built-ins (ir::Builtin float_sqrt to list_dir, reference §4.6), which
+// Machine::host_builtin runs, outside the fused loop, after popping their
+// builtin_operands into `operands` (written order; a receiver may be an address).
+// stdlib_builtin (vm_stdlib.cpp) runs the Float64, code point, env_var and clock ones
+// and hands the io.fs ones to file_builtin (vm_files.cpp).
+Value stdlib_builtin(const ir::Instruction& instruction, Value* operands);
+Value file_builtin(const ir::Instruction& instruction, Value* operands);
+
+// `value` through C snprintf with "%.*f" ('f'), "%.*e" ('e') or "%.*g" (any other
+// `conversion`) and `precision`: to_string_fixed, to_string_exponent, to_string_general.
+std::string format_float(char conversion, int precision, double value);
+
+// The UTF-8 bytes of the Unicode scalar `code`; nullopt for a negative `code`, a
+// surrogate (D800-DFFF) or one above 10FFFF (from_code_point).
+std::optional<std::string> encode_code_point(std::int64_t code);
+
+// The IoError tag of a failed filesystem call: NotFound for a missing file or parent,
+// PermissionDenied for denied access, else Other. std::errc compares the POSIX errno and
+// the Windows error codes alike.
+std::uint32_t io_error_tag_of(std::error_code error);
 
 // `==` on dictionaries: the same keys with equal values, in any order.
 bool dictionaries_equal(const Value& left, const Value& right);

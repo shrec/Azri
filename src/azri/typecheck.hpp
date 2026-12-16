@@ -181,10 +181,48 @@ enum class BuiltinOp : std::uint8_t {
     panic,
     exit,
     read_stdin,
+    // STD-1: Float64 methods, formatting, code points, process and io.fs built-ins.
+    float_sqrt,
+    float_floor,
+    float_ceil,
+    float_trunc,
+    float_round,
+    float_abs,
+    float_exp,
+    float_ln,
+    float_log10,
+    float_log2,
+    float_sin,
+    float_cos,
+    float_tan,
+    float_asin,
+    float_acos,
+    float_atan,
+    float_pow,
+    float_atan2,
+    float_rem,
+    float_is_nan,
+    float_is_infinite,
+    float_is_finite,
+    float_to_string_fixed,
+    float_to_string_exponent,
+    float_to_string_general,
+    from_code_point,
+    string_code_points,
+    env_var,
+    now_unix_millis,
+    monotonic_nanos,
+    file_exists,
+    remove_file,
+    rename_file,
+    append_text_file,
+    create_dir,
+    list_dir,
 };
 
 // §5.5: the built-ins that only read their arguments, never keep them: the
-// `String` operations, and the `contains`, `index_of` and `contains_key` lookups.
+// `String` operations, the file and environment built-ins, and the `contains`,
+// `index_of` and `contains_key` lookups.
 constexpr bool reads_arguments(BuiltinOp op) {
     switch (op) {
     case BuiltinOp::print:
@@ -192,6 +230,13 @@ constexpr bool reads_arguments(BuiltinOp op) {
     case BuiltinOp::panic:
     case BuiltinOp::read_text_file:
     case BuiltinOp::write_text_file:
+    case BuiltinOp::env_var:
+    case BuiltinOp::file_exists:
+    case BuiltinOp::remove_file:
+    case BuiltinOp::rename_file:
+    case BuiltinOp::append_text_file:
+    case BuiltinOp::create_dir:
+    case BuiltinOp::list_dir:
     case BuiltinOp::string_concat:
     case BuiltinOp::string_split:
     case BuiltinOp::string_contains:

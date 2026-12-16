@@ -221,7 +221,35 @@ struct FunctionInfo {
         case Builtin::dictionary_empty:
         case Builtin::args:
         case Builtin::read_stdin:
+        case Builtin::now_unix_millis:
+        case Builtin::monotonic_nanos:
             return 0;
+        case Builtin::float_sqrt:
+        case Builtin::float_floor:
+        case Builtin::float_ceil:
+        case Builtin::float_trunc:
+        case Builtin::float_round:
+        case Builtin::float_abs:
+        case Builtin::float_exp:
+        case Builtin::float_ln:
+        case Builtin::float_log10:
+        case Builtin::float_log2:
+        case Builtin::float_sin:
+        case Builtin::float_cos:
+        case Builtin::float_tan:
+        case Builtin::float_asin:
+        case Builtin::float_acos:
+        case Builtin::float_atan:
+        case Builtin::float_is_nan:
+        case Builtin::float_is_infinite:
+        case Builtin::float_is_finite:
+        case Builtin::from_code_point:
+        case Builtin::string_code_points:
+        case Builtin::env_var:
+        case Builtin::file_exists:
+        case Builtin::remove_file:
+        case Builtin::create_dir:
+        case Builtin::list_dir:
         case Builtin::to_string:
         case Builtin::int64_from_int32:
         case Builtin::float64_from_int32:
@@ -282,6 +310,14 @@ struct FunctionInfo {
         case Builtin::dictionary_next:
         case Builtin::dictionary_key_at:
         case Builtin::write_text_file:
+        case Builtin::float_pow:
+        case Builtin::float_atan2:
+        case Builtin::float_rem:
+        case Builtin::float_to_string_fixed:
+        case Builtin::float_to_string_exponent:
+        case Builtin::float_to_string_general:
+        case Builtin::rename_file:
+        case Builtin::append_text_file:
             return 2;
         case Builtin::string_slice:
         case Builtin::vector_insert:

@@ -14,6 +14,51 @@ using ir::Op;
 
 namespace {
 
+// The STD-1 built-ins (reference §4.6): Float64 math and formatting, code points, the
+// process and io.fs ones. Each needs nothing beyond its operands.
+Builtin stdlib_builtin(BuiltinOp op) {
+    switch (op) {
+        case BuiltinOp::float_sqrt: return Builtin::float_sqrt;
+        case BuiltinOp::float_floor: return Builtin::float_floor;
+        case BuiltinOp::float_ceil: return Builtin::float_ceil;
+        case BuiltinOp::float_trunc: return Builtin::float_trunc;
+        case BuiltinOp::float_round: return Builtin::float_round;
+        case BuiltinOp::float_abs: return Builtin::float_abs;
+        case BuiltinOp::float_exp: return Builtin::float_exp;
+        case BuiltinOp::float_ln: return Builtin::float_ln;
+        case BuiltinOp::float_log10: return Builtin::float_log10;
+        case BuiltinOp::float_log2: return Builtin::float_log2;
+        case BuiltinOp::float_sin: return Builtin::float_sin;
+        case BuiltinOp::float_cos: return Builtin::float_cos;
+        case BuiltinOp::float_tan: return Builtin::float_tan;
+        case BuiltinOp::float_asin: return Builtin::float_asin;
+        case BuiltinOp::float_acos: return Builtin::float_acos;
+        case BuiltinOp::float_atan: return Builtin::float_atan;
+        case BuiltinOp::float_pow: return Builtin::float_pow;
+        case BuiltinOp::float_atan2: return Builtin::float_atan2;
+        case BuiltinOp::float_rem: return Builtin::float_rem;
+        case BuiltinOp::float_is_nan: return Builtin::float_is_nan;
+        case BuiltinOp::float_is_infinite: return Builtin::float_is_infinite;
+        case BuiltinOp::float_is_finite: return Builtin::float_is_finite;
+        case BuiltinOp::float_to_string_fixed: return Builtin::float_to_string_fixed;
+        case BuiltinOp::float_to_string_exponent: return Builtin::float_to_string_exponent;
+        case BuiltinOp::float_to_string_general: return Builtin::float_to_string_general;
+        case BuiltinOp::from_code_point: return Builtin::from_code_point;
+        case BuiltinOp::string_code_points: return Builtin::string_code_points;
+        case BuiltinOp::env_var: return Builtin::env_var;
+        case BuiltinOp::now_unix_millis: return Builtin::now_unix_millis;
+        case BuiltinOp::monotonic_nanos: return Builtin::monotonic_nanos;
+        case BuiltinOp::file_exists: return Builtin::file_exists;
+        case BuiltinOp::remove_file: return Builtin::remove_file;
+        case BuiltinOp::rename_file: return Builtin::rename_file;
+        case BuiltinOp::append_text_file: return Builtin::append_text_file;
+        case BuiltinOp::create_dir: return Builtin::create_dir;
+        case BuiltinOp::list_dir: return Builtin::list_dir;
+        default: break;
+    }
+    internal_error("a built-in operation without a plain instruction");
+}
+
 // The built-ins whose instruction needs nothing beyond its operands.
 Builtin plain_builtin(BuiltinOp op) {
     switch (op) {
@@ -77,7 +122,7 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::panic: return Builtin::panic;
         case BuiltinOp::exit: return Builtin::exit;
         case BuiltinOp::read_stdin: return Builtin::read_stdin;
-        default: break;
+        default: return stdlib_builtin(op);
     }
     internal_error("a built-in operation without a plain instruction");
 }

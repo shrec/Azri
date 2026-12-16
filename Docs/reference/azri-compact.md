@@ -7,7 +7,7 @@ Same rules as `azri-mvp.md`, which governs. Codes are written without `AZ-`: E00
 - UTF-8, no BOM E0001. Only ASCII outside strings and comments, and no `;` `$` `@` `#` `?` `'` backtick `\` E0002.
 - TypeName `[A-Z][A-Za-z0-9]*` (modules, structs, enums, variants, semantic and built-in types); ValueName `[a-z][a-z0-9_]*` (all else); other shapes E0204.
 - Keywords and reserved words (§4) are no identifiers E0006; only a local or field may be `result`. `none io stdout stderr fs process` and `main` are words only in `effects:` and after `entry`.
-- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 21 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
+- Declaring a built-in type, `Weak` `Raw` `Mutex` or a constructor E0202. The 31 free functions (§4) are values: a top-level item of that name E0202, a local, parameter or binder E0203; methods and `T.op` names follow `.` only.
 - INT `0 | [1-9][0-9]* | 0x hex+ | 0b bin+`; FLOAT `decimal-INT . digit+ [e [+-] digit+]`; STRING one line, escapes `\" \\ \n \t \r \0 \u{1-6 hex}`; malformed number (`007` `0x` `.5` `12ab` `1.`) E0005, unclosed string E0003, bad escape E0004.
 - An INT takes the expected type (§5.2), only an `I` (§4): `Float64` E0307, other E0301, none E0306; it must fit E0305 (also negative unsigned, FLOAT overflow). A method receiver has no expected type: a literal receiver, and `Some` `None` `Ok` `Error` without one, E0306.
 - `//` comments only. Tokens: the §3 operators, `= -> => ( ) { } [ ] , : .`; `--` `+=` `++` `::` `..` E0101. `>>` splits in type arguments. A line end ends a statement except inside `( )` `[ ]`; `else` follows `}`.
@@ -88,6 +88,11 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `args` `read_stdin` | `() -> List<String>`; `() -> Result<String, IoError>`: all stdin bytes unchanged, later calls `Ok("")`; `process` |
 | `panic` | `(message: String) -> Unit`; P0006, ends control flow |
 | `exit` | `(code: Int32) -> Unit`; `process`; flushes stdout and stderr, exits with `code`; outside 0..255 P0014; ends control flow |
+| `sqrt` `floor` `ceil` `trunc` `round` `abs` `exp` `ln` `log10` `log2` `sin` `cos` `tan` `asin` `acos` `atan` `pow` `atan2` `rem` `is_nan` `is_infinite` `is_finite` | on `Float64`: `x.sqrt() -> Float64` .. `x.atan()`, `x.pow(y: Float64)`, `y.atan2(x: Float64)`, `x.rem(y: Float64)`, `x.is_nan() -> Bool`; bit for bit C `<cmath>` (`round` halves away from zero, `abs` is `fabs`, `ln` `log`, `rem` `fmod`) |
+| `to_string_fixed` `to_string_exponent` `to_string_general` | `x.to_string_fixed(digits: Int64) -> String`, `(digits: Int64)`, `(precision: Int64)`: C `snprintf` `%.*f` `%.*e` `%.*g`; P0007 unless 0..1000 |
+| `from_code_point` `code_points` | `from_code_point(code: Int64) -> Option<String>`, None if negative, D800-DFFF or above 10FFFF; `s.code_points() -> List<Int64>`, its scalars |
+| `env_var` `now_unix_millis` `monotonic_nanos` | `(name: String) -> Option<String>`, None if unset or not UTF-8; `() -> Int64`: Unix ms, steady ns; `process` |
+| `file_exists` `remove_file` `rename_file` `append_text_file` `create_dir` `list_dir` | `(path: String) -> Bool` (file or directory); `(path: String)`, `(from: String, to: String)` (replaces), `(path: String, text: String)`, `(path: String) -> Result<Unit, IoError>` (one level; existing `Other`); `(path: String) -> Result<List<String>, IoError>` (sorted); `io.fs`; no panic |
 | `Weak` `Raw` `Mutex` | reserved type names |
 | `module` `fn` `entry` `struct` `enum` `type` `semantic` `test` `case` `expect` `let` `mut` `ref` `move` `if` `else` `while` `for` `in` `match` `return` `try` `requires` `ensures` `effects` `true` `false` `hole` `pub` `use` | keywords |
 | `break` `continue` `loop` `unsafe` `interface` `impl` `async` `await` `as` `import` `self` `const` `static` `where` | reserved words |

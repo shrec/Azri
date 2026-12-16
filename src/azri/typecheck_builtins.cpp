@@ -120,6 +120,12 @@ std::optional<Signature> string_method(const Type& receiver, std::string_view na
         return method(BuiltinOp::string_to_float64, receiver,
                       option_of(make_type(TypeTag::float64)));
     }
+    if (name == "code_points") {  // STD-1
+        std::vector<Type> scalars;
+        scalars.push_back(int64);
+        return method(BuiltinOp::string_code_points, receiver,
+                      make_type(TypeTag::vector, std::move(scalars)));
+    }
     return text_method(receiver, name);
 }
 
@@ -262,6 +268,9 @@ std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiv
                                 tag == TypeTag::boolean)) {
         return method(BuiltinOp::to_string, receiver, make_type(TypeTag::string));
     }
+    if (tag == TypeTag::float64) {
+        return float_method(receiver, name);
+    }
     if (tag == TypeTag::string) {
         return string_method(receiver, name);
     }
@@ -366,37 +375,18 @@ Type Checker::builtin_call(const ast::CallExpr& n, const ast::Expr& e, std::stri
     if (builtin->integer_generic) {
         return generic_integer_call(n, e, *builtin);
     }
-    const bool byte = !builtin->params.empty() && builtin->params.front() == "byte";
-    // `exit(code: Int32)`; the others take `String`, or the `Int64` byte.
-    const TypeTag tag = builtin->op == BuiltinOp::exit ? TypeTag::int32
-                        : (byte ? TypeTag::int64 : TypeTag::string);
+    // Every parameter has the row's one type (typecheck_tables.cpp): `String`, the
+    // `Int32` of `exit`, or the `Int64` of `byte` and `code`.
     std::vector<ParamSig> params;
     for (const std::string& entry : builtin->params) {
-        params.push_back(param(entry, make_type(tag)));
+        params.push_back(param(entry, make_type(builtin->param_type)));
     }
     check_args(n.args, params, e, std::string(name));
     Signature signature;
     signature.op = builtin->op;
     signature.params = std::move(params);
     signature.effects = builtin->effects;
-    switch (builtin->op) {
-    case BuiltinOp::read_text_file:
-    case BuiltinOp::read_stdin:
-        signature.result = result_of(make_type(TypeTag::string), make_type(TypeTag::io_error));
-        break;
-    case BuiltinOp::write_text_file:
-        signature.result = result_of(make_type(TypeTag::unit), make_type(TypeTag::io_error));
-        break;
-    case BuiltinOp::args: {
-        std::vector<Type> args;
-        args.push_back(make_type(TypeTag::string));
-        signature.result = make_type(TypeTag::vector, std::move(args));
-        break;
-    }
-    default:
-        signature.result = make_type(byte ? TypeTag::boolean : TypeTag::unit);
-        break;
-    }
+    signature.result = builtin->result;
     Type result = signature.result;
     out_.calls[&e] = std::move(signature);
     record_site(e, nullptr, builtin->effects, std::string(name), false);

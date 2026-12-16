@@ -39,11 +39,16 @@ bool int_fits(const Type& type, const std::array<std::uint64_t, 4>& magnitude, b
 Fix insertion_fix(std::string title, std::vector<std::pair<std::uint32_t, std::string>> inserts);
 
 // ---------------------------------------------------------------------------
-// typecheck_builtins.cpp: the §4.6 tables.
+// typecheck_builtins.cpp and typecheck_tables.cpp: the §4.6 tables.
 
+// A built-in function. The integer generics (checked_* and wrapping_*) type their
+// parameters from the first argument; every other one has `param_type` for each of
+// its parameters and returns `result`.
 struct BuiltinFunction {
     BuiltinOp op = BuiltinOp::none;
     std::vector<std::string> params;
+    TypeTag param_type = TypeTag::string;
+    Type result;
     EffectSet effects = 0;
     bool integer_generic = false;  // checked_* and wrapping_*: (a: I, b: I)
 };
@@ -54,8 +59,12 @@ std::optional<Effect> parse_effect(std::string_view name);
 // `map_error` leave their generic error type as the error type.
 std::optional<Signature> method_on(const TypedProgram& typed, const Type& receiver,
                                    std::string_view name);
+// The Float64 methods of §4.6 (STD-1): math, tests and formatting; in typecheck_tables.cpp.
+std::optional<Signature> float_method(const Type& receiver, std::string_view name);
 std::vector<std::string> method_names(const TypedProgram& typed, const Type& receiver);
 ParamSig param(std::string name, Type type);
+Type option_of(Type inner);
+Type result_of(Type ok, Type error);
 // "`a`, `b`": the names a call or struct literal expects, for messages.
 std::string name_list(const std::vector<ParamSig>& params);
 
