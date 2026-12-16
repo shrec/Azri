@@ -102,10 +102,11 @@ void free_call_fix(std::string_view type, std::string_view call, std::string_vie
 }  // namespace
 
 TEST_CASE("AZ-E0006 names the keyword used as a name") {
-    const std::string text = program({"let entry: Int64 = 1"});
+    // `while` stays a keyword; `entry` is a contextual word and a valid local (§1.3).
+    const std::string text = program({"let while: Int64 = 1"});
     const azri::Diagnostic diagnostic = only_syntax(text, "AZ-E0006");
-    CHECK(diagnostic.message == "`entry` is a keyword and cannot be a name");
-    CHECK(slice(text, diagnostic.span) == "entry");
+    CHECK(diagnostic.message == "`while` is a keyword and cannot be a name");
+    CHECK(slice(text, diagnostic.span) == "while");
     CHECK_FALSE(diagnostic.fix.has_value());
 }
 
@@ -124,11 +125,12 @@ TEST_CASE("AZ-E0006 for a declaration named `result` keeps its own wording") {
 }
 
 TEST_CASE("AZ-E0101 at a keyword where an expression starts says the keyword is no name") {
-    const std::string text = program({"let x: Int64 = entry + 1"});
+    // `while` stays a keyword; `entry` is a contextual word and a name here (§1.3).
+    const std::string text = program({"let x: Int64 = while + 1"});
     const azri::Diagnostic diagnostic = only_syntax(text, "AZ-E0101");
     CHECK(diagnostic.message ==
-          "unexpected `entry`; expected an expression; `entry` is a keyword, not a name");
-    CHECK(slice(text, diagnostic.span) == "entry");
+          "unexpected `while`; expected an expression; `while` is a keyword, not a name");
+    CHECK(slice(text, diagnostic.span) == "while");
     CHECK_FALSE(diagnostic.fix.has_value());
 }
 

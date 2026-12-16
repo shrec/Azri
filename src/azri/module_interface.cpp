@@ -130,8 +130,10 @@ std::vector<QualifiedUse> qualified_uses(const SourceFile& source,
     const std::vector<Token> tokens = lex(source, sink);
     std::vector<QualifiedUse> out;
     for (std::size_t at = 0; at + 2 < tokens.size(); ++at) {
+        // The item after the dot may be a contextual word (§1.3), as in
+        // `Words.semantic()`; the module before it is always an IDENT.
         if (tokens[at].kind != TokenKind::identifier || tokens[at + 1].kind != TokenKind::dot ||
-            tokens[at + 2].kind != TokenKind::identifier ||
+            (tokens[at + 2].kind != TokenKind::identifier && !is_contextual_word(tokens[at + 2].kind)) ||
             (at > 0 && tokens[at - 1].kind == TokenKind::dot)) {
             continue;
         }

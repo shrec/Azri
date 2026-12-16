@@ -2,8 +2,9 @@
 
 // Internal to the parser: the Parser class is split by family over
 // parser.cpp (tokens, diagnostics, recovery, file and module line),
-// parser_decl.cpp, parser_stmt.cpp, parser_expr.cpp and parser_type.cpp
-// (types and patterns). Nothing outside these files includes this header.
+// parser_decl.cpp, parser_stmt.cpp, parser_expr.cpp, parser_type.cpp
+// (types and patterns) and parser_words.cpp (keywords, names and contextual
+// words). Nothing outside these files includes this header.
 
 #include <cstddef>
 #include <cstdint>
@@ -34,7 +35,12 @@ struct ChainOp {
 // §1.2 shapes are decided later (AZ-E0204); the parser only needs to tell a
 // TypeName slot from a ValueName slot, which the first byte does.
 bool starts_with_capital(std::string_view name);
+// parser_words.cpp (§1.3): `entry`, `test`, `case`, `expect` and `semantic`
+// are contextual words (is_contextual_word, token.hpp), keywords only in their
+// one grammar position. A keyword here is one of the other 25; a name token is
+// an IDENT, a reserved word (the lexer already reported it) or a contextual word.
 bool is_keyword(TokenKind kind);
+bool is_name_token(TokenKind kind);
 
 // Restores a flag when a parse function returns or throws.
 class FlagScope {
@@ -62,15 +68,24 @@ public:
     const Token& advance();
     bool accept(TokenKind k);
     Token expect(TokenKind k, std::string_view expected);
-    // An IDENT (a reserved word counts: the lexer already reported it). A
-    // keyword is accepted with AZ-E0006; anything else fails with AZ-E0101.
+    // An IDENT (a reserved word counts: the lexer already reported it) or a
+    // contextual word (§1.3). Any other keyword is accepted with AZ-E0006;
+    // anything else fails with AZ-E0101.
     // A keyword equal to `follow`, the token the enclosing production needs
     // right after this slot, means the name is missing: it gets AZ-E0006, is
     // not consumed, and the returned name is empty.
     ast::Identifier expect_name(std::string_view expected, std::optional<TokenKind> follow = std::nullopt);
     // `expect_name` for a slot where `result` is forbidden (§1.3): AZ-E0006.
     ast::Identifier expect_decl_name(std::string_view expected);
+    // ---- parser_words.cpp: contextual words (§1.3) ----
     bool at_name() const;
+    // `pub`, `fn`, `struct`, `enum`, `type`, or `entry`/`test` followed by a name.
+    bool at_item_start() const;
+    // `expect` starting the expect statement here rather than naming a value.
+    bool at_expect_statement() const;
+    // `expect_name` for a local (`let`, `for`, binder): `expect` in a test case
+    // body is AZ-E0006.
+    ast::Identifier expect_local_name(std::string_view expected);
     void expect_line_end();
     std::string_view text(Span span) const;
     std::uint32_t start_offset() const { return peek().span.start; }

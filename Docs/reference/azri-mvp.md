@@ -23,15 +23,16 @@ Files: sources use `.azr` [spec]. The human annotation sidecar of `name.azr` is 
 
 ### 1.3 Keywords and reserved names
 
-Keywords (30), never identifiers:
+Keywords (25), never identifiers:
 
 ```text
-module fn entry struct enum type semantic test case expect let mut ref move
-if else while for in match return try requires ensures effects true false hole pub use
+module fn struct enum type let mut ref move if else while for in match
+return try requires ensures effects true false hole pub use
 ```
 
+- Contextual words (5), keywords only in one position and ordinary ValueNames elsewhere: `entry` and `test` start an item before a name; `case` at a line start directly in a test block; `expect` starts a statement in a case body (a local `expect` there is AZ-E0006) and, before an operand, elsewhere (AZ-E0110); `semantic` after `type TypeName =`.
 - Reserved, with no MVP meaning: `break continue loop unsafe interface impl async await as import self const static where`. A keyword or reserved word used as an identifier is AZ-E0006, whose message names the word and its kind. Only a local or struct field may be named `result`, else AZ-E0006; in `ensures:` it is the return value (§5.4).
-- Contextual words are ordinary ValueNames except `none io stdout stderr fs process spawn` inside `effects:` and `main` after `entry`.
+- `none io stdout stderr fs process spawn` are ordinary ValueNames outside `effects:`, as is `main` outside `entry main`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 38 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`, `read_file_bytes`, `write_file_bytes`, `append_file_bytes`, `read_stdin_bytes`, `write_stdout`, `write_stderr`, `run_process`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
 - No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `wrapping_from`, `from_bits`, `empty`, `create`, and `from_list` of `Bytes` alone) follow a `.` only, so `let length: Int64 = text.length()` is legal.
@@ -105,7 +106,7 @@ The only acceptable layout is the formatter's output [spec], made by `azri fmt`;
 
 ## 2. Syntax
 
-The constructs are [spec]: `module`, `fn`, `entry`, typed `let`, `struct`, `enum`, `match`, `type X = semantic T`, `requires:`/`ensures:`/`effects:`, `test`/`case`/`expect`, `move`/`ref`/`mut`, `try`; the exact EBNF is not. Notation: `"x"` terminal, `[ ]` optional, `{ }` repeated, `|` alternatives.
+The constructs are [spec]: `module`, `fn`, `entry`, typed `let`, `struct`, `enum`, `match`, `type X = semantic T`, `requires:`/`ensures:`/`effects:`, `test`/`case`/`expect`, `move`/`ref`/`mut`, `try`; the exact EBNF is not. Notation: `"x"` terminal, `[ ]` optional, `{ }` repeated, `|` alternatives. A contextual word (§1.3) is the terminal only where written below, and every `ValueName` also matches it.
 
 Grammar error codes: a non-matching token sequence gets exactly one code, the most specific §7.4 code whose condition holds (the lower of two), else the fallback AZ-E0101. Specific: the lexical AZ-E0001 to AZ-E0006 (`;` and `?` included), AZ-E0102 to AZ-E0110, AZ-E0204 (wrong-shape IDENT in a TypeName or ValueName slot), AZ-E0205 (unqualified user variant), AZ-E0311 (invalid pattern, wildcard or nested included), AZ-E0611 (`ref`/`mut`/`move` on a non-place).
 

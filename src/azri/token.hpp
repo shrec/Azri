@@ -92,4 +92,13 @@ struct Token {
     Span span;
 };
 
+// §1.3: `entry`, `test`, `case`, `expect` and `semantic` are contextual words,
+// keywords only in their one grammar position and ordinary names everywhere
+// else. The lexer keeps their token kinds; this is the one test of them, shared
+// by the parser (parser_words.cpp) and the lex-only readers (module_interface.cpp).
+inline bool is_contextual_word(TokenKind kind) {
+    return kind == TokenKind::kw_entry || kind == TokenKind::kw_semantic || kind == TokenKind::kw_test ||
+           kind == TokenKind::kw_case || kind == TokenKind::kw_expect;
+}
+
 }  // namespace azri

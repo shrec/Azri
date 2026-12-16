@@ -475,15 +475,16 @@ ast::ExprPtr Parser::parse_primary() {
         expect(TokenKind::rparen, "`)`");
         return make_expr(span_from(start), ast::ParenExpr{std::move(inner)});
     }
-    case TokenKind::identifier:
-    case TokenKind::reserved_word:
-        // §1.3: in a `requires:` or `ensures:` expression `result` is the return value.
-        if (in_contract_ && kind(1) != TokenKind::lparen && text(token.span) == "result") {
-            advance();
-            return make_expr(token.span, ast::ResultExpr{});
-        }
-        return starts_with_capital(text(token.span)) ? parse_type_led(start) : parse_value_led(start);
     default:
+        // An IDENT, a reserved word or a contextual word (§1.3) is a name here.
+        if (is_name_token(token.kind)) {
+            // §1.3: in a `requires:` or `ensures:` expression `result` is the return value.
+            if (in_contract_ && kind(1) != TokenKind::lparen && text(token.span) == "result") {
+                advance();
+                return make_expr(token.span, ast::ResultExpr{});
+            }
+            return starts_with_capital(text(token.span)) ? parse_type_led(start) : parse_value_led(start);
+        }
         // DIAG-1: a keyword where an expression starts is most often a word used as a name.
         if (is_keyword(token.kind)) {
             report_unexpected(token, "an expression; `" + std::string(text(token.span)) +
@@ -615,11 +616,9 @@ bool Parser::starts_operand_unit(std::size_t ahead) const {
     case TokenKind::kw_false:
     case TokenKind::kw_hole:
     case TokenKind::lparen:
-    case TokenKind::identifier:
-    case TokenKind::reserved_word:
         return true;
     default:
-        return false;
+        return is_name_token(kind(ahead));
     }
 }
 

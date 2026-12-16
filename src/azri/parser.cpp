@@ -22,22 +22,10 @@ std::string describe(const Token& token, std::string_view spelling) {
     }
 }
 
-bool starts_item(TokenKind kind) {
-    return kind == TokenKind::kw_pub || kind == TokenKind::kw_fn || kind == TokenKind::kw_entry ||
-           kind == TokenKind::kw_struct || kind == TokenKind::kw_enum || kind == TokenKind::kw_type ||
-           kind == TokenKind::kw_test;
-}
-
 }  // namespace
 
 bool starts_with_capital(std::string_view name) {
     return !name.empty() && name.front() >= 'A' && name.front() <= 'Z';
-}
-
-bool is_keyword(TokenKind kind) {
-    const auto value = static_cast<unsigned>(kind);
-    return value >= static_cast<unsigned>(TokenKind::kw_module) &&
-           value <= static_cast<unsigned>(TokenKind::kw_false);
 }
 
 Parser::Parser(const SourceFile& file, std::span<const Token> tokens, DiagnosticSink& sink)
@@ -79,10 +67,6 @@ Token Parser::expect(TokenKind k, std::string_view expected) {
         fail_unexpected(expected);
     }
     return advance();
-}
-
-bool Parser::at_name() const {
-    return at(TokenKind::identifier) || at(TokenKind::reserved_word);
 }
 
 ast::Identifier Parser::expect_name(std::string_view expected, std::optional<TokenKind> follow) {
@@ -184,7 +168,9 @@ void Parser::sync_statement(std::size_t start) {
     }
 }
 
-// Resumes at the next line that starts an item outside braces.
+// Resumes at the next line that starts an item outside braces. A line that
+// starts with `entry` or `test` without a name after it (`entry = 1`,
+// `test.x = 2`) is a statement line of a body, never an item start (§1.3).
 void Parser::sync_item(std::size_t start) {
     const std::size_t failed_at = pos_;
     pos_ = start;
@@ -194,7 +180,7 @@ void Parser::sync_item(std::size_t start) {
         if (k == TokenKind::newline && depth == 0 && pos_ >= failed_at) {
             advance();
             // A `use` line starts a new line of the file too: it is parsed, not skipped.
-            if (starts_item(kind()) || at(TokenKind::kw_use)) {
+            if (at_item_start() || at(TokenKind::kw_use)) {
                 return;
             }
             continue;

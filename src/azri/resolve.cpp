@@ -36,12 +36,12 @@ constexpr std::array<std::string_view, 38> builtin_functions{
     "write_file_bytes", "append_file_bytes", "read_stdin_bytes", "write_stdout",
     "write_stderr",  "run_process"};
 
-constexpr std::array<std::string_view, 29> keywords{
-    "module", "fn",    "entry",    "struct",  "enum",  "type",   "semantic",
-    "test",   "case",  "expect",   "let",     "mut",   "ref",    "move",
-    "if",     "else",  "while",    "for",     "in",    "match",  "return",
-    "try",    "requires", "ensures", "effects", "true", "false",  "pub",
-    "use"};
+// The 24 keywords of §1.3 besides `hole` (a reserved word here). The contextual
+// words `entry`, `test`, `case`, `expect` and `semantic` are valid names (§1.3).
+constexpr std::array<std::string_view, 24> keywords{
+    "module", "fn",     "struct", "enum",     "type",    "let",     "mut",   "ref",
+    "move",   "if",     "else",   "while",    "for",     "in",      "match", "return",
+    "try",    "requires", "ensures", "effects", "true",  "false",   "pub",   "use"};
 
 constexpr std::array<std::string_view, 15> reserved_words{
     "break", "continue", "loop",  "hole",   "unsafe", "interface", "impl",   "async", "await",

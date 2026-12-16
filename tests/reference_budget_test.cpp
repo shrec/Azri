@@ -66,13 +66,16 @@ TEST_CASE("the full language reference azri-mvp.md stays within 60,000 bytes") {
 // CRs), and the budget grows by the same 455 bytes. It was 22,199 until LANG-2 (`&`, `|`, `^`
 // and `~` on every integer type; a signed shift's note): its §5.2 E0303 clause grows from 58
 // to 203 bytes, no line added (22,194 to 22,339 without CRs), and the budget grows by the
-// same 145 bytes.
-TEST_CASE("the compact language reference azri-compact.md fits its 22,344 byte budget") {
+// same 145 bytes. It was 22,344 until LANG-1 (the contextual words `entry`, `test`, `case`,
+// `expect` and `semantic`, §1.3): the §4 keyword row loses those five words and a
+// contextual-word row is added, so the file grows by 190 bytes (22,339 to 22,529 without
+// CRs), and the budget grows by the same 190 bytes.
+TEST_CASE("the compact language reference azri-compact.md fits its 22,534 byte budget") {
     std::ifstream in(AZRI_SOURCE_DIR "/Docs/reference/azri-compact.md", std::ios::binary);
     REQUIRE(in.is_open());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     REQUIRE_FALSE(text.empty());
     const auto carriage_returns = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\r'));
     const std::size_t size = text.size() - carriage_returns;
-    CHECK_MESSAGE(size <= 22344, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 22344"));
+    CHECK_MESSAGE(size <= 22534, (std::string("azri-compact.md is ") + std::to_string(size) + " bytes; budget 22534"));
 }

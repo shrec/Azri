@@ -77,10 +77,12 @@ const std::vector<std::string_view>& builtin_names() {
         // type-qualified operations
         "from", "checked_from", "round_from", "wrapping_from", "from_bits", "empty", "create",
         "from_list",
-        // keywords
-        "module", "fn", "entry", "struct", "enum", "type", "semantic", "test", "case", "expect",
-        "let", "mut", "ref", "move", "if", "else", "while", "for", "in", "match", "return", "try",
-        "requires", "ensures", "effects", "true", "false", "pub", "use",
+        // keywords (`hole` is listed with the reserved words, as in resolve.cpp)
+        "module", "fn", "struct", "enum", "type", "let", "mut", "ref", "move", "if", "else", "while",
+        "for", "in", "match", "return", "try", "requires", "ensures", "effects", "true", "false",
+        "pub", "use",
+        // contextual words: keywords only in their one grammar position, names elsewhere
+        "entry", "test", "case", "expect", "semantic",
         // reserved words
         "break", "continue", "loop", "hole", "unsafe", "interface", "impl", "async", "await", "as",
         "import", "self", "const", "static", "where"};

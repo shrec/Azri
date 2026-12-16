@@ -16,9 +16,11 @@ ast::StmtPtr make_stmt(Span span, Node node) {
     return stmt;
 }
 
+// The statement keywords an arm may not start with; `expect` is decided by
+// at_expect_statement, being a name outside a test case (§1.3).
 bool starts_arm_statement(TokenKind kind) {
     return kind == TokenKind::kw_let || kind == TokenKind::kw_if || kind == TokenKind::kw_while ||
-           kind == TokenKind::kw_for || kind == TokenKind::kw_match || kind == TokenKind::kw_expect;
+           kind == TokenKind::kw_for || kind == TokenKind::kw_match;
 }
 
 // Wraps the statement `stmt` of the arm that starts at `arm_start` in the layout
@@ -103,8 +105,10 @@ ast::StmtPtr Parser::parse_stmt() {
     case TokenKind::kw_return:
         return parse_return();
     case TokenKind::kw_expect:
-        return parse_expect();
+        // §1.3 contextual word: `expect(x: 1)` outside a test case is a call.
+        return at_expect_statement() ? parse_expect() : parse_simple_stmt();
     default:
+        // `entry`, `test`, `case` and `semantic` start a statement as names.
         return parse_simple_stmt();
     }
 }
@@ -121,7 +125,7 @@ ast::StmtPtr Parser::parse_let() {
     if (at(TokenKind::underscore)) {
         let.name_span = advance().span;
     } else {
-        ast::Identifier name = expect_name("a variable name or `_`");
+        ast::Identifier name = expect_local_name("a variable name or `_`");
         let.name_span = name.span;
         let.name = std::move(name);
     }
@@ -169,7 +173,7 @@ ast::StmtPtr Parser::parse_while() {
 ast::StmtPtr Parser::parse_for() {
     ast::ForStmt stmt;
     const std::uint32_t start = advance().span.start;
-    stmt.variable = expect_name("a loop variable name");
+    stmt.variable = expect_local_name("a loop variable name");
     expect(TokenKind::colon, "`:`");
     stmt.type = parse_type(TokenKind::kw_in);
     expect(TokenKind::kw_in, "`in`");
@@ -227,7 +231,7 @@ ast::MatchArm Parser::parse_arm() {
         arm.body = parse_block();
     } else if (at(TokenKind::kw_return)) {
         arm.body = parse_return();
-    } else if (starts_arm_statement(kind())) {
+    } else if (starts_arm_statement(kind()) || at_expect_statement()) {
         arm.body = parse_arm_statement(start);
     } else {
         arm.body = parse_simple_stmt();

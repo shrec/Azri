@@ -8,9 +8,7 @@
 namespace azri::parser_detail {
 
 bool Parser::at_qualified(std::size_t ahead, bool capital) const {
-    const auto name_at = [this](std::size_t at) {
-        return kind(at) == TokenKind::identifier || kind(at) == TokenKind::reserved_word;
-    };
+    const auto name_at = [this](std::size_t at) { return is_name_token(kind(at)); };
     if (modules_.empty() || !name_at(ahead) || kind(ahead + 1) != TokenKind::dot ||
         !name_at(ahead + 2)) {
         return false;
@@ -97,9 +95,7 @@ ast::Pattern Parser::parse_pattern() {
 // production (ending `arrow` tokens ahead, unless `arrow` is npos); otherwise
 // consumes nothing.
 std::optional<ast::Pattern> Parser::match_strict_pattern(std::size_t arrow) {
-    const auto name_at = [this](std::size_t ahead) {
-        return kind(ahead) == TokenKind::identifier || kind(ahead) == TokenKind::reserved_word;
-    };
+    const auto name_at = [this](std::size_t ahead) { return is_name_token(kind(ahead)); };
     const auto capital_at = [&](std::size_t ahead) {
         return name_at(ahead) && starts_with_capital(text(peek(ahead).span));
     };
@@ -143,7 +139,7 @@ std::optional<ast::Pattern> Parser::match_strict_pattern(std::size_t arrow) {
         if (at(TokenKind::underscore)) {
             binder.span = advance().span;
         } else {
-            ast::Identifier name = expect_name("a binder name");
+            ast::Identifier name = expect_local_name("a binder name");
             binder.span = name.span;
             binder.name = std::move(name);
         }
