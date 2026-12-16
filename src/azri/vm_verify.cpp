@@ -38,8 +38,11 @@ bool is_arithmetic(Op op) {
     return op == Op::add || op == Op::sub || op == Op::mul || op == Op::div || op == Op::rem;
 }
 
+}  // namespace
+
 // Every pc a jump, jump_if_false, and_then, or_else or branch_tag continues at. A
 // target past the code (ir::verify rejects one) is ignored: it blocks no fusion.
+// Outside the anonymous namespace since VM-17: bind_hot_codes reads it too.
 std::vector<bool> jump_targets(const ir::Function& function) {
     std::vector<bool> targets(function.code.size(), false);
     const auto mark = [&targets](std::uint32_t target) {
@@ -64,6 +67,8 @@ std::vector<bool> jump_targets(const ir::Function& function) {
     }
     return targets;
 }
+
+namespace {
 
 // A push_int of a signed or unsigned integer num that the operator `op` shares. An
 // Int256 or UInt256 constant never fuses: Decoded::imm holds 64 bits, so it stays
@@ -699,31 +704,42 @@ void rewrite_verified(std::vector<Decoded>& code, const FunctionFacts& facts) {
     }
 }
 
-// The first enter of `function` in the run decodes it (with fusion each fused
-// instruction under its operator's code, specialize, VM-8), classifies its addresses
-// (VM-9) and verifies it (VM-10); a verified function of a Machine without on_destroy
-// then runs its verified codes, and only such a function reserves its max_depth.
-// decoded() finds the result after that, with the per-function constants enter reads.
-const FunctionInfo& Machine::decode_first(std::uint32_t index) {
-    const ir::Function& function = module_.functions[index];
-    std::vector<Decoded>& code = decoded_[index];
-    code = decode(function, fuse_);
+// With fusion each fused instruction runs under its operator's code (specialize, VM-8),
+// the addresses are classified (VM-9) and the function verified (VM-10); a verified
+// function of a Machine without on_destroy then runs its verified codes, and only such a
+// function reserves its max_depth; last the VM-17 codes (bind_hot_codes).
+std::vector<Decoded> decode_for_run(const ir::Module& module, const ir::Function& function,
+                                    bool fuse, bool fast_store, std::deque<Value>& pool,
+                                    std::uint32_t& max_depth) {
+    std::vector<Decoded> code = decode(function, fuse);
     classify_addresses(function, code);  // VM-9, both loops
-    bind_wide_constants(function, code, constants_);  // INT-2, both loops
-    const FunctionFacts facts = verify_function(module_, function);
-    const bool rewritten = fuse_ && fast_store_ && facts.verified();
-    if (fuse_) {
+    bind_wide_constants(function, code, pool);  // INT-2, both loops
+    const FunctionFacts facts = verify_function(module, function);
+    const bool rewritten = fuse && fast_store && facts.verified();
+    if (fuse) {
         specialize(code);
     }
     if (rewritten) {
         rewrite_verified(code, facts);
     }
+    if (fuse) {
+        bind_hot_codes(function, code, rewritten ? &facts : nullptr, pool);
+    }
+    max_depth = rewritten ? facts.max_depth : 0;
+    return code;
+}
+
+// The first enter of `function` in the run decodes it (decode_for_run); decoded() finds
+// the result after that, with the per-function constants enter reads.
+const FunctionInfo& Machine::decode_first(std::uint32_t index) {
+    const ir::Function& function = module_.functions[index];
     FunctionInfo& info = info_[index];
+    decoded_[index] =
+        decode_for_run(module_, function, fuse_, fast_store_, constants_, info.max_depth);
     info.function = &function;
     info.params = function.param_count;
     info.locals = static_cast<std::uint32_t>(function.locals.size());
-    info.max_depth = rewritten ? facts.max_depth : 0;
-    info.code = code.data();
+    info.code = decoded_[index].data();
     return info;
 }
 

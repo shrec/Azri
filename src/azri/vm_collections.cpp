@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include "azri/vm.hpp"
+#include "azri/vm_decode.hpp"
 
 // The list methods insert, remove_at, clear, contains and index_of, and
 // Dictionary<K, V> (Docs/specs/2026-12-09-azri-collections-col1.md C2-C5).
@@ -254,11 +256,8 @@ Value dictionary_change(const ir::Instruction& in, Value* operands) {
         case Builtin::dictionary_add:
         case Builtin::dictionary_set:
             return put(in, operands);
-        case Builtin::dictionary_remove: {
-            DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_mut();
-            const std::optional<std::size_t> entry = find(d, view(operands[1]));
-            return entry ? make_some(remove_entry(d, *entry)) : make_none();
-        }
+        case Builtin::dictionary_remove:
+            return remove_key(operands);
         case Builtin::dictionary_clear: {
             DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_mut();
             d.items.clear();
@@ -291,7 +290,7 @@ Value dictionary_builtin(const ir::Instruction& in, Value* operands) {
             return make_signed(Num::int64,
                                static_cast<std::int64_t>(live_count(read_cell(operands[0]))));
         case Builtin::dictionary_contains_key:
-            return make_bool(find(read_cell(operands[0]), view(operands[1])).has_value());
+            return contains_key_of(operands);
         case Builtin::dictionary_keys:
             return keys_of(read_cell(operands[0]));
         case Builtin::dictionary_next:
@@ -351,6 +350,22 @@ Value list_builtin(const ir::Instruction& in, Value* operands) {
 
 }  // namespace
 
+// The kernels of kDictionaryHas, kDictionarySet and kDictionaryRemove (VM-17), which
+// dictionary_builtin runs too: the operands where they lie, as builtin_in_place.
+Value contains_key_of(const Value* operands) {
+    return make_bool(find(read_cell(operands[0]), view(operands[1])).has_value());
+}
+
+Value put_entry(const ir::Instruction& instruction, Value* operands) {
+    return put(instruction, operands);
+}
+
+Value remove_key(Value* operands) {
+    DictionaryCell& d = place_of(operands[0], Kind::dictionary).dictionary_mut();
+    const std::optional<std::size_t> entry = find(d, view(operands[1]));
+    return entry ? make_some(remove_entry(d, *entry)) : make_none();
+}
+
 // The operands where they lie (vm.hpp builtin_in_place).
 Value collection_builtin(const ir::Instruction& instruction, Value* operands) {
     if (instruction.builtin >= Builtin::vector_insert &&
@@ -402,6 +417,90 @@ bool dictionaries_equal(const Value& left, const Value& right) {
         }
     }
     return true;
+}
+
+// Value comparison, shared by the plain and the fused instructions and by the
+// dictionaries above (moved here from vm_decode.cpp unchanged, VM-17).
+bool values_equal(const Value& left, const Value& right) {
+    if (left.kind() != right.kind()) {
+        return false;
+    }
+    switch (left.kind()) {
+        case Value::Kind::unit:
+            return true;
+        case Value::Kind::boolean:
+            return left.flag() == right.flag();
+        case Value::Kind::int32:
+        case Value::Kind::int64:
+            return left.integer() == right.integer();
+        case Value::Kind::uint64:
+            return left.natural() == right.natural();
+        case Value::Kind::float64:
+            return left.real() == right.real();  // NaN is unequal (§6.2)
+        case Value::Kind::string:
+            return left.text() == right.text();
+        case Value::Kind::aggregate:
+        case Value::Kind::vector: {
+            const std::vector<Value>& a = left.items();
+            const std::vector<Value>& b = right.items();
+            return left.tag() == right.tag() &&
+                   std::equal(a.begin(), a.end(), b.begin(), b.end(), values_equal);
+        }
+        case Value::Kind::address:  // Ref/Mut compare the places' values (§4.2)
+            if (left.target() == nullptr || right.target() == nullptr) {
+                return left.target() == right.target();
+            }
+            return values_equal(*left.target(), *right.target());
+        case Value::Kind::box:  // Own/Shared compare the boxed values (§4.2)
+            return values_equal(left.boxed(), right.boxed());
+        case Value::Kind::dictionary:
+            return dictionaries_equal(left, right);
+        case Value::Kind::int256:
+        case Value::Kind::uint256:
+            return wide_equal(left, right);  // vm_wide.cpp
+    }
+    return false;
+}
+
+bool values_less(const Value& left, const Value& right) {
+    if (left.kind() != right.kind()) {
+        fault("ordering between different types");
+    }
+    switch (left.kind()) {
+        case Value::Kind::int32:
+        case Value::Kind::int64:
+            return left.integer() < right.integer();
+        case Value::Kind::uint64:
+            return left.natural() < right.natural();
+        case Value::Kind::float64:
+            return left.real() < right.real();
+        case Value::Kind::string:
+            return left.text() < right.text();  // char_traits<char> compares bytes as unsigned
+        case Value::Kind::int256:
+        case Value::Kind::uint256:
+            return wide_less(left, right);  // vm_wide.cpp
+        default:
+            fault("ordering on a type without it");
+    }
+}
+
+bool compare(ir::Op op, const Value& left, const Value& right) {
+    switch (op) {
+        case ir::Op::eq:
+            return values_equal(left, right);
+        case ir::Op::ne:
+            return !values_equal(left, right);
+        case ir::Op::lt:
+            return values_less(left, right);
+        case ir::Op::le:
+            return values_less(left, right) || values_equal(left, right);
+        case ir::Op::gt:
+            return values_less(right, left);
+        case ir::Op::ge:
+            return values_less(right, left) || values_equal(left, right);
+        default:
+            fault("not a comparison operator");
+    }
 }
 
 }  // namespace azri::vm_detail

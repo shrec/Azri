@@ -14,7 +14,7 @@
 // run loop (run<true>, VM-16 moved it here) and the ir-level semantics of every
 // instruction the uncounted run loop (vm_decode.cpp) does not run itself. Frames,
 // calls, returns, destruction and the panic report are in vm_frames.cpp; values_equal
-// and values_less in vm_decode.cpp; the host built-ins (streams, files, args, panic,
+// and values_less in vm_collections.cpp; the host built-ins (streams, files, args, panic,
 // exit, stdin) in vm_files.cpp.
 namespace azri {
 
@@ -486,17 +486,17 @@ void Machine::aggregate_op(const ir::Instruction& in) {
             if (stack_.size() < frame().stack_base + in.a) {
                 fault("make_struct without its fields");
             }
-            // The fields move straight from the stack into the struct's cell.
-            Value* const first = stack_.last(in.a);
-            Value made = vm_detail::make_aggregate_from(0, std::span<Value>(first, in.a));
+            // The fields move straight from the stack into the struct's cell (struct_of,
+            // as kVerifiedStruct makes it, VM-17).
+            Value made = vm_detail::struct_of(stack_.last(in.a), in.a);
             stack_.drop(in.a);  // the moved-from units
             return push(std::move(made));
         }
-        case Op::make_variant:
+        case Op::make_variant:  // as kVerifiedVariant and kVerifiedTag make it (VM-17)
             if (in.b == 1) {
-                return push(vm_detail::make_single(in.a, pop()));
+                return push(vm_detail::variant_of(in.a, pop()));
             }
-            return push(vm_detail::make_aggregate(in.a, {}));
+            return push(vm_detail::make_aggregate_from(in.a, {}));
         case Op::make_box:
             return push(vm_detail::make_box(pop()));
         case Op::branch_tag: {
@@ -515,10 +515,12 @@ void Machine::aggregate_op(const ir::Instruction& in) {
                 return push(vm_detail::make_address(
                     field_place(target_of(value), 0, AddressUse::escape)));
             }
-            // The popped value is owned: its payload moves out, or is copied
-            // (sharing its cell) when the popped value shares its own cell.
-            require_field(value, 0);
-            return push(value.take_item(0));
+            // The popped value is owned: its payload moves out, or is copied (sharing its
+            // cell) when the popped value shares its own cell (unwrap_owned, VM-17).
+            if (!vm_detail::unwrap_owned(value)) {
+                require_field(value, 0);  // faults: no payload
+            }
+            return push(std::move(value));
         }
         default:
             fault("not an aggregate operation");

@@ -150,8 +150,10 @@ inline Value make_string(std::string text);
 inline Value make_text(std::string_view head, std::string_view tail = {});
 inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items);
 // An aggregate whose items are `fields`, moved out of them (make_struct moves the
-// fields from the operand stack, with no temporary vector).
-inline Value make_aggregate_from(std::uint32_t tag, std::span<Value> fields);
+// fields from the operand stack, with no temporary vector). Forced inline (VM-17): with no
+// fields (kVerifiedTag) it is the header and the tag, no cell and no vector call.
+[[gnu::always_inline]] inline Value make_aggregate_from(std::uint32_t tag,
+                                                      std::span<Value> fields);
 // An aggregate with one item, `payload` (a variant with a payload, Some).
 inline Value make_single(std::uint32_t tag, Value payload);
 inline Value make_vector(std::vector<Value> items);
@@ -728,7 +730,8 @@ inline Value make_aggregate(std::uint32_t tag, std::vector<Value> items) {
     return Value::with_items(Value::Kind::aggregate, tag, items);
 }
 
-inline Value make_aggregate_from(std::uint32_t tag, std::span<Value> fields) {
+[[gnu::always_inline]] inline Value make_aggregate_from(std::uint32_t tag,
+                                                      std::span<Value> fields) {
     Value out = Value::of_kind(Value::Kind::aggregate);
     out.tag_ = tag;
     if (!fields.empty()) {

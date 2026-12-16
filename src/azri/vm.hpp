@@ -282,6 +282,29 @@ Value io_error_result(std::uint32_t tag);
 // `==` on dictionaries: the same keys with equal values, in any order.
 bool dictionaries_equal(const Value& left, const Value& right);
 
+// The kernels of the VM-17 codes of the uncounted loop (vm_decode.hpp): the whole work of
+// one built-in or instruction, which its generic path (builtin_in_place, aggregate_op)
+// calls too, so each has one implementation. Out of line and never inlined (VM-15): the
+// cell work behind the inline tests of the run loop. In vm_frames.cpp:
+// s.concat(other): a receiver this call owns alone (Value::text_alone) is appended to in
+// place; else the joined text in one new cell, or the other side shared when one is empty.
+[[gnu::noinline]] Value concat_text(Value receiver, const Value& other);
+// to_string of an Int32 or Int64: its decimal digits written straight into the cell.
+[[gnu::noinline]] Value integer_text(std::int64_t value);
+// vector_push: `item` moved onto the end of `vector`, unshared first (items_mut).
+[[gnu::noinline]] void push_item(Value& vector, Value&& item);
+// make_struct and make_variant with a payload: the fields (the payload) moved into a cell.
+[[gnu::noinline]] Value struct_of(Value* fields, std::uint32_t count);
+[[gnu::noinline]] Value variant_of(std::uint32_t tag, Value&& payload);
+// unwrap_payload of an owned value: its payload over it (moved out when it owns its cell
+// alone, else copied); false, nothing changed, unless it is an aggregate with a payload.
+[[gnu::noinline]] bool unwrap_owned(Value& operand);
+// In vm_collections.cpp, on the operands where they lie (builtin_in_place's layout):
+// contains_key, `d[key] = v` and add (put_entry, AZ-P0012 for add) and remove.
+[[gnu::noinline]] Value contains_key_of(const Value* operands);
+[[gnu::noinline]] Value put_entry(const ir::Instruction& instruction, Value* operands);
+[[gnu::noinline]] Value remove_key(Value* operands);
+
 }  // namespace vm_detail
 
 }  // namespace azri

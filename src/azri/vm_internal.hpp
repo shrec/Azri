@@ -91,11 +91,11 @@ public:
         params_ = params;
         size_ = params;
     }
-    std::size_t size() const { return size_; }
-    std::uint32_t at(std::size_t index) const {
+    [[gnu::always_inline]] std::size_t size() const { return size_; }
+    [[gnu::always_inline]] std::uint32_t at(std::size_t index) const {
         return index < params_ ? static_cast<std::uint32_t>(index) : entries_[index];
     }
-    std::uint32_t back() const { return at(size_ - 1); }
+    [[gnu::always_inline]] std::uint32_t back() const { return at(size_ - 1); }
     // Whether local `slot` is live: a parameter while its entry is, another local once
     // bound and until destroyed.
     bool contains(std::uint32_t slot) const {
@@ -109,8 +109,8 @@ public:
         }
         return false;
     }
-    void push_back(std::uint32_t slot) { entries_[size_++] = slot; }
-    void pop_back() { --size_; }
+    [[gnu::always_inline]] void push_back(std::uint32_t slot) { entries_[size_++] = slot; }
+    [[gnu::always_inline]] void pop_back() { --size_; }
 
 private:
     std::uint32_t* entries_ = nullptr;
@@ -206,6 +206,27 @@ struct FunctionInfo {
     std::uint32_t locals = 0;     // locals.size()
     std::uint32_t max_depth = 0;
 };
+
+struct FunctionFacts;  // vm_verify.hpp
+
+// The decoded code the Machine runs for `function` of `module`, and in `max_depth` the
+// room enter_frame reserves for it (decode_first runs it once per function and run; the
+// tests read a function's codes through it): decode, classify_addresses and
+// bind_wide_constants; with `fuse`, specialize, then rewrite_verified for a verified
+// function when `fast_store` (no on_destroy), then bind_hot_codes (VM-17). `pool` keeps
+// the constant Values the code points to for the run. In vm_verify.cpp.
+std::vector<Decoded> decode_for_run(const ir::Module& module, const ir::Function& function,
+                                    bool fuse, bool fast_store, std::deque<Value>& pool,
+                                    std::uint32_t& max_depth);
+// VM-17, on code decoded with fusion: every push_string becomes kPushString, its String
+// Value made once into `pool`; with `facts` (a verified function whose verified codes run,
+// else null) each reached instruction vm_decode.hpp lists gets its VM-17 code. Bound: one
+// Value per push_string of the functions decoded. In vm_frames.cpp.
+void bind_hot_codes(const ir::Function& function, std::vector<Decoded>& code,
+                    const FunctionFacts* facts, std::deque<Value>& pool);
+// Every pc a jump, jump_if_false, and_then, or_else or branch_tag continues at, as decode
+// reads them for its fusions. In vm_verify.cpp.
+std::vector<bool> jump_targets(const ir::Function& function);
 
 // The operands built-in `builtin` takes off the operand stack (exit reads its one in
 // place); every built-in that returns pushes one result. As vm_builtins.cpp,
@@ -360,9 +381,9 @@ class ScopeStack {
 public:
     void clear() { size_ = 0; }
     bool empty() const { return size_ == 0; }
-    std::size_t back() const { return marks_[size_ - 1]; }
-    void pop_back() { --size_; }
-    void push_back(std::size_t live) {
+    [[gnu::always_inline]] std::size_t back() const { return marks_[size_ - 1]; }
+    [[gnu::always_inline]] void pop_back() { --size_; }
+    [[gnu::always_inline]] void push_back(std::size_t live) {
         if (size_ == capacity_) [[unlikely]] {
             grow();
         }
@@ -612,8 +633,9 @@ private:
     std::vector<std::vector<Decoded>> decoded_;
     std::vector<FunctionInfo> info_;
     // The Int256 and UInt256 constants of the decoded functions (INT-2,
-    // bind_wide_constants): one Value per such push_int, kept for the run, which its
-    // kPushWide slot copies. Bound: the wide literals of the functions the run entered.
+    // bind_wide_constants) and, in fused code, their String literals (VM-17,
+    // bind_hot_codes): one Value per such push_int or push_string, kept for the run, which
+    // its kPushWide slot copies. Bound: those literals of the functions the run entered.
     std::deque<Value> constants_;
     // The live call stack (VM-15), explicit, never the C++ stack: top_ is the live frame
     // and each frame's caller the one below it, down to root_, which is never live (the

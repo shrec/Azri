@@ -321,8 +321,9 @@ Value checked_from(Num target, const Value& value) {
 Value conversion_builtin(const ir::Instruction& in, const Value& operand) {
     const Value& value = view(operand);
     switch (in.builtin) {
-        case Builtin::to_string:
-            return make_string(to_text(value));
+        case Builtin::to_string:  // an integer by integer_text, as kIntegerText (VM-17)
+            return is_signed(value.kind()) ? integer_text(value.integer())
+                                           : make_string(to_text(value));
         case Builtin::int64_from_int32:
             return make_signed(Num::int64, value.integer());
         case Builtin::float64_from_int32:
@@ -523,32 +524,9 @@ Value parse_float(const std::string& text) {
     return make_some(make_float(std::strtod(text.c_str(), nullptr)));
 }
 
-// s.concat(other). A receiver this instruction owns alone (Value::text_alone: a
-// popped string value, never an address, whose cell no other value shares) is
-// appended to in place, without allocating once its buffer has room: the result
-// of the previous concat in a.concat(b).concat(c). `other` cannot share that cell
-// (it would hold a second reference), so its text stays valid while it is
-// appended, s.concat(s) included. A shared receiver or an address keeps its text:
-// the result is one new cell of the joined length, as before, or the other side's
-// cell, shared, when one side is empty.
-Value concat(Value receiver, const Value& other) {
-    const std::string& tail = view(other).text();
-    if (std::string* own = receiver.text_alone()) {
-        own->append(tail);
-        return receiver;
-    }
-    const Value& head = view(receiver);
-    if (tail.empty()) {
-        return head;
-    }
-    if (head.text().empty()) {
-        return view(other);
-    }
-    return make_text(head.text(), tail);
-}
-
 // slice and concat move their receiver out of its slot (in place where it is
-// unshared); the others read their operands where they lie.
+// unshared; concat_text is in vm_frames.cpp since VM-17); the others read their
+// operands where they lie.
 Value string_builtin(const ir::Instruction& in, Value* operands) {
     switch (in.builtin) {
         case Builtin::string_slice:
@@ -557,7 +535,7 @@ Value string_builtin(const ir::Instruction& in, Value* operands) {
         case Builtin::string_byte_at:
             return byte_at(view(operands[0]).text(), operands[1].integer(), in.span);
         case Builtin::string_concat:
-            return concat(std::move(operands[0]), operands[1]);
+            return concat_text(std::move(operands[0]), operands[1]);
         default:
             break;
     }
@@ -598,8 +576,8 @@ Value container_builtin(const ir::Instruction& in, Value* operands, const ir::Mo
     switch (in.builtin) {
         case Builtin::vector_empty:
             return make_vector({});
-        case Builtin::vector_push:
-            vector_place(operands[0]).items_mut().push_back(std::move(operands[1]));
+        case Builtin::vector_push:  // push_item, as kVectorPush (VM-17)
+            push_item(vector_place(operands[0]), std::move(operands[1]));
             return make_unit();
         case Builtin::vector_pop: {
             Value& vector = vector_place(operands[0]);

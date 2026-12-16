@@ -5,12 +5,8 @@
 // directly, then through hand-built ir run by run_module (a whole List or
 // Dictionary held in a second local, which no source program can make: neither is
 // a copy type, reference §4.3), then through `azri run` programs.
-//
-// Frees are counted by this test binary, not by the VM: it replaces the global
-// operator new and delete (malloc and free underneath), and its operator delete
-// reports every freed pointer to the FreeWatch below, so the VM's free path
-// carries no observer. The count is per test binary rather than per Machine: a
-// Value does not know a Machine, and RunHooks (vm.hpp) is outside this card.
+// Frees are counted by this test binary, not by the VM, whose free path has no observer:
+// its operator new and delete report each freed pointer to the FreeWatch below.
 
 #include <atomic>
 #include <cstddef>
@@ -32,6 +28,9 @@
 #include "azri/ir.hpp"
 #include "azri/source.hpp"
 #include "azri/vm.hpp"
+
+// Allocations through the operator new below, counted by vm_inline_ops_test.cpp (VM-17).
+std::atomic<std::uint64_t> azri_test_allocations{0};
 
 namespace {
 
@@ -58,6 +57,7 @@ void note_free(const void* pointer) noexcept {
 }
 
 void* allocate(std::size_t size) noexcept {
+    azri_test_allocations.fetch_add(1, std::memory_order_relaxed);
     return std::malloc(size == 0 ? 1 : size);
 }
 

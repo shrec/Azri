@@ -13,95 +13,14 @@
 // The uncounted run loop over the decoded code of VM-5 (the decoder, its fusions and
 // the verifier are in vm_verify.cpp; the counted loop, which runs the generic helpers
 // only, is in vm.cpp since VM-16 moved it there to keep this file under the size
-// limit): value comparison (shared by the plain and the fused instructions) and
-// Machine::run<false>, one flat switch over the compact opcodes. It keeps its dispatch
-// state in registers and runs the operators, store_local, the place operations and the
-// fused instructions through the kernels of vm_decode.hpp, Int64 inline per operator
-// (VM-8), which fall back to the generic helpers; a verified function's codes run
-// without the checks the verifier proved (VM-10).
+// limit; value comparison, which the plain and the fused instructions share, is in
+// vm_collections.cpp since VM-17, for the same reason): Machine::run<false>, one flat
+// switch over the compact opcodes. It keeps its dispatch state in registers and runs the
+// operators, store_local, the place operations and the fused instructions through the
+// kernels of vm_decode.hpp, Int64 inline per operator (VM-8), which fall back to the
+// generic helpers; a verified function's codes run without the checks the verifier
+// proved (VM-10), and the VM-17 codes inline as well (the handlers below).
 namespace azri::vm_detail {
-
-bool values_equal(const Value& left, const Value& right) {
-    if (left.kind() != right.kind()) {
-        return false;
-    }
-    switch (left.kind()) {
-        case Value::Kind::unit:
-            return true;
-        case Value::Kind::boolean:
-            return left.flag() == right.flag();
-        case Value::Kind::int32:
-        case Value::Kind::int64:
-            return left.integer() == right.integer();
-        case Value::Kind::uint64:
-            return left.natural() == right.natural();
-        case Value::Kind::float64:
-            return left.real() == right.real();  // NaN is unequal (§6.2)
-        case Value::Kind::string:
-            return left.text() == right.text();
-        case Value::Kind::aggregate:
-        case Value::Kind::vector: {
-            const std::vector<Value>& a = left.items();
-            const std::vector<Value>& b = right.items();
-            return left.tag() == right.tag() &&
-                   std::equal(a.begin(), a.end(), b.begin(), b.end(), values_equal);
-        }
-        case Value::Kind::address:  // Ref/Mut compare the places' values (§4.2)
-            if (left.target() == nullptr || right.target() == nullptr) {
-                return left.target() == right.target();
-            }
-            return values_equal(*left.target(), *right.target());
-        case Value::Kind::box:  // Own/Shared compare the boxed values (§4.2)
-            return values_equal(left.boxed(), right.boxed());
-        case Value::Kind::dictionary:
-            return dictionaries_equal(left, right);
-        case Value::Kind::int256:
-        case Value::Kind::uint256:
-            return wide_equal(left, right);  // vm_wide.cpp
-    }
-    return false;
-}
-
-bool values_less(const Value& left, const Value& right) {
-    if (left.kind() != right.kind()) {
-        fault("ordering between different types");
-    }
-    switch (left.kind()) {
-        case Value::Kind::int32:
-        case Value::Kind::int64:
-            return left.integer() < right.integer();
-        case Value::Kind::uint64:
-            return left.natural() < right.natural();
-        case Value::Kind::float64:
-            return left.real() < right.real();
-        case Value::Kind::string:
-            return left.text() < right.text();  // char_traits<char> compares bytes as unsigned
-        case Value::Kind::int256:
-        case Value::Kind::uint256:
-            return wide_less(left, right);  // vm_wide.cpp
-        default:
-            fault("ordering on a type without it");
-    }
-}
-
-bool compare(ir::Op op, const Value& left, const Value& right) {
-    switch (op) {
-        case ir::Op::eq:
-            return values_equal(left, right);
-        case ir::Op::ne:
-            return !values_equal(left, right);
-        case ir::Op::lt:
-            return values_less(left, right);
-        case ir::Op::le:
-            return values_less(left, right) || values_equal(left, right);
-        case ir::Op::gt:
-            return values_less(right, left);
-        case ir::Op::ge:
-            return values_less(right, left) || values_equal(left, right);
-        default:
-            fault("not a comparison operator");
-    }
-}
 
 namespace {
 
@@ -134,6 +53,159 @@ template <Op kOp>
     return true;
 }
 
+// The handlers of the VM-17 codes (vm_decode.hpp), forced inline into run<false>. Each
+// replaces the default case's save, step (two switches and the generic helper) and
+// reload, about 3x a fast op at 753729a (callgrind and the VM-2 flow counter, bench/vm);
+// what each one still costs is a hypothesis until the manager's callgrind measures it.
+// None calls a std::vector member: the cell work is the out-of-line kernels of vm.hpp.
+
+// A value passed as an address is read through it (view, inline).
+[[gnu::always_inline]] inline const Value& viewed(const Value& value) noexcept {
+    const Value* const target = value.target();
+    return target != nullptr ? *target : value;
+}
+
+// kVerifiedBind: the operand into the local by the raw store, the local onto the live
+// list. Safe without local_op's Frame::live search: unbound_binds proved at decode that the
+// local is not live here, the verifier counted the operand, and no moved flag is kept (a
+// Machine with on_destroy runs no verified code). Removes step and the search loop.
+[[gnu::always_inline]] inline void bind_unbound(Frame& current, OperandStack& stack,
+                                                std::uint32_t slot) {
+    overwrite(current.locals[slot], stack.pop());
+    current.live.push_back(slot);
+}
+
+// kVerifiedScopeEnd: control_op's scope_end without on_destroy, where destroy is the reset
+// of each local bound since the scope began, newest first, as destroy_from runs it. The
+// verifier proved the scope open (Verdict::scope). Removes step, destroy_from and a call
+// per local.
+[[gnu::always_inline]] inline void end_scope(Frame& current) {
+    const std::size_t first = current.scopes.back();
+    current.scopes.pop_back();
+    while (current.live.size() > first) {
+        const std::uint32_t slot = current.live.back();
+        current.live.pop_back();
+        current.locals[slot].reset();
+    }
+}
+
+// kVerifiedStruct: the fields, which the verifier counted, move into the cell (struct_of)
+// and their units are forgotten; the struct goes into the room they left, or with no field
+// into the room max_depth reserved. Removes step, aggregate_op and the operand count.
+[[gnu::always_inline]] inline void make_struct_top(OperandStack& stack, std::uint32_t count) {
+    Value made = struct_of(stack.last(count), count);
+    stack.abandon(count);
+    stack.push_unchecked(std::move(made));
+}
+
+// kVerifiedVariant: the payload, moved out of the top, into its cell (variant_of); the
+// variant goes where it lay, a unit now. Removes step, aggregate_op, a pop and a push.
+[[gnu::always_inline]] inline void make_variant_top(OperandStack& stack, std::uint32_t tag) {
+    Value made = variant_of(tag, std::move(stack.back()));
+    overwrite_scalar(stack.back(), std::move(made));
+}
+
+// kVerifiedBranchTag: ip at the target of the top's tag (read through an address, not
+// popped), from the targets decode put in imm and b; false, nothing changed, where
+// aggregate_op faults. Removes step, aggregate_op and the Frame::pc round trip.
+[[gnu::always_inline]] inline bool branch_on_tag(const Value& top, const Decoded& in,
+                                                 const Decoded* code, const Decoded*& ip) {
+    const Value& value = viewed(top);
+    if (value.kind() != Value::Kind::aggregate || value.tag() >= in.b) {
+        return false;
+    }
+    const auto* const targets =
+        reinterpret_cast<const std::uint32_t*>(static_cast<std::intptr_t>(in.imm));
+    ip = code + targets[value.tag()];
+    return true;
+}
+
+// kVerifiedUnwrap: through an address, the address of the payload by the pinned path (as
+// aggregate_op's field_place escape); an owned aggregate's payload over it (unwrap_owned).
+// False, nothing changed, where aggregate_op faults. Removes step, aggregate_op, a pop and
+// a push.
+[[gnu::always_inline]] inline bool unwrap_top(Value& top) {
+    if (top.target() != nullptr) {
+        return field_use<AddressUse::escape>(top, 0);
+    }
+    return unwrap_owned(top);
+}
+
+// kIndexLoad: [address of v or d, index] -> [copy of v[i] or d[key]] by the read path, as
+// addr_index (read) and load leave it, with no address pushed and popped and one dispatch.
+// An absent key raises AZ-P0013 at the addr_index's span, as element_place does. False,
+// nothing changed, anywhere else (an index out of range, a box, a fault): addr_index then
+// runs through step and the covered load follows.
+[[gnu::always_inline]] inline bool index_load(OperandStack& stack, const Decoded& in) {
+    Value* const container = stack.below(1).target();
+    if (container == nullptr) {
+        return false;
+    }
+    if (const Value* const element = element_in<AddressUse::read>(*container, stack.back())) {
+        Value copy(*element);
+        stack.drop_scalar();  // the Int64 index
+        overwrite_scalar(stack.back(), std::move(copy));  // over the address: no cell
+        return true;
+    }
+    if (container->kind() != Value::Kind::dictionary) {
+        return false;
+    }
+    Value copy(dictionary_entry(std::as_const(*container), stack.back(), in.source->span));
+    stack.drop(1);  // the key, which may own a cell
+    overwrite_scalar(stack.back(), std::move(copy));
+    return true;
+}
+
+// A value-level built-in's operands go and its result takes their place, as value_builtin
+// leaves them: the result made first, then the operands dropped, then the result pushed
+// into the room they left.
+[[gnu::always_inline]] inline void replace_operands(OperandStack& stack, std::uint32_t count,
+                                                    Value result) {
+    stack.drop(count);
+    stack.push_unchecked(std::move(result));
+}
+
+// kVectorLength and kStringLength: the operand's length (read through an address) over
+// it, as container_builtin and string_builtin give it. Each built-in code removes
+// value_builtin's builtin_operands switch, builtin_in_place's family tests and the
+// family's own switch.
+template <bool kText>
+[[gnu::always_inline]] inline void length_top(Value& top) {
+    const Value& value = viewed(top);
+    std::size_t length = 0;
+    if constexpr (kText) {
+        length = value.text().size();
+    } else {
+        length = value.items().size();
+    }
+    overwrite(top, make_signed(Num::int64, static_cast<std::int64_t>(length)));
+}
+
+// kVectorPush: the item onto the vector the address operand names (push_item), then unit
+// over the address. False, nothing changed, unless it names a vector: value_builtin then
+// faults as vector_place does.
+[[gnu::always_inline]] inline bool push_top(OperandStack& stack) {
+    Value* const vector = stack.below(1).target();
+    if (vector == nullptr || vector->kind() != Value::Kind::vector) {
+        return false;
+    }
+    push_item(*vector, std::move(stack.back()));
+    stack.drop_scalar();  // the moved-out item: unit
+    overwrite_scalar(stack.back(), make_unit());  // over the address: no cell
+    return true;
+}
+
+// kIntegerText: an Int32 or Int64 operand's text over it (integer_text). False, nothing
+// changed, for another kind: value_builtin runs conversion_builtin (Float64, Bool, a fault).
+[[gnu::always_inline]] inline bool integer_text_top(Value& top) {
+    const Value& value = viewed(top);
+    if (value.kind() != Value::Kind::int64 && value.kind() != Value::Kind::int32) {
+        return false;
+    }
+    overwrite(top, integer_text(value.integer()));
+    return true;
+}
+
 }  // namespace
 
 Value Machine::execute(std::uint32_t function) {
@@ -149,98 +221,8 @@ Value Machine::execute(std::uint32_t function) {
     return Value{};
 }
 
-// x OP k (kLocalConstOp) where the Int64 kernel did not run it: the local by
-// reference and the constant, so a local of another kind (a Ref, a String) does
-// exactly what load_local; push_int; OP did. Fast path: fast_compare, or fast_arith
-// writing a new stack slot. Fallback: compare (inside fast_compare) or apply_binary,
-// so a panic carries the operator's span; a panic ends the run, so the unit slot it
-// leaves is never read. `left` is a local's slot, never an operand, so a push that
-// grows the operand stack leaves it valid.
-void Machine::local_const_op(const Value& left, const Decoded& in) {
-    const Value right = constant(in);
-    if (is_comparison(in.op)) {
-        stack_.push(make_bool(fast_compare(in.op, left, right)));
-    } else {
-        stack_.push(Value{});  // the result's slot
-        if (!fast_arith(in.op, left, right, stack_.back())) {
-            stack_.back() = apply_binary(*in.source, left, right);
-        }
-    }
-}
-
-// [l, r] -> [l OP r] for add, sub, mul, div and rem. Fast path: fast_arith writes
-// the result over l and r is dropped. Fallback (fewer than two operands in this
-// frame, counted only when `checked`, or fast_arith declines): binary on the
-// untouched stack, which faults or panics as before. A verified function's codes pass
-// checked false: the verifier counted the operands (VM-10).
-void Machine::arith_in_place(const Frame& current, const Decoded& in, bool checked) {
-    if (!checked || has_operands(current, 2)) {
-        Value& left = stack_.below(1);
-        if (fast_arith(in.op, left, stack_.back(), left)) {
-            stack_.drop_scalar();  // r is a number of l's kind: no cell
-            return;
-        }
-    }
-    binary(*in.source);
-}
-
-// [l, r] -> [l CMP r]. Fast path: fast_compare, its Bool written over l by the raw
-// store and r dropped. Fallback: with fewer than two operands in this frame (counted
-// only when `checked`), comparison, which faults as before.
-void Machine::compare_in_place(const Frame& current, Op op, bool checked) {
-    if (checked && !has_operands(current, 2)) {
-        return comparison(op);
-    }
-    Value& left = stack_.below(1);
-    const bool result = fast_compare(op, left, stack_.back());
-    stack_.drop(1);
-    overwrite(left, make_bool(result));
-}
-
-// store_local while on_destroy is empty (fast_store_), as in every production run.
-// §6.1 step 3 then destroys the old value without an event and the assignment
-// releases it all the same, so the Frame::live search and destroy are skipped; the
-// value goes in by the raw store. No moved flag: only on_destroy reads them, and with
-// it this path never runs (VM-10). Fallback: with no operand in this frame,
-// store_local, which faults.
-void Machine::assign_local(Frame& current, std::uint32_t slot) {
-    if (!has_operands(current, 1)) {
-        return store_local(current, slot);
-    }
-    overwrite(current.locals[slot], stack_.pop());
-}
-
-// local = left OP right for kLocalConstStore and kLocalsStore, the local in
-// in.target. Fast path, only while on_destroy is empty (fast_store): fast_arith
-// writes the local, as assign_local would; for an Int256 or UInt256 (INT-2), which
-// fast_arith declines, wide_into does, into the local's own cell when it is unshared,
-// so `x = x + y` writes x in place. Fallback (on_destroy set, or both decline):
-// apply_binary pushes the result and store_local assigns it, with the plain
-// sequence's panics, faults and destroy events.
-void Machine::op_into_local(Frame& current, const Decoded& in, const Value& left,
-                            const Value& right, bool fast_store) {
-    if (fast_store && (fast_arith(in.op, left, right, current.locals[in.target]) ||
-                       wide_into(*in.source, current.locals[in.target], left, right))) {
-        return;
-    }
-    push(apply_binary(*in.source, left, right));
-    store_local(current, in.target);
-}
-
-// [l, r] OP; store_local y (kOpStore, y in in.target): op_into_local on the two
-// operands, which the fast path then drops (numbers of one kind: no cell). Fallback:
-// binary and store_local on the untouched stack. The operands are counted only when
-// `checked`.
-void Machine::op_store(Frame& current, const Decoded& in, bool checked) {
-    if (fast_store_ && (!checked || has_operands(current, 2)) &&
-        fast_arith(in.op, stack_.below(1), stack_.back(), current.locals[in.target])) {
-        stack_.drop_scalar();
-        stack_.drop_scalar();
-    } else {
-        binary(*in.source);
-        store_local(current, in.target);
-    }
-}
+// The generic fallbacks of the operators below (local_const_op to op_store, never
+// inlined) are in vm_frames.cpp since VM-17, which needed their room here.
 
 // [l, r] -> [l OP r] or [l CMP r] for a plain operator (VM-8). Two Int64 inline: the
 // result goes over l by the raw store (l is an Int64, so it owns no cell) and r, an
@@ -485,6 +467,30 @@ inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded
     case kRefFieldAddr + static_cast<Code>(AddressUse::USE):                    \
         ip += ref_field_addr<AddressUse::USE>(stack_, locals[in.a], in) ? 2 : 0; \
         break;
+// A VM-17 code (vm_decode.hpp) whose operands the verifier counted: the handler HOT; where
+// it declines, step on the untouched stack, which raises the plain instruction's panic or
+// fault (a built-in declines to value_builtin, AZRI_BUILTIN).
+#define AZRI_INLINE(CODE, HOT)     \
+    case CODE:                     \
+        if (!(HOT)) [[unlikely]] { \
+            save();                \
+            step(*in.source);      \
+            reload();              \
+        }                          \
+        break;
+#define AZRI_BUILTIN(CODE, HOT)       \
+    case CODE:                        \
+        if (!(HOT)) [[unlikely]] {    \
+            value_builtin(*in.source); \
+        }                             \
+        break;
+// The verified addr_field and addr_index of each AddressUse: no operand count, no test of
+// in.target (VM-17, the VM-16 waste the manager measured with objdump).
+#define AZRI_VERIFIED_ADDR(USE)                                                 \
+    AZRI_INLINE(kVerifiedAddrField + static_cast<Code>(AddressUse::USE),        \
+                field_use<AddressUse::USE>(stack_.back(), in.a))                \
+    AZRI_INLINE(kVerifiedAddrIndex + static_cast<Code>(AddressUse::USE),        \
+                index_use<AddressUse::USE>(stack_))
 
 // The uncounted loop (VM-8), after LuaJIT's interpreter. Its dispatch state lives in
 // variables the compiler can keep in registers instead of in the Frame: `current`
@@ -497,15 +503,16 @@ inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded
 // reserved, the others run store_local, jump_if_false, call, ret and a value-level
 // call_builtin without the operand count the verifier proved. The place operations
 // and the fused place chains (VM-16) run inline too, their declines through step or
-// the covered plain slots.
+// the covered plain slots; so do the VM-17 codes (scope_begin in any fused code).
 //
 // What it calls is explicit (VM-15): the operand stack's members, Value's copy, move
 // and destructor, call_verified, enter_frame, leave_verified, value_builtin and the
-// place kernels are forced inline; its other calls go to the cold paths (fault,
-// panic_at, growth, decode_first, the on_destroy path), the cell work (copy_cell,
-// release_cell, unshare_cell), the generic fallbacks (all [[gnu::noinline]]), step,
-// builtin_in_place and the checked call and ret. No handler calls a std::vector member
-// (the place kernels read only the inline size and data).
+// place kernels and VM-17 handlers are forced inline; its other calls go to the cold
+// paths (fault, panic_at, growth, decode_first, the on_destroy path), the cell work
+// (copy_cell, release_cell, unshare_cell and the VM-17 kernels of vm.hpp), the generic
+// fallbacks (all [[gnu::noinline]]), step, builtin_in_place, dictionary_entry and the
+// checked call and ret. No handler calls a std::vector member (the place kernels read
+// only the inline size and data).
 //
 // Where that state meets the Frame, every place:
 // - save (Frame::pc = ip - code): before call (ret resumes the caller there), before
@@ -636,8 +643,8 @@ void Machine::run<false>() {
                 AZRI_CONST_OPERATORS(AZRI_CONST_OP)
                 AZRI_COMPARISONS(AZRI_BRANCHES)
                 AZRI_ARITHMETIC(AZRI_STORES)
-                case code_of(Op::addr_local):  // measured: 15 instructions, one push
-                    stack_.push(make_address(locals + in.a));
+                case code_of(Op::addr_local):  // measured (VM-16): 15 instructions, one push
+                    push_address(stack_, locals + in.a);
                     break;
                 AZRI_PLACE(Op::deref, deref_top(stack_.back()), 1)
                 AZRI_PLACE(Op::addr_field, field_top(stack_.back(), in), 1)
@@ -645,14 +652,78 @@ void Machine::run<false>() {
                 AZRI_PLACE(Op::load, load_top(stack_.back()), 1)
                 AZRI_PLACE(Op::store, store_top(stack_), 2)
                 case kRefFieldLoad:  // declined: ip stays, the covered deref runs next
-                    ip += ref_field_load(stack_, locals[in.a], in) ? 3 : 0;
+                    if (ref_field_load(stack_, locals[in.a], in)) [[likely]] {
+                        ip += 3;
+                    }
                     break;
                 case kLocalFieldLoad:  // declined: ip stays, the covered addr_field runs
-                    ip += local_field_load(stack_, locals[in.a], in) ? 2 : 0;
+                    if (local_field_load(stack_, locals[in.a], in)) [[likely]] {
+                        ip += 2;
+                    }
                     break;
                 AZRI_FIELD_ADDR(escape)
                 AZRI_FIELD_ADDR(read)
                 AZRI_FIELD_ADDR(write)
+                // VM-17 (vm_decode.hpp; the handlers above say what each removes).
+                case code_of(Op::scope_begin):  // control_op's, which checks nothing
+                    current->scopes.push_back(current->live.size());
+                    break;
+                case kVerifiedBind:
+                    bind_unbound(*current, stack_, in.a);
+                    break;
+                case kVerifiedMove:  // the move leaves unit in the slot, as local_op's
+                    stack_.push_unchecked(std::move(locals[in.a]));
+                    break;
+                case kVerifiedScopeEnd:
+                    end_scope(*current);
+                    break;
+                case kVerifiedStruct:
+                    make_struct_top(stack_, in.a);
+                    break;
+                case kVerifiedVariant:
+                    make_variant_top(stack_, in.a);
+                    break;
+                case kVerifiedTag:  // no payload: the header and the tag, no cell
+                    stack_.push_unchecked(make_aggregate_from(in.a, {}));
+                    break;
+                AZRI_INLINE(kVerifiedBranchTag, branch_on_tag(stack_.back(), in, code, ip))
+                AZRI_INLINE(kVerifiedUnwrap, unwrap_top(stack_.back()))
+                AZRI_INLINE(kVerifiedDeref, deref_top(stack_.back()))
+                AZRI_INLINE(kVerifiedPlaceLoad, load_top(stack_.back()))
+                AZRI_INLINE(kVerifiedPlaceStore, store_top(stack_))
+                AZRI_VERIFIED_ADDR(escape)
+                AZRI_VERIFIED_ADDR(read)
+                AZRI_VERIFIED_ADDR(write)
+                case kIndexLoad:  // declined: addr_index through step, then the covered load
+                    if (index_load(stack_, in)) [[likely]] {
+                        ++ip;
+                    } else {
+                        save();
+                        step(*in.source);
+                        reload();
+                    }
+                    break;
+                case kVectorLength:
+                    length_top<false>(stack_.back());
+                    break;
+                case kStringLength:
+                    length_top<true>(stack_.back());
+                    break;
+                AZRI_BUILTIN(kVectorPush, push_top(stack_))
+                AZRI_BUILTIN(kIntegerText, integer_text_top(stack_.back()))
+                case kStringConcat:  // the receiver moves out, as string_builtin's
+                    replace_operands(stack_, 2,
+                                     concat_text(std::move(stack_.below(1)), stack_.back()));
+                    break;
+                case kDictionaryHas:
+                    replace_operands(stack_, 2, contains_key_of(stack_.last(2)));
+                    break;
+                case kDictionarySet:
+                    replace_operands(stack_, 3, put_entry(*in.source, stack_.last(3)));
+                    break;
+                case kDictionaryRemove:
+                    replace_operands(stack_, 2, remove_key(stack_.last(2)));
+                    break;
                 case kTrap:
                     ran_past(*current);
                     break;
@@ -678,5 +749,8 @@ void Machine::run<false>() {
 #undef AZRI_STORES
 #undef AZRI_PLACE
 #undef AZRI_FIELD_ADDR
+#undef AZRI_INLINE
+#undef AZRI_BUILTIN
+#undef AZRI_VERIFIED_ADDR
 
 }  // namespace azri::vm_detail
