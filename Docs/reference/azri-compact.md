@@ -191,6 +191,7 @@ effects: none
 ## 7. Diagnostics
 
 `azri-mvp.md` §7; catalogs `azri-toolchain.md` §7.4, §7.5.
+After an error run `azri fix f.azr` first; edit by hand only what it leaves.
 
 ## 8. CLI contract
 

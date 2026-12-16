@@ -17,6 +17,7 @@
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
 #include "azri/driver.hpp"
+#include "azri/fix.hpp"
 #include "azri/format.hpp"
 #include "azri/ir.hpp"
 #include "azri/json.hpp"
@@ -48,7 +49,8 @@ constexpr std::string_view usage =
     "       azri check [--json] <file.azr>\n"
     "       azri run [--json] <file.azr> [program-args...]\n"
     "       azri test [--json] <file.azr>\n"
-    "       azri fmt <file.azr>\n";
+    "       azri fmt <file.azr>\n"
+    "       azri fix [--json] <file.azr>\n";
 
 struct Invocation {
     std::string_view command;
@@ -58,7 +60,7 @@ struct Invocation {
 };
 
 bool is_command(std::string_view name) {
-    return name == "check" || name == "run" || name == "test" || name == "fmt";
+    return name == "check" || name == "run" || name == "test" || name == "fmt" || name == "fix";
 }
 
 // A reason line followed by the usage text (reference §8.3), exit code 2.
@@ -267,6 +269,18 @@ int command_fmt(const Invocation& invocation, const SourceFile& source, std::ost
     return exit_ok;
 }
 
+// `azri fix` (toolchain reference §8.1): fix.cpp applies the fixes and writes the
+// files through write_file; the remaining diagnostics are printed as `check`
+// prints them, with its exit code.
+int command_fix(const Job& job) {
+    const FixOutcome outcome = fix_program(job.source, job.json, write_file, job.out);
+    if (outcome.unwritable) {
+        return usage_error(job.err, "cannot write '" + *outcome.unwritable + "'");
+    }
+    emit_program(job, outcome.program);
+    return outcome.program.has_errors() ? exit_diagnostics : exit_ok;
+}
+
 constexpr std::string_view skeleton_usage =
     "usage: azri skeleton [--json] <file.azr> <fn> [--template <name>]\n"
     "       azri skeleton --list\n"
@@ -458,6 +472,11 @@ int dispatch(const Invocation& invocation, const SourceFile& source, std::ostrea
              std::ostream& err, const CacheConfig& cache) {
     if (invocation.command == "fmt") {
         return command_fmt(invocation, source, err);
+    }
+    if (invocation.command == "fix") {
+        // No module graph cache: `fix` creates no file (toolchain reference §8.1).
+        const std::filesystem::path receipt_file(source.path());
+        return command_fix(Job{source, receipt_file, invocation.json, out, err, no_cache});
     }
     const Command command = invocation.command == "check" ? Command::check
                             : invocation.command == "run" ? Command::run

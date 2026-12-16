@@ -40,7 +40,8 @@ constexpr std::string_view kUsage =
     "       azri check [--json] <file.azr>\n"
     "       azri run [--json] <file.azr> [program-args...]\n"
     "       azri test [--json] <file.azr>\n"
-    "       azri fmt <file.azr>\n";
+    "       azri fmt <file.azr>\n"
+    "       azri fix [--json] <file.azr>\n";
 
 constexpr std::string_view kCalculatorStdout =
     "2 * (3 + 4) = 14\n"
