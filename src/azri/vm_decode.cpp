@@ -10,14 +10,15 @@
 #include "azri/vm.hpp"
 #include "azri/vm_internal.hpp"
 
-// The run loops over the decoded code of VM-5 (the decoder, its fusions and the
-// verifier are in vm_verify.cpp): value comparison (shared by the plain and the fused
-// instructions) and the Machine's two run loops, each one flat switch over the compact
-// opcodes. The uncounted loop keeps its dispatch state in registers and runs the
-// operators, store_local and the fused instructions through the kernels of
-// vm_decode.hpp, Int64 inline per operator (VM-8), which fall back to the generic
-// helpers; a verified function's codes run without the checks the verifier proved
-// (VM-10). The counted loop runs the generic helpers only.
+// The uncounted run loop over the decoded code of VM-5 (the decoder, its fusions and
+// the verifier are in vm_verify.cpp; the counted loop, which runs the generic helpers
+// only, is in vm.cpp since VM-16 moved it there to keep this file under the size
+// limit): value comparison (shared by the plain and the fused instructions) and
+// Machine::run<false>, one flat switch over the compact opcodes. It keeps its dispatch
+// state in registers and runs the operators, store_local, the place operations and the
+// fused instructions through the kernels of vm_decode.hpp, Int64 inline per operator
+// (VM-8), which fall back to the generic helpers; a verified function's codes run
+// without the checks the verifier proved (VM-10).
 namespace azri::vm_detail {
 
 bool values_equal(const Value& left, const Value& right) {
@@ -107,17 +108,6 @@ namespace {
 using ir::Num;
 using ir::Op;
 
-// The constant of a push_int or a fused instruction, as push_int makes it.
-Value constant(const Decoded& in) {
-    return in.num == Num::uint64 ? make_unsigned(static_cast<std::uint64_t>(in.imm))
-                                 : make_signed(in.num, in.imm);
-}
-
-// Cold and never inlined (VM-15): the kTrap case keeps one call it never takes.
-[[noreturn, gnu::noinline, gnu::cold]] void ran_past(const Frame& current) {
-    fault("function '" + current.function().name + "' ran past its last instruction");
-}
-
 // x CMP y for a fused branch (VM-8): two Int64 inline; anything else through
 // fast_compare (VM-6).
 template <Op kOp>
@@ -157,24 +147,6 @@ Value Machine::execute(std::uint32_t function) {
         return std::move(*finished_);
     }
     return Value{};
-}
-
-// Before each instruction of the counted loop, in the order the checks always
-// ran: running past the code faults first, then the step limit (AZ-P0010 at the
-// instruction that would pass it), then the step and its flow record. The code is
-// decoded without fusion here, so a step is one ir instruction.
-void Machine::count(const Frame& current) {
-    const Decoded& in = current.code()[current.pc];
-    if (in.code == kTrap) {
-        ran_past(current);
-    }
-    if (hooks_.step_limit != 0 && steps_ == hooks_.step_limit) {
-        panic_at("AZ-P0010", in.source->span);  // the next one would pass the limit
-    }
-    ++steps_;
-    if (hooks_.flow != nullptr) {
-        hooks_.flow->record(current.function(), depth_, *in.source);
-    }
 }
 
 // x OP k (kLocalConstOp) where the Int64 kernel did not run it: the local by
@@ -415,94 +387,6 @@ inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded
     stack_.drop_scalar();
 }
 
-// The counted loop (RunHooks::step_limit or RunHooks::flow set), as before VM-8: the
-// code is decoded without fusion, count runs before each instruction, pc lives in the
-// Frame and every operator and store_local runs its generic helper. One flat switch
-// over the compact opcodes; the cold ones run their ir instruction through step. pc
-// moves past an instruction before it runs (a call returns to the next one). Only ret
-// and expect can end the run, so only they test for its end.
-template <>
-void Machine::run<true>() {
-    for (;;) {
-        Frame& current = frame();
-        const Decoded& in = current.code()[current.pc];
-        count(current);
-        ++current.pc;
-        switch (in.code) {
-            case code_of(Op::push_unit):
-                push(make_unit());
-                break;
-            case code_of(Op::push_bool):
-                push(make_bool(in.imm != 0));
-                break;
-            case code_of(Op::push_int):
-                push(constant(in));
-                break;
-            case kPushWide:  // an Int256 or UInt256 constant: one more reference
-                push(wide_constant(in));
-                break;
-            case code_of(Op::load_local):
-                stack_.push(current.locals[in.a]);  // one copy, no temporary
-                break;
-            case code_of(Op::store_local):
-                store_local(current, in.a);
-                break;
-            case code_of(Op::pop):
-                pop();
-                break;
-            case code_of(Op::add):
-            case code_of(Op::sub):
-            case code_of(Op::mul):
-            case code_of(Op::div):
-            case code_of(Op::rem):
-            case code_of(Op::bit_and):
-            case code_of(Op::bit_or):
-            case code_of(Op::bit_xor):
-            case code_of(Op::shl):
-            case code_of(Op::shr):
-                binary(*in.source);
-                break;
-            case code_of(Op::eq):
-            case code_of(Op::ne):
-            case code_of(Op::lt):
-            case code_of(Op::le):
-            case code_of(Op::gt):
-            case code_of(Op::ge):
-                comparison(in.op);
-                break;
-            case code_of(Op::jump):
-                current.pc = in.a;
-                break;
-            case code_of(Op::jump_if_false):
-                if (!truth(pop())) {
-                    current.pc = in.a;
-                }
-                break;
-            case code_of(Op::call):
-                call(*in.source);
-                break;
-            case code_of(Op::ret):
-                ret();
-                if (depth_ == 0) {
-                    return;
-                }
-                break;
-            case code_of(Op::expect):
-                step(*in.source);
-                if (failed_expect_) {
-                    return;
-                }
-                break;
-            case kTrap:
-                ran_past(current);
-                break;
-            default:
-                step(*in.source);
-                break;
-        }
-    }
-}
-
 // The operator cases of run<false>, one per per-operator code (VM-8, VM-10). A list
 // macro expands CASE once per operator; each CASE is one case of the switch, over the
 // loop's own variables (current, code, ip, locals, in and fast_store). The checked
@@ -584,6 +468,23 @@ void Machine::run<true>() {
         int64_op_store<Op::OP>(*current, locals, in);                                    \
         ++ip;                                                                            \
         break;
+// The place operations (VM-16, vm_decode.hpp): the hot path in place on the operand
+// stack once this frame holds the operands; anything else, or a declined kernel, runs
+// step on the untouched stack, as the default case does.
+#define AZRI_PLACE(OP, HOT, OPERANDS)                                   \
+    case code_of(OP):                                                   \
+        if (!has_operands(*current, OPERANDS) || !(HOT)) [[unlikely]] { \
+            save();                                                     \
+            step(*in.source);                                           \
+            reload();                                                   \
+        }                                                               \
+        break;
+// kRefFieldAddr, one code per AddressUse (classify_addresses); declined, ip stays and
+// the covered deref and addr_field run.
+#define AZRI_FIELD_ADDR(USE)                                                    \
+    case kRefFieldAddr + static_cast<Code>(AddressUse::USE):                    \
+        ip += ref_field_addr<AddressUse::USE>(stack_, locals[in.a], in) ? 2 : 0; \
+        break;
 
 // The uncounted loop (VM-8), after LuaJIT's interpreter. Its dispatch state lives in
 // variables the compiler can keep in registers instead of in the Frame: `current`
@@ -594,14 +495,17 @@ void Machine::run<true>() {
 // A verified function's code (VM-10) also has the single verified codes of
 // vm_decode.hpp: kVerifiedLoad and kVerifiedPushInt push into the room enter_frame
 // reserved, the others run store_local, jump_if_false, call, ret and a value-level
-// call_builtin without the operand count the verifier proved.
+// call_builtin without the operand count the verifier proved. The place operations
+// and the fused place chains (VM-16) run inline too, their declines through step or
+// the covered plain slots.
 //
 // What it calls is explicit (VM-15): the operand stack's members, Value's copy, move
-// and destructor, call_verified, enter_frame, leave_verified and value_builtin are
-// forced inline; its other calls go to the cold paths (fault, panic_at, growth,
-// decode_first, the on_destroy path), the cell work (copy_cell, release_cell), the
-// generic fallbacks (all [[gnu::noinline]]), step, builtin_in_place and the checked call
-// and ret. No handler calls a std::vector member.
+// and destructor, call_verified, enter_frame, leave_verified, value_builtin and the
+// place kernels are forced inline; its other calls go to the cold paths (fault,
+// panic_at, growth, decode_first, the on_destroy path), the cell work (copy_cell,
+// release_cell, unshare_cell), the generic fallbacks (all [[gnu::noinline]]), step,
+// builtin_in_place and the checked call and ret. No handler calls a std::vector member
+// (the place kernels read only the inline size and data).
 //
 // Where that state meets the Frame, every place:
 // - save (Frame::pc = ip - code): before call (ret resumes the caller there), before
@@ -732,6 +636,23 @@ void Machine::run<false>() {
                 AZRI_CONST_OPERATORS(AZRI_CONST_OP)
                 AZRI_COMPARISONS(AZRI_BRANCHES)
                 AZRI_ARITHMETIC(AZRI_STORES)
+                case code_of(Op::addr_local):  // measured: 15 instructions, one push
+                    stack_.push(make_address(locals + in.a));
+                    break;
+                AZRI_PLACE(Op::deref, deref_top(stack_.back()), 1)
+                AZRI_PLACE(Op::addr_field, field_top(stack_.back(), in), 1)
+                AZRI_PLACE(Op::addr_index, index_top(stack_, in), 2)
+                AZRI_PLACE(Op::load, load_top(stack_.back()), 1)
+                AZRI_PLACE(Op::store, store_top(stack_), 2)
+                case kRefFieldLoad:  // declined: ip stays, the covered deref runs next
+                    ip += ref_field_load(stack_, locals[in.a], in) ? 3 : 0;
+                    break;
+                case kLocalFieldLoad:  // declined: ip stays, the covered addr_field runs
+                    ip += local_field_load(stack_, locals[in.a], in) ? 2 : 0;
+                    break;
+                AZRI_FIELD_ADDR(escape)
+                AZRI_FIELD_ADDR(read)
+                AZRI_FIELD_ADDR(write)
                 case kTrap:
                     ran_past(*current);
                     break;
@@ -755,5 +676,7 @@ void Machine::run<false>() {
 #undef AZRI_CONST_OP
 #undef AZRI_BRANCHES
 #undef AZRI_STORES
+#undef AZRI_PLACE
+#undef AZRI_FIELD_ADDR
 
 }  // namespace azri::vm_detail

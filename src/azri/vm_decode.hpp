@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <limits>
@@ -11,9 +12,10 @@
 #include "azri/vm_value.hpp"
 
 // The VM's private decoded form of an ir::Function (VM-5), and the kernels the run
-// loops compute operators with (at the end). Shared by vm.cpp, vm_decode.cpp (the run
-// loops) and vm_verify.cpp (the decoder, the verifier and the rewrite of a verified
-// function, VM-10); not part of the public contract.
+// loops compute operators and place operations with (at the end). Shared by vm.cpp
+// (the counted run loop), vm_decode.cpp (the uncounted one) and vm_verify.cpp (the
+// decoder, the verifier and the rewrite of a verified function, VM-10); not part of
+// the public contract.
 // ir::Instruction, ir::verify and everything outside the VM are unchanged.
 //
 // The Machine decodes a function the first time it enters it and keeps the result
@@ -23,8 +25,10 @@
 // target remapping is the identity. A fused instruction sits in the slot of the
 // first instruction of its sequence and continues past the whole sequence. The
 // slots it covers hold their own decoding, plain or fused (the operator slot of
-// kLocalConstStore or kLocalsStore holds a kOpStore), but never run: only a jump
-// could reach them, which the decoder rules out (see decode).
+// kLocalConstStore or kLocalsStore holds a kOpStore), and run only where a fused
+// place chain declines (VM-16): it then does what its addr_local does and continues
+// at the next slot, so the covered plain instructions finish the chain. No jump
+// reaches a covered slot: the decoder rules that out (see decode).
 namespace azri::vm_detail {
 
 // A compact opcode: 0 .. ir::kOpCount - 1 are the ir::Op of the same number, the
@@ -152,7 +156,43 @@ inline constexpr Code kVerifiedBuiltin = kVerifiedStore + 7;
 // at decode, so running it is one copy (one reference count increment), never a parse.
 inline constexpr Code kPushWide = kVerifiedStore + 8;
 
-static_assert(kPushWide <= 0xFFFF, "every code fits a Code");
+// How the address that an addr_field or addr_index pushes is used, which picks the
+// path to its place (the Value class comment, vm_value.hpp; vm.cpp field_place and
+// element_place, and the run loop's place operations, VM-16):
+//   read    straight into a load, which copies the place: the read path, so a
+//           read never clones a shared cell. No write goes through the address.
+//   write   into a store whose right side only computes on constants and locals:
+//           the write path (items_mut, dictionary_mut). Nothing in between can
+//           copy a value sharing a cell of the place, write through another
+//           address or run a call, so the address dies before its cell is
+//           shared again and needs no pin.
+//   escape  anything else (a Ref or Mut binding, a call argument, a mutating
+//           built-in's receiver, a for variable, a right side that reads another
+//           place or calls): the pinned write path (items_pinned,
+//           dictionary_pinned).
+// The answer depends only on the function's ir and the pc, so classify_addresses
+// computes it once, when the function is decoded, into the Decoded slot's target;
+// escape is 0, so a slot never classified takes the conservative path.
+enum class AddressUse : std::uint32_t { escape, read, write };
+
+// The place chains of VM-16, fused only in code decoded with fusion (the uncounted
+// loop): the ones bench/vm/flow.py counted hottest at 199612c, addr_local -> deref ->
+// addr_field (11.9% of fields' steps, then deref -> addr_field -> load 4.8%) and
+// addr_local -> addr_field -> load (4.4% of copies'). a is the local x, b the field f,
+// target the AddressUse of the chain's addr_field (classify_addresses). A chain whose
+// hot path does not hold declines (vm_decode.hpp, the place operations).
+// addr_local x; deref; addr_field f; load: pushes a copy of field f of x's referent.
+inline constexpr Code kRefFieldLoad = kVerifiedStore + 9;
+// addr_local x; addr_field f; load: pushes a copy of field f of x.
+inline constexpr Code kLocalFieldLoad = kVerifiedStore + 10;
+// addr_local x; deref; addr_field f, not followed by load (the target of a store in
+// fields.azr): pushes the address of field f of x's referent. decode emits
+// kRefFieldAddr; classify_addresses adds the addr_field's AddressUse, so the code
+// itself is the path: kRefFieldAddr + escape, + read or + write.
+inline constexpr Code kRefFieldAddr = kVerifiedStore + 11;
+
+static_assert(kRefFieldAddr + static_cast<Code>(AddressUse::write) <= 0xFFFF,
+              "every code fits a Code");
 
 // One decoded instruction, at most 32 bytes (static_asserted below); an
 // ir::Instruction also carries a std::string and a std::vector.
@@ -164,11 +204,13 @@ static_assert(kPushWide <= 0xFFFF, "every code fits a Code");
 //   instruction's (the push_int's where there is one), for kOpStore the operator's.
 // - a, b: the instruction's operands (slot, jump target, count, function, tag);
 //   a fused one starting at load_local has slot x in a and, for kLocalsBranch and
-//   kLocalsStore, slot y in b.
+//   kLocalsStore, slot y in b; a fused place chain (VM-16) the local in a and the
+//   field in b.
 // - target: the jump_if_false target of kLocalsBranch and kLocalConstBranch; the
 //   stored local (y, or z of kLocalsStore) of kLocalConstStore, kLocalsStore and
 //   kOpStore.
-//   For addr_field and addr_index, how the address is used (classify_addresses).
+//   For addr_field and addr_index, how the address is used (classify_addresses); for
+//   a fused place chain, how its addr_field's address is used.
 // - imm: the constant of push_int, push_bool and the fused ones with a constant:
 //   the integer, or a UInt64's bits; for kPushWide the address of its constant Value.
 // - source: the ir instruction of this pc, whose fields (text, targets, builtin)
@@ -204,10 +246,12 @@ std::vector<Decoded> decode(const ir::Function& function, bool fuse);
 void specialize(std::vector<Decoded>& code);
 
 // VM-9: stores in the target of each addr_field and addr_index slot of `code`, the
-// decoding of `function`, how the address it pushes is used (vm.cpp AddressUse:
-// read, write or escape, escape being 0), so place_op loads the answer instead of
+// decoding of `function`, how the address it pushes is used (AddressUse: read, write
+// or escape, escape being 0), so place_op and the run loop load the answer instead of
 // scanning the ir on every execution. The Machine applies it to every function it
-// decodes, with or without fusion; a fused instruction never covers either op.
+// decodes, with or without fusion. A fused place chain (VM-16) gets the use of its
+// addr_field in its own target, and kRefFieldAddr the code of that use; the plain
+// addr_field slot it covers is classified too, for the plain path a declined chain runs.
 void classify_addresses(const ir::Function& function, std::vector<Decoded>& code);
 
 // INT-2: builds, once per function and run, the constant Value of each push_int of an
@@ -222,6 +266,13 @@ void bind_wide_constants(const ir::Function& function, std::vector<Decoded>& cod
 // The constant Value of a kPushWide slot (bind_wide_constants).
 [[gnu::always_inline]] inline const Value& wide_constant(const Decoded& in) noexcept {
     return *reinterpret_cast<const Value*>(static_cast<std::intptr_t>(in.imm));
+}
+
+// The constant of a push_int or a fused instruction, as push_int makes it. Here since
+// VM-16, which moved the counted loop to vm.cpp: both run loops read it.
+[[gnu::always_inline]] inline Value constant(const Decoded& in) noexcept {
+    return in.num == ir::Num::uint64 ? make_unsigned(static_cast<std::uint64_t>(in.imm))
+                                     : make_signed(in.num, in.imm);
 }
 
 // The value of comparison `op` (eq, ne, lt, le, gt, ge) on left and right, through
@@ -482,6 +533,184 @@ inline bool fast_compare(ir::Op op, const Value& left, const Value& right) {
         }
     }
     return compare(op, left, right);
+}
+
+// The place operations of the uncounted loop (VM-16): addr_local, deref, addr_field,
+// addr_index, load and store, and the field chains decode fuses, run without step,
+// place_op or a 16-byte address pushed and popped between the steps of a chain. Each
+// one does what vm.cpp place_op does where its hot path holds: an address operand with
+// a target, a Ref or Mut referent, an aggregate with the field, a vector with an Int64
+// index in range. Anywhere else it declines with nothing changed: the run loop then runs
+// the plain instruction through step on the untouched stack (a box, a dictionary,
+// AZ-P0003, a fault), and a fused chain pushes the address of its local, as addr_local
+// does, and continues at the plain slots it covers, so every panic and fault is the
+// plain sequence's. A field or element comes by the path its AddressUse picks, as
+// field_place and element_place (vm.cpp) take it: read by items() (a shared cell stays
+// shared), write by items_mut() (a shared cell is cloned first), escape by
+// items_pinned(). Only std::vector's inline accessors (size, data) are used, no member
+// call. The x86-64 counts in the comments below are measured: the instructions on the hot
+// path from the case's entry to its jump back to the dispatch (the dispatch's own 8 not
+// counted), in run<false> of a Release g++ 14 build, by objdump (2026-12-16). No such path
+// calls a function for an Int64 or an address.
+
+// Field `field` of `aggregate` by the path kUse picks; null, nothing changed, unless
+// `aggregate` is an aggregate with that field (require_field's test).
+template <AddressUse kUse>
+[[gnu::always_inline]] inline Value* field_in(Value& aggregate, std::uint32_t field) {
+    if (aggregate.kind() != Value::Kind::aggregate || field >= aggregate.items().size()) {
+        return nullptr;
+    }
+    if constexpr (kUse == AddressUse::read) {
+        return const_cast<Value*>(aggregate.items().data()) + field;  // only a load follows
+    } else if constexpr (kUse == AddressUse::write) {
+        return aggregate.items_mut().data() + field;
+    } else {
+        return aggregate.items_pinned().data() + field;
+    }
+}
+
+// Element `index` of `vector` by the path kUse picks; null, nothing changed, unless
+// `vector` is a vector and `index` an Int64 in range (vector_position's tests).
+template <AddressUse kUse>
+[[gnu::always_inline]] inline Value* element_in(Value& vector, const Value& index) {
+    if (vector.kind() != Value::Kind::vector || index.kind() != Value::Kind::int64 ||
+        index.integer() < 0 ||
+        index.integer() >= static_cast<std::int64_t>(vector.items().size())) {
+        return nullptr;
+    }
+    const auto at = static_cast<std::size_t>(index.integer());
+    if constexpr (kUse == AddressUse::read) {
+        return const_cast<Value*>(vector.items().data()) + at;  // only a load follows
+    } else if constexpr (kUse == AddressUse::write) {
+        return vector.items_mut().data() + at;
+    } else {
+        return vector.items_pinned().data() + at;
+    }
+}
+
+// deref: [address of a Ref or Mut] -> [address of its referent], over the operand.
+// Measured: 27 instructions, 9 of them the frame's operand count; removes step's two
+// switches and place_op's pop and push.
+[[gnu::always_inline]] inline bool deref_top(Value& top) {
+    const Value* const handle = top.target();
+    Value* const referent = handle == nullptr ? nullptr : handle->target();
+    if (referent == nullptr) {
+        return false;  // a box or a fault: place_op's referent
+    }
+    overwrite_scalar(top, make_address(referent));
+    return true;
+}
+
+// addr_field: [address] -> [address of field in.a], by the AddressUse in in.target.
+// Measured: 49 instructions on the read path, 56 on the escape path; removes step's two
+// switches and place_op's pop and push.
+[[gnu::always_inline]] inline bool field_top(Value& top, const Decoded& in) {
+    Value* const aggregate = top.target();
+    if (aggregate == nullptr) {
+        return false;
+    }
+    const auto use = static_cast<AddressUse>(in.target);
+    Value* const place = use == AddressUse::read    ? field_in<AddressUse::read>(*aggregate, in.a)
+                         : use == AddressUse::write ? field_in<AddressUse::write>(*aggregate, in.a)
+                                                    : field_in<AddressUse::escape>(*aggregate, in.a);
+    if (place == nullptr) {
+        return false;
+    }
+    overwrite_scalar(top, make_address(place));
+    return true;
+}
+
+// addr_index: [address, index] -> [address of the element], by the AddressUse in
+// in.target. Measured: 54 instructions on the read path, 61 on the escape path; removes
+// step, place_op and two pops.
+[[gnu::always_inline]] inline bool index_top(OperandStack& stack, const Decoded& in) {
+    Value* const vector = stack.below(1).target();
+    if (vector == nullptr) {
+        return false;
+    }
+    const Value& index = stack.back();
+    const auto use = static_cast<AddressUse>(in.target);
+    Value* const place = use == AddressUse::read    ? element_in<AddressUse::read>(*vector, index)
+                         : use == AddressUse::write ? element_in<AddressUse::write>(*vector, index)
+                                                    : element_in<AddressUse::escape>(*vector, index);
+    if (place == nullptr) {
+        return false;
+    }
+    stack.drop_scalar();  // the Int64 index: no cell
+    overwrite_scalar(stack.back(), make_address(place));
+    return true;
+}
+
+// load: [address] -> [copy of the place], over the operand (an address owns no cell).
+// The copy is made first, so a copy_cell that throws leaves the operand as it was.
+// Measured: 30 instructions for an Int64 place; removes step, place_op and a pop.
+[[gnu::always_inline]] inline bool load_top(Value& top) {
+    const Value* const place = top.target();
+    if (place == nullptr) {
+        return false;
+    }
+    Value copy(*place);
+    overwrite_scalar(top, std::move(copy));
+    return true;
+}
+
+// store: [address, value] -> [], the value into the place by the raw store (as the
+// generic assignment, which releases an old value that owns a cell). Measured: 33
+// instructions over a scalar; removes step, place_op and two checked pops.
+[[gnu::always_inline]] inline bool store_top(OperandStack& stack) {
+    Value* const place = stack.below(1).target();
+    if (place == nullptr) {
+        return false;
+    }
+    overwrite(*place, stack.pop());
+    stack.drop_scalar();  // the address: no cell
+    return true;
+}
+
+// kRefFieldLoad: [] -> [copy of field in.b of the referent of `local`], by the read path
+// (a load right after an addr_field is always classified read). Declined: [address of
+// `local`]. Measured: 44 instructions for an Int64 field, its last 3 (stack top, ip, jump
+// back) in run<false>'s .cold section, where GCC placed them; removes three dispatches,
+// four step calls and three address pushes and pops.
+[[gnu::always_inline]] inline bool ref_field_load(OperandStack& stack, Value& local,
+                                                  const Decoded& in) {
+    Value* const referent = local.target();
+    const Value* const field =
+        referent == nullptr ? nullptr : field_in<AddressUse::read>(*referent, in.b);
+    if (field == nullptr) [[unlikely]] {
+        stack.push(make_address(&local));
+        return false;
+    }
+    stack.push(*field);
+    return true;
+}
+
+// kLocalFieldLoad: [] -> [copy of field in.b of `local`], by the read path. Declined:
+// [address of `local`]. Measured: 37 instructions for an Int64 field, its last 3 in
+// run<false>'s .cold section as kRefFieldLoad's; removes two dispatches, three step calls
+// and two address pushes and pops.
+[[gnu::always_inline]] inline bool local_field_load(OperandStack& stack, Value& local,
+                                                    const Decoded& in) {
+    const Value* const field = field_in<AddressUse::read>(local, in.b);
+    if (field == nullptr) [[unlikely]] {
+        stack.push(make_address(&local));
+        return false;
+    }
+    stack.push(*field);
+    return true;
+}
+
+// kRefFieldAddr + kUse: [] -> [address of field in.b of the referent of `local`], by the
+// path of kUse, the AddressUse of the chain's addr_field. Declined: [address of
+// `local`]. Measured: 45 instructions for read, 50 for write, 51 for escape (the pin);
+// removes two dispatches, three step calls and two address pushes and pops.
+template <AddressUse kUse>
+[[gnu::always_inline]] inline bool ref_field_addr(OperandStack& stack, Value& local,
+                                                  const Decoded& in) {
+    Value* const referent = local.target();
+    Value* const field = referent == nullptr ? nullptr : field_in<kUse>(*referent, in.b);
+    stack.push(make_address(field != nullptr ? field : &local));
+    return field != nullptr;
 }
 
 }  // namespace azri::vm_detail

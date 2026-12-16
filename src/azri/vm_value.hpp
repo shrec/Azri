@@ -63,7 +63,7 @@
 // cell is never shared (copy_cell gives a copy its own clone), so its owner
 // never moves to a clone and the address stays valid as before. An address that
 // provably dies first (a place read straight into a load, or a store whose
-// right side only computes on constants and locals: vm.cpp AddressUse, decided
+// right side only computes on constants and locals: AddressUse, vm_decode.hpp, decided
 // once per function when it is decoded) pins nothing. Pins are sticky; strings
 // are never pinned, since no address points into a string.
 //

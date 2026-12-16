@@ -592,3 +592,209 @@ TEST_CASE("destroy events and the panic call stack are unchanged across calls") 
     check_panic(plain, "AZ-P0001", kCalleeText, stack);
     CHECK(fused.err == plain.err);
 }
+
+namespace {
+
+// VM-16: the place chains decode fuses. Appends `more` to `code`.
+void add(std::vector<ir::Instruction>& code, std::initializer_list<ir::Instruction> more) {
+    code.insert(code.end(), more);
+}
+
+// A struct of two Int64 fields, a and b, bound to local 0.
+std::vector<ir::Instruction> pair_in_s(std::int64_t a, std::int64_t b) {
+    return {constant(Num::int64, a), constant(Num::int64, b), with(Op::make_struct, 2),
+            with(Op::bind_local, 0)};
+}
+
+// Prints field `field` of local `local`: addr_local; addr_field; load (kLocalFieldLoad).
+void print_field(std::vector<ir::Instruction>& code, std::uint32_t local, std::uint32_t field) {
+    add(code, {with(Op::addr_local, local), with(Op::addr_field, field), ir::make(Op::load)});
+    print_top(code);
+}
+
+// addr_local x; deref; addr_field f: a chain through the Ref, Mut or box in local x.
+void through(std::vector<ir::Instruction>& code, std::uint32_t local, std::uint32_t field) {
+    add(code, {with(Op::addr_local, local), ir::make(Op::deref), with(Op::addr_field, field)});
+}
+
+// The decoding the uncounted loop runs, before specialize: fused, then classified.
+std::vector<vm::Decoded> classified(const ir::Function& function) {
+    std::vector<vm::Decoded> code = vm::decode(function, true);
+    vm::classify_addresses(function, code);
+    return code;
+}
+
+vm::Code addr_code(vm::AddressUse use) {
+    return static_cast<vm::Code>(vm::kRefFieldAddr + static_cast<vm::Code>(use));
+}
+
+// The fault a run throws (std::logic_error), or "" when it throws none.
+std::string fault_of(const ir::Module& module, const azri::RunHooks& hooks) {
+    try {
+        run(module, hooks);
+    } catch (const std::logic_error& error) {
+        return error.what();
+    }
+    return "";
+}
+
+// bench/vm/fields.azr's step(counter: Mut<Counter>, i) as lowered: counter.count =
+// counter.count + 1 (pc 0-9) and counter.last = i (pc 10-14), then it returns 0.
+ir::Function fields_step() {
+    std::vector<ir::Instruction> code;
+    through(code, 0, 0);  // pc 0: the store's target
+    through(code, 0, 0);  // pc 3: with the load, a read
+    add(code, {ir::make(Op::load), constant(Num::int64, 1), op(Op::add, Num::int64, kSite),
+               ir::make(Op::store)});
+    through(code, 0, 1);  // pc 10: the store's target
+    add(code, {with(Op::load_local, 1), ir::make(Op::store), constant(Num::int64, 0),
+               ir::make(Op::ret)});
+    return function("step", 2, int_locals({"counter", "i"}), std::move(code));
+}
+
+}  // namespace
+
+TEST_CASE("a field chain through a Mut reads and writes as the plain code (VM-16)") {
+    const ir::Function step = fields_step();
+    const std::vector<vm::Decoded> decoded = classified(step);
+    // Each chain keeps the AddressUse of the addr_field it covers (pc 2, 5, 12):
+    // counter.count's target escapes (an addr_local follows it), counter.last's is a
+    // write (a local, then the store), the one before the load a read.
+    const auto use = [](vm::AddressUse of) { return static_cast<std::uint32_t>(of); };
+    CHECK(decoded[0].code == addr_code(vm::AddressUse::escape));
+    CHECK(decoded[0].target == decoded[2].target);
+    CHECK(decoded[2].target == use(vm::AddressUse::escape));
+    CHECK(decoded[3].code == vm::kRefFieldLoad);
+    CHECK(decoded[3].target == decoded[5].target);
+    CHECK(decoded[5].target == use(vm::AddressUse::read));
+    CHECK(decoded[10].code == addr_code(vm::AddressUse::write));
+    CHECK(decoded[10].target == decoded[12].target);
+    CHECK(decoded[12].target == use(vm::AddressUse::write));
+    CHECK((decoded[3].a == 0 && decoded[10].b == 1 && decoded[3].source == &step.code[5]));
+    // Without fusion (the counted loop, flow.py) every slot stays plain.
+    const std::vector<vm::Decoded> plain = vm::decode(step, false);
+    for (std::size_t pc = 0; pc < step.code.size(); ++pc) {
+        CHECK(plain[pc].code == vm::code_of(step.code[pc].op));
+    }
+
+    // main: s = {0, 0}; step(mut s, i) for i in 5, 6, 7; print(s.a); print(s.b).
+    std::vector<ir::Instruction> body = pair_in_s(0, 0);
+    for (std::int64_t i = 5; i <= 7; ++i) {
+        add(body, {with(Op::addr_local, 0), constant(Num::int64, i),
+                   ir::make_operand(Op::call, 1, kSite), ir::make(Op::pop)});
+    }
+    print_field(body, 0, 0);  // pc 16
+    print_field(body, 0, 1);
+    const ir::Function main = main_function(std::move(body), int_locals({"s"}));
+    REQUIRE(classified(main)[16].code == vm::kLocalFieldLoad);
+    const ir::Module module = module_of({main, step});
+    CHECK(run_both(module).out == "3\n7\n");
+
+    // The counted loop runs every ir instruction: main's 30, and step's 17 three times.
+    azri::VmFlow flow;
+    azri::RunHooks counted;
+    counted.flow = &flow;
+    CHECK(run(module, counted).out == "3\n7\n");
+    CHECK(flow.steps == 30 + 3 * 17);
+}
+
+TEST_CASE("a fused field write unshares a copied struct and an escaping address pins it (VM-16)") {
+    // s = {1, 2}; t = s (one shared cell); r = mut s; r.a = 9 (a write: s is unshared
+    // first); print(t.a), print(s.a), print(r.b) (a read through the Mut).
+    std::vector<ir::Instruction> shared = pair_in_s(1, 2);
+    add(shared, {with(Op::load_local, 0), with(Op::bind_local, 1), with(Op::addr_local, 0),
+                 with(Op::bind_local, 2)});
+    through(shared, 2, 0);  // pc 8
+    add(shared, {constant(Num::int64, 9), ir::make(Op::store)});
+    print_field(shared, 1, 0);  // pc 13
+    print_field(shared, 0, 0);
+    through(shared, 2, 1);  // pc 25
+    shared.push_back(ir::make(Op::load));
+    print_top(shared);
+    const ir::Function cow = main_function(std::move(shared), int_locals({"s", "t", "r"}));
+    const std::vector<vm::Decoded> cow_code = classified(cow);
+    CHECK(cow_code[8].code == addr_code(vm::AddressUse::write));
+    CHECK(cow_code[13].code == vm::kLocalFieldLoad);
+    CHECK(cow_code[25].code == vm::kRefFieldLoad);
+    CHECK(run_both(module_of({cow})).out == "1\n9\n2\n");
+
+    // s = {1, 2}; r = mut s; p = mut r.a (the address escapes: s's cell is pinned);
+    // t = s (a pinned cell is cloned); *p = 9: s.a is 9 and t.a still 1, which holds
+    // only because the chain pinned the cell.
+    std::vector<ir::Instruction> pinned = pair_in_s(1, 2);
+    add(pinned, {with(Op::addr_local, 0), with(Op::bind_local, 1)});
+    through(pinned, 1, 0);  // pc 6
+    add(pinned, {with(Op::bind_local, 2), with(Op::load_local, 0), with(Op::bind_local, 3),
+                 with(Op::addr_local, 2), ir::make(Op::deref), constant(Num::int64, 9),
+                 ir::make(Op::store)});
+    print_field(pinned, 0, 0);
+    print_field(pinned, 3, 0);
+    const ir::Function escape =
+        main_function(std::move(pinned), int_locals({"s", "r", "p", "t"}));
+    const std::vector<vm::Decoded> escape_code = classified(escape);
+    CHECK(escape_code[6].code == addr_code(vm::AddressUse::escape));
+    CHECK(escape_code[12].code == vm::code_of(Op::addr_local));  // no addr_field: plain
+    CHECK(run_both(module_of({escape})).out == "9\n1\n");
+}
+
+TEST_CASE("a declined field chain runs the plain code: a box, a fault, a jump target (VM-16)") {
+    // o = Own {1, 2}: a box is no address, so the chains decline and the plain deref
+    // reaches the referent. print(o.b); o.a = 7; print(o.a).
+    std::vector<ir::Instruction> boxed = {constant(Num::int64, 1), constant(Num::int64, 2),
+                                          with(Op::make_struct, 2), ir::make(Op::make_box),
+                                          with(Op::bind_local, 0)};
+    through(boxed, 0, 1);  // pc 5
+    boxed.push_back(ir::make(Op::load));
+    print_top(boxed);
+    through(boxed, 0, 0);  // pc 12
+    add(boxed, {constant(Num::int64, 7), ir::make(Op::store)});
+    through(boxed, 0, 0);
+    boxed.push_back(ir::make(Op::load));
+    print_top(boxed);
+    const ir::Function box_main = main_function(std::move(boxed), int_locals({"o"}));
+    const std::vector<vm::Decoded> box_code = classified(box_main);
+    CHECK(box_code[5].code == vm::kRefFieldLoad);
+    CHECK(box_code[12].code == addr_code(vm::AddressUse::write));
+    CHECK(run_both(module_of({box_main})).out == "2\n7\n");
+
+    // A chain through an Int64 (x = 5: deref faults) or to a field the struct lacks
+    // (x = {1, 2}, through r = mut x: field access faults) faults as the plain code.
+    for (const bool through_int : {true, false}) {
+        std::vector<ir::Instruction> code = pair_in_s(1, 2);
+        if (through_int) {
+            code = {constant(Num::int64, 5), with(Op::bind_local, 0)};
+        }
+        add(code, {with(Op::addr_local, 0), with(Op::bind_local, 1)});
+        through(code, through_int ? 0 : 1, 5);
+        add(code, {ir::make(Op::load), ir::make(Op::pop)});
+        const ir::Module module =
+            module_of({main_function(std::move(code), int_locals({"x", "r"}))});
+        CAPTURE(through_int);
+        REQUIRE(classified(module.functions[0])[through_int ? 4 : 6].code == vm::kRefFieldLoad);
+        const std::string fused = fault_of(module, {});
+        CHECK((!fused.empty() && fused.find("invalid IR") == std::string::npos));
+        CHECK(fused == fault_of(module, unfused()));
+    }
+
+    // s = {1, 2}; r = mut s. A jump onto a chain's load (from pc 10, never taken) leaves
+    // the three-instruction chain, its addr_field then a read (pc 12); a jump onto a
+    // chain's deref leaves it plain (pc 21). Prints s.b, then s.a.
+    std::vector<ir::Instruction> jumps = pair_in_s(1, 2);
+    add(jumps, {with(Op::addr_local, 0), with(Op::bind_local, 1)});
+    through(jumps, 1, 0);  // pc 6: escapes (push_bool follows)
+    add(jumps, {ir::push_bool(true), with(Op::jump_if_false, 15), ir::make(Op::pop)});
+    through(jumps, 1, 1);  // pc 12
+    jumps.push_back(ir::make(Op::load));  // pc 15: a target
+    print_top(jumps);
+    add(jumps, {with(Op::addr_local, 1), with(Op::jump, 22)});  // pc 19, 20
+    through(jumps, 1, 0);  // pc 21: never runs; its deref at 22 is a target
+    jumps.push_back(ir::make(Op::load));
+    print_top(jumps);
+    const ir::Function jump_main = main_function(std::move(jumps), int_locals({"s", "r"}));
+    const std::vector<vm::Decoded> jump_code = classified(jump_main);
+    CHECK(jump_code[6].code == addr_code(vm::AddressUse::escape));
+    CHECK(jump_code[12].code == addr_code(vm::AddressUse::read));
+    CHECK(jump_code[19].code == vm::code_of(Op::addr_local));
+    CHECK(jump_code[21].code == vm::code_of(Op::addr_local));
+    CHECK(run_both(module_of({jump_main})).out == "2\n1\n");
+}

@@ -10,11 +10,12 @@
 
 #include "azri/vm_internal.hpp"
 
-// The execution engine: locals, contracts, run_module and run_test_case, and the
-// ir-level semantics of every instruction the run loop (vm_decode.cpp) does not run
-// itself. Frames, calls, returns, destruction and the panic report are in
-// vm_frames.cpp; values_equal and values_less in vm_decode.cpp; the host built-ins
-// (streams, files, args, panic, exit, stdin) in vm_files.cpp.
+// The execution engine: locals, contracts, run_module and run_test_case, the counted
+// run loop (run<true>, VM-16 moved it here) and the ir-level semantics of every
+// instruction the uncounted run loop (vm_decode.cpp) does not run itself. Frames,
+// calls, returns, destruction and the panic report are in vm_frames.cpp; values_equal
+// and values_less in vm_decode.cpp; the host built-ins (streams, files, args, panic,
+// exit, stdin) in vm_files.cpp.
 namespace azri {
 
 namespace {
@@ -77,23 +78,10 @@ const Value& element_of(const Value& vector, const Value& index, Span span) {
     return vector.items()[vector_position(vector, index, span)];
 }
 
-// How the address that an addr_field or addr_index pushes is used, which picks
-// the path to its place (the Value class comment, vm_value.hpp):
-//   read    straight into a load, which copies the place: the read path, so a
-//           read never clones a shared cell. No write goes through the address.
-//   write   into a store whose right side only computes on constants and locals:
-//           the write path (items_mut, dictionary_mut). Nothing in between can
-//           copy a value sharing a cell of the place, write through another
-//           address or run a call, so the address dies before its cell is
-//           shared again and needs no pin.
-//   escape  anything else (a Ref or Mut binding, a call argument, a mutating
-//           built-in's receiver, a for variable, a right side that reads another
-//           place or calls): the pinned write path (items_pinned,
-//           dictionary_pinned).
-// The answer depends only on the function's ir and the pc, so classify_addresses
-// computes it once, when the function is decoded, into the Decoded slot's target;
-// escape is 0, so a slot never classified takes the conservative path.
-enum class AddressUse : std::uint32_t { escape, read, write };
+// How the address that an addr_field or addr_index pushes is used (read, write or
+// escape), which picks the path to its place: AddressUse, in vm_decode.hpp since VM-16
+// so the run loop's place operations pick the same path.
+using vm_detail::AddressUse;
 
 // The most instructions address_use reads; a longer right side escapes.
 constexpr std::size_t kUseScan = 16;
@@ -350,12 +338,24 @@ void Machine::store_local(Frame& current, std::uint32_t slot) {
 
 // Stores the AddressUse of each addr_field and addr_index of `function` in the
 // target of its slot in `code`, its decoding (decode_first, once per function and
-// run). A fused instruction never covers one, so each slot is its plain decoding.
+// run). Only a fused place chain (VM-16) covers an addr_field: the chain gets the use
+// of that addr_field (at pc + 1 or pc + 2), unchanged, and kRefFieldAddr the code of
+// it; the covered slot keeps its plain decoding and is classified as before, for the
+// plain path a declined chain runs. A load right after the addr_field makes the use
+// read, so the fused loads always get read, the path they take.
 void classify_addresses(const ir::Function& function, std::vector<Decoded>& code) {
     for (std::size_t pc = 0; pc < function.code.size(); ++pc) {
         const Op op = function.code[pc].op;
-        if ((op == Op::addr_field || op == Op::addr_index) && code[pc].code == code_of(op)) {
-            code[pc].target = static_cast<std::uint32_t>(address_use(function.code, pc + 1));
+        Decoded& slot = code[pc];
+        if ((op == Op::addr_field || op == Op::addr_index) && slot.code == code_of(op)) {
+            slot.target = static_cast<std::uint32_t>(address_use(function.code, pc + 1));
+        } else if (slot.code == kRefFieldLoad || slot.code == kLocalFieldLoad ||
+                   slot.code == kRefFieldAddr) {
+            const std::size_t field = pc + (slot.code == kLocalFieldLoad ? 1 : 2);
+            slot.target = static_cast<std::uint32_t>(address_use(function.code, field + 1));
+            if (slot.code == kRefFieldAddr) {
+                slot.code = static_cast<Code>(kRefFieldAddr + slot.target);
+            }
         }
     }
 }
@@ -522,6 +522,118 @@ void Machine::aggregate_op(const ir::Instruction& in) {
         }
         default:
             fault("not an aggregate operation");
+    }
+}
+
+void ran_past(const Frame& current) {
+    fault("function '" + current.function().name + "' ran past its last instruction");
+}
+
+// Before each instruction of the counted loop, in the order the checks always
+// ran: running past the code faults first, then the step limit (AZ-P0010 at the
+// instruction that would pass it), then the step and its flow record. The code is
+// decoded without fusion here, so a step is one ir instruction.
+void Machine::count(const Frame& current) {
+    const Decoded& in = current.code()[current.pc];
+    if (in.code == kTrap) {
+        ran_past(current);
+    }
+    if (hooks_.step_limit != 0 && steps_ == hooks_.step_limit) {
+        panic_at("AZ-P0010", in.source->span);  // the next one would pass the limit
+    }
+    ++steps_;
+    if (hooks_.flow != nullptr) {
+        hooks_.flow->record(current.function(), depth_, *in.source);
+    }
+}
+
+// The counted loop (RunHooks::step_limit or RunHooks::flow set), as before VM-8: the
+// code is decoded without fusion, count runs before each instruction, pc lives in the
+// Frame and every operator and store_local runs its generic helper. One flat switch
+// over the compact opcodes; the cold ones run their ir instruction through step. pc
+// moves past an instruction before it runs (a call returns to the next one). Only ret
+// and expect can end the run, so only they test for its end. Here since VM-16, which
+// moved it out of vm_decode.cpp unchanged; it runs no fused place chain, so the flow
+// counts stay those of the plain code.
+template <>
+void Machine::run<true>() {
+    for (;;) {
+        Frame& current = frame();
+        const Decoded& in = current.code()[current.pc];
+        count(current);
+        ++current.pc;
+        switch (in.code) {
+            case code_of(Op::push_unit):
+                push(make_unit());
+                break;
+            case code_of(Op::push_bool):
+                push(make_bool(in.imm != 0));
+                break;
+            case code_of(Op::push_int):
+                push(constant(in));
+                break;
+            case kPushWide:  // an Int256 or UInt256 constant: one more reference
+                push(wide_constant(in));
+                break;
+            case code_of(Op::load_local):
+                stack_.push(current.locals[in.a]);  // one copy, no temporary
+                break;
+            case code_of(Op::store_local):
+                store_local(current, in.a);
+                break;
+            case code_of(Op::pop):
+                pop();
+                break;
+            case code_of(Op::add):
+            case code_of(Op::sub):
+            case code_of(Op::mul):
+            case code_of(Op::div):
+            case code_of(Op::rem):
+            case code_of(Op::bit_and):
+            case code_of(Op::bit_or):
+            case code_of(Op::bit_xor):
+            case code_of(Op::shl):
+            case code_of(Op::shr):
+                binary(*in.source);
+                break;
+            case code_of(Op::eq):
+            case code_of(Op::ne):
+            case code_of(Op::lt):
+            case code_of(Op::le):
+            case code_of(Op::gt):
+            case code_of(Op::ge):
+                comparison(in.op);
+                break;
+            case code_of(Op::jump):
+                current.pc = in.a;
+                break;
+            case code_of(Op::jump_if_false):
+                if (!truth(pop())) {
+                    current.pc = in.a;
+                }
+                break;
+            case code_of(Op::call):
+                call(*in.source);
+                break;
+            case code_of(Op::ret):
+                ret();
+                if (depth_ == 0) {
+                    return;
+                }
+                break;
+            case code_of(Op::expect):
+                step(*in.source);
+                if (failed_expect_) {
+                    return;
+                }
+                break;
+            case kTrap:
+                ran_past(current);
+                break;
+            default:
+                step(*in.source);
+                break;
+        }
     }
 }
 

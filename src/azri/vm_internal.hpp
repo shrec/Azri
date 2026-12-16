@@ -21,11 +21,11 @@
 #include "azri/vm_value.hpp"
 
 // The Machine, its frames and the helpers its parts share: vm.cpp holds the ir-level
-// semantics of the cold instructions, vm_frames.cpp the checked calls and returns,
-// destruction, the frame and scope growth and the panic report, this header the fast
-// paths of every call and return (enter_frame, leave, leave_verified), vm_verify.cpp the
-// decode-time work (the decoder, the verifier, decode_first) and vm_decode.cpp the run
-// loops over the decoded code. Not part of the public contract.
+// semantics of the cold instructions and the counted run loop, vm_frames.cpp the checked
+// calls and returns, destruction, the frame and scope growth and the panic report, this
+// header the fast paths of every call and return (enter_frame, leave, leave_verified),
+// vm_verify.cpp the decode-time work (the decoder, the verifier, decode_first) and
+// vm_decode.cpp the uncounted run loop. Not part of the public contract.
 //
 // What the run loop's hot path calls is explicit (VM-15), the same at -O2 and -O3: its
 // helpers are forced inline ([[gnu::always_inline]]), every fault, panic, growth and
@@ -416,6 +416,10 @@ inline constexpr std::size_t kMaxFrames = 10000;
 // site in the run loop's reach keeps one call it never takes. In vm_frames.cpp.
 [[noreturn, gnu::noinline, gnu::cold]] void panic_at(std::string_view code, Span span);
 
+// The fault of running into the trap slot past the last instruction, cold and never
+// inlined (VM-15): each run loop's kTrap case keeps one call it never takes. In vm.cpp.
+[[noreturn, gnu::noinline, gnu::cold]] void ran_past(const Frame& current);
+
 class Machine {
 public:
     // fuse_: fused decoding only when nothing counts ir instructions (VM-5).
@@ -446,10 +450,10 @@ public:
     Diagnostic report(const Panic& panic);
 
 private:
-    // The run loops (vm_decode.cpp), the two explicit specializations declared after
-    // the class: run<true> checks the step limit and records RunHooks::flow before
-    // each instruction and runs the generic helpers; run<false> tests neither, keeps
-    // its dispatch state in locals and runs the kernels below (VM-6, VM-8, VM-10).
+    // The run loops, the two explicit specializations declared after the class:
+    // run<true> (vm.cpp) checks the step limit and records RunHooks::flow before each
+    // instruction and runs the generic helpers; run<false> (vm_decode.cpp) tests neither,
+    // keeps its dispatch state in locals and runs the kernels below (VM-6, VM-8, VM-10).
     template <bool kCounted>
     void run();
     void count(const Frame& current);
@@ -634,7 +638,7 @@ private:
     bool stdin_read_ = false;  // a `read_stdin()` already ran
 };
 
-// The two run loops (vm_decode.cpp): the counted one and the uncounted one (VM-8).
+// The two run loops (VM-8): the counted one (vm.cpp) and the uncounted one (vm_decode.cpp).
 template <>
 void Machine::run<true>();
 template <>

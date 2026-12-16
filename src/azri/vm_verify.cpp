@@ -14,9 +14,11 @@
 // function's codes, and Machine::decode_first, which runs them on the function's first
 // enter. The fusions are the sequences measured hottest with bench/vm/flow.py:
 // load_local, push_int and an operator; a compare of two locals or of a local and a
-// constant followed by jump_if_false (VM-2 at 35c96b4); and the store of an
-// operator's result into a local, as in `i = i + 1` and `sum = sum + (i % 7)`
-// (bench/vm/loop.azr at 4b98f61). The run loops are in vm_decode.cpp.
+// constant followed by jump_if_false (VM-2 at 35c96b4); the store of an operator's
+// result into a local, as in `i = i + 1` and `sum = sum + (i % 7)` (bench/vm/loop.azr
+// at 4b98f61); and the field chains through a Ref or Mut or of a local struct, as in
+// `counter.count = counter.count + 1` (bench/vm/fields.azr and copies.azr at 199612c,
+// VM-16). The run loops are in vm.cpp (counted) and vm_decode.cpp (uncounted).
 namespace azri::vm_detail {
 
 namespace {
@@ -92,24 +94,63 @@ Decoded plain(const ir::Instruction& in) {
     return out;
 }
 
+// Whether the `length` instructions from `pc` lie in the code and no jump, jump_if_false,
+// and_then, or_else or branch_tag target falls after the first of them.
+bool unbroken_at(const std::vector<ir::Instruction>& code, const std::vector<bool>& targets,
+                 std::size_t pc, std::size_t length) {
+    if (pc + length > code.size()) {
+        return false;
+    }
+    for (std::size_t inner = pc + 1; inner < pc + length; ++inner) {
+        if (targets[inner]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The place chain (VM-16) starting at the addr_local at `pc`, longest first:
+// kRefFieldLoad (addr_local; deref; addr_field; load), then kRefFieldAddr (the same
+// without the load) or kLocalFieldLoad (addr_local; addr_field; load). An addr_local
+// followed by addr_field alone stays plain. a is the local, b the field and source the
+// addr_field, which raises nothing; classify_addresses then stores the addr_field's use.
+std::optional<Decoded> fuse_place_at(const std::vector<ir::Instruction>& code,
+                                     const std::vector<bool>& targets, std::size_t pc) {
+    const auto is = [&code](std::size_t at, Op op) {
+        return at < code.size() && code[at].op == op;
+    };
+    const bool through_ref = is(pc + 1, Op::deref);
+    const std::size_t field = pc + (through_ref ? 2 : 1);
+    if (!is(field, Op::addr_field) || !unbroken_at(code, targets, pc, field - pc + 1)) {
+        return std::nullopt;
+    }
+    const bool load = is(field + 1, Op::load) && unbroken_at(code, targets, pc, field - pc + 2);
+    if (!through_ref && !load) {
+        return std::nullopt;
+    }
+    Decoded out;
+    out.code = through_ref ? (load ? kRefFieldLoad : kRefFieldAddr) : kLocalFieldLoad;
+    out.op = Op::addr_field;
+    out.a = code[pc].a;
+    out.b = code[field].a;
+    out.source = &code[field];
+    return out;
+}
+
 // The fused instruction for the sequence starting at `pc`, if one matches there:
 // at an arithmetic operator kOpStore (two instructions); at a load_local the four
 // instruction kLocalConstBranch, kLocalsBranch, kLocalConstStore and kLocalsStore,
 // told apart by their fourth (jump_if_false or store_local), before kLocalConstOp
-// (three). None spans a jump target after its first instruction.
+// (three); at an addr_local a place chain (fuse_place_at). None spans a jump target
+// after its first instruction.
 std::optional<Decoded> fuse_at(const ir::Function& function, const std::vector<bool>& targets,
                                std::size_t pc) {
     const std::vector<ir::Instruction>& code = function.code;
+    if (code[pc].op == Op::addr_local) {
+        return fuse_place_at(code, targets, pc);
+    }
     const auto unbroken = [&](std::size_t length) {
-        if (pc + length > code.size()) {
-            return false;
-        }
-        for (std::size_t inner = pc + 1; inner < pc + length; ++inner) {
-            if (targets[inner]) {
-                return false;
-            }
-        }
-        return true;
+        return unbroken_at(code, targets, pc, length);
     };
     Decoded out;
     if (is_arithmetic(code[pc].op) && unbroken(2) && code[pc + 1].op == Op::store_local) {
