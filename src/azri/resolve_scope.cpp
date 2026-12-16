@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,7 +22,54 @@ namespace {
 constexpr std::array<std::string_view, 5> static_operations{"from", "checked_from", "round_from",
                                                             "empty", "create"};
 
+// DIAG-1: the integer free functions of §4.6, which models from other languages
+// write as methods (`x.wrapping_sub(b: y)`) or type-qualified (`Int64.wrapping_add(..)`).
+constexpr std::array<std::string_view, 10> integer_free_functions{
+    "checked_add",  "checked_sub",  "checked_mul",  "checked_div",  "checked_rem",
+    "checked_neg",  "wrapping_add", "wrapping_sub", "wrapping_mul", "wrapping_neg"};
+
+// A bare `Int32`, `Int64`, `UInt64`, `Int256` or `UInt256` (a user type cannot take
+// these names: AZ-E0202).
+bool is_integer_type_name(const ast::TypeExpr& type) {
+    constexpr std::array<std::string_view, 5> integers{"Int32", "Int64", "UInt64", "Int256",
+                                                       "UInt256"};
+    return type.args.empty() &&
+           std::find(integers.begin(), integers.end(), type.name.name) != integers.end();
+}
+
 }  // namespace
+
+std::optional<std::size_t> integer_free_function_arity(std::string_view name) {
+    if (std::find(integer_free_functions.begin(), integer_free_functions.end(), name) ==
+        integer_free_functions.end()) {
+        return std::nullopt;
+    }
+    return name.ends_with("_neg") ? std::size_t{1} : std::size_t{2};
+}
+
+std::string free_function_message(std::string_view name) {
+    const std::string call(name);
+    const bool unary = integer_free_function_arity(name) == std::size_t{1};
+    return "`" + call + "` is a free function: write `" + call +
+           (unary ? "(a: ...)`" : "(a: ..., b: ...)`");
+}
+
+std::optional<Fix> free_function_fix(std::string_view name, Span call,
+                                     const std::vector<std::string>& operands) {
+    if (integer_free_function_arity(name) != operands.size()) {
+        return std::nullopt;
+    }
+    std::string replacement = std::string(name) + "(";
+    for (std::size_t i = 0; i < operands.size(); ++i) {
+        if (operands[i].empty()) {
+            return std::nullopt;
+        }
+        replacement += (i == 0 ? "a: " : ", b: ") + operands[i];
+    }
+    replacement += ")";
+    std::string title = "call the free function `" + std::string(name) + "`";
+    return Fix{std::move(title), {TextEdit{call, std::move(replacement)}}};
+}
 
 // ---------------------------------------------------------------------------
 // Callables and tests.
@@ -489,11 +537,27 @@ void Resolver::expr_node(const ast::VariantExpr& node, const ast::Expr& expr) {
     walk_ptr(node.payload);
 }
 
-void Resolver::expr_node(const ast::StaticCallExpr& node, const ast::Expr&) {
+void Resolver::expr_node(const ast::StaticCallExpr& node, const ast::Expr& expr) {
     resolve_type(node.type);
     note_name(node.method, false);
-    // STD-2: `from_list` is a type-qualified operation of `Bytes` alone.
-    if (node.method.name != "from_list" || node.type.name.name != "Bytes") {
+    if (is_integer_type_name(node.type) && integer_free_function_arity(node.method.name)) {
+        // DIAG-1: `Int64.wrapping_add(a: x, b: y)` is AZ-E0322; the fix drops the type
+        // prefix and names the arguments `a:` and `b:` in order.
+        std::optional<Fix> fix;
+        if (source_ != nullptr) {
+            std::vector<std::string> operands;
+            for (const ast::Arg& arg : node.args) {
+                // The fix names the operands by place: a label naming another place would
+                // swap them in a call that still checks, so it gets no fix (an empty operand).
+                const bool placed = !arg.name || arg.name->name == (operands.empty() ? "a" : "b");
+                operands.push_back(arg.value && placed ? std::string(source_->slice(arg.value->span))
+                                                       : std::string());
+            }
+            fix = free_function_fix(node.method.name, expr.span, operands);
+        }
+        error("AZ-E0322", free_function_message(node.method.name), node.method.span, std::move(fix));
+    } else if (node.method.name != "from_list" || node.type.name.name != "Bytes") {
+        // STD-2: `from_list` is a type-qualified operation of `Bytes` alone.
         check_static_op(node.method);
     }
     walk_args(node.args);

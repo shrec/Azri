@@ -484,6 +484,12 @@ ast::ExprPtr Parser::parse_primary() {
         }
         return starts_with_capital(text(token.span)) ? parse_type_led(start) : parse_value_led(start);
     default:
+        // DIAG-1: a keyword where an expression starts is most often a word used as a name.
+        if (is_keyword(token.kind)) {
+            report_unexpected(token, "an expression; `" + std::string(text(token.span)) +
+                                         "` is a keyword, not a name");
+            fail_silently();
+        }
         fail_unexpected("an expression");
     }
 }

@@ -318,7 +318,7 @@ TEST_CASE("examples/calculator.azr parses with zero diagnostics") {
 
 TEST_CASE("AZ-E0006 keyword used as a name") {
     const azri::Diagnostic diagnostic = only(in_function({"let match: Int64 = 1"}), "AZ-E0006");
-    CHECK(diagnostic.message == "keyword or reserved word used as an identifier");
+    CHECK(diagnostic.message == "`match` is a keyword and cannot be a name");
     CHECK_FALSE(diagnostic.fix.has_value());
     only("module Test\n\nstruct P { type: Int64 }\n", "AZ-E0006");
 }

@@ -287,7 +287,9 @@ void Lexer::lex_word() {
     }
     for (const std::string_view reserved : kReserved) {
         if (reserved == word) {
-            report("AZ-E0006", "keyword or reserved word used as an identifier", start, pos_);
+            // DIAG-1: the message names the word and its kind.
+            report("AZ-E0006", "`" + std::string(word) + "` is a reserved word and cannot be a name",
+                   start, pos_);
             emit(TokenKind::reserved_word, start, pos_);
             return;
         }

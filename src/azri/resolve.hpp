@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -38,6 +39,9 @@
 //   outside {from, checked_from, round_from, empty, create}. The fix is the
 //   single candidate within edit distance 2 of the real index (visible names,
 //   the enum's variants, the five operations), else none;
+// - AZ-E0322 (DIAG-1) instead of AZ-E0201 for a type-qualified operation of an
+//   integer type that is one of the integer free functions (`Int64.wrapping_add(..)`),
+//   with the fix that writes the free call (integer_free_function_arity below);
 // - AZ-E0202 for a duplicate item, field, variant, parameter or case label, and
 //   for a top-level item or variant that redeclares a built-in name;
 // - AZ-E0203 for a local, parameter or binder that reuses a visible local, a
@@ -256,6 +260,21 @@ std::optional<VariantBinding> builtin_constructor(std::string_view name);
 std::vector<std::string> builtin_variant_names(std::string_view enum_name);
 // The declared name of a fn, struct, enum or type item; null for entry and test.
 const ast::Identifier* declared_name(const ast::Item& item);
+
+// DIAG-1 (AZ-E0322): the integer free functions of §4.6 (`checked_add`, `checked_sub`,
+// `checked_mul`, `checked_div`, `checked_rem`, `checked_neg`, `wrapping_add`,
+// `wrapping_sub`, `wrapping_mul`, `wrapping_neg`) written as a method of an integer
+// receiver (the type checker) or as a type-qualified operation of an integer type (the
+// resolver). The resolver and the checker share these three helpers.
+// The operand count of `name` (1 for the `_neg` ones, else 2); nullopt for any other name.
+std::optional<std::size_t> integer_free_function_arity(std::string_view name);
+// "`wrapping_sub` is a free function: write `wrapping_sub(a: ..., b: ...)`" (`(a: ...)`
+// for the `_neg` ones).
+std::string free_function_message(std::string_view name);
+// The fix that replaces the call at `call` with `name(a: o1, b: o2)`, the operand texts
+// in order; nullopt when their count is not the arity of `name` or one of them is empty.
+std::optional<Fix> free_function_fix(std::string_view name, Span call,
+                                     const std::vector<std::string>& operands);
 
 class Resolver {
 public:

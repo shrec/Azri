@@ -535,8 +535,23 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
         signature = method_on(out_, receiver.args.front(), n.method.name);
         derefs = signature.has_value();
     }
-    if (!signature) {
+    if (!signature && is_integer(receiver) && detail::integer_free_function_arity(n.method.name)) {
+        // DIAG-1: AZ-E0322; the fix writes the free call, the receiver as `a:`.
+        std::optional<Fix> fix;
+        if (source_ != nullptr && n.receiver) {
+            std::vector<std::string> operands{text_of(n.receiver->span)};
+            for (const ast::Arg& arg : n.args) {
+                // The receiver is `a:`; another label than `b:` would swap the operands: no fix.
+                const bool placed = !arg.name || arg.name->name == "b";
+                operands.push_back(arg.value && placed ? text_of(arg.value->span) : std::string());
+            }
+            fix = detail::free_function_fix(n.method.name, e.span, operands);
+        }
+        report("AZ-E0322", detail::free_function_message(n.method.name), n.method.span, std::move(fix));
+    } else if (!signature) {
         unknown_method(n, receiver);
+    }
+    if (!signature) {
         check_arg_values(n.args, {}, false, no_skip);
         return error_;
     }

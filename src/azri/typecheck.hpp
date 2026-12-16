@@ -26,6 +26,8 @@
 // - the §2 and §5.1 codes that ast.hpp and resolve.hpp hand to this stage:
 //   AZ-E0107, AZ-E0108, AZ-E0109 (they need the callee or struct declaration),
 //   AZ-E0201 for `.field` and `.method` after a receiver, and AZ-E0206;
+// - AZ-E0322 (DIAG-1) for an integer free function called as a method of an
+//   integer receiver; its type-qualified form is the resolver's;
 // - §5.3 and §5.4: AZ-E0102, AZ-E0501 to AZ-E0504;
 // - §5.7: AZ-E0701 (more than one entry; `report_missing_entry` gives the
 //   `run`-only case), AZ-E0703, AZ-E0704, AZ-E0705 and warning AZ-W0001.

@@ -88,7 +88,9 @@ bool Parser::at_name() const {
 ast::Identifier Parser::expect_name(std::string_view expected, std::optional<TokenKind> follow) {
     const Token token = peek();
     if (is_keyword(token.kind)) {
-        report("AZ-E0006", "keyword or reserved word used as an identifier", token.span);
+        // DIAG-1: the message names the word and its kind.
+        report("AZ-E0006", "`" + std::string(text(token.span)) + "` is a keyword and cannot be a name",
+               token.span);
         // `for x: in in xs`: two follow keywords in a row mean the first is the misused name.
         if (follow == token.kind && peek(1).kind != token.kind) {
             // The name is missing; the keyword is left for the enclosing production.

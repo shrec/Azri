@@ -15,9 +15,9 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0003 | unterminated string literal | none |
 | AZ-E0004 | invalid escape sequence | none |
 | AZ-E0005 | malformed numeric literal | none |
-| AZ-E0006 | keyword or reserved word used as an identifier, or a non-local, non-field declaration named `result` | none |
+| AZ-E0006 | keyword or reserved word used as an identifier, or a non-local, non-field declaration named `result`; the message names the word and its kind ("`entry` is a keyword and cannot be a name", "`loop` is a reserved word and cannot be a name"), and `result` keeps its own ("`result` names only locals and fields") | none |
 | AZ-E0007 | layout differs from the canonical formatter output | replace the file with the formatter output |
-| AZ-E0101 | unexpected token, used only when no more specific code applies (§2); the message lists the expected tokens; a `let`, `if`, `while`, `for`, `match` or `expect` right after `=>` has its own message ("an arm takes a block, `return`, an assignment or an expression statement; put this `<keyword>` statement in a block") | `--` followed by an operand: replace it with `- -` (§1.6); a statement keyword after `=>`: wrap that statement in a block (`Pattern => {`, the statement lines, `}`, as `azri fmt` lays it out); otherwise none |
+| AZ-E0101 | unexpected token, used only when no more specific code applies (§2); the message lists the expected tokens; a keyword where an expression is expected appends that it is no name ("unexpected `entry`; expected an expression; `entry` is a keyword, not a name"); a `let`, `if`, `while`, `for`, `match` or `expect` right after `=>` has its own message ("an arm takes a block, `return`, an assignment or an expression statement; put this `<keyword>` statement in a block") | `--` followed by an operand: replace it with `- -` (§1.6); a statement keyword after `=>`: wrap that statement in a block (`Pattern => {`, the statement lines, `}`, as `azri fmt` lays it out); otherwise none |
 | AZ-E0102 | missing `effects:` clause | insert `effects:` with the computed set |
 | AZ-E0103 | contract or effects clauses out of order | reorder the clause lines |
 | AZ-E0104 | `let` without a type | insert the computed `: T` |
@@ -29,7 +29,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0110 | `expect` outside a test case, or `return` inside one | none |
 | AZ-E0111 | unfilled hole: `azri run` or `azri test` on a program that still has a hole (one per hole) | none |
 | AZ-E0112 | `hole` in a `requires:` or `ensures:` clause, or a `hole` statement that is not the last statement of a function body | none |
-| AZ-E0201 | unresolved name, field, method or variant; in a module of a program also `M.x` naming nothing of the used module `M`, and an unqualified name that only used modules declare | the single candidate within edit distance 2; an unqualified name that exactly one used module declares `pub`: qualify it (`M.x`) |
+| AZ-E0201 | unresolved name, field, method or variant; in a module of a program also `M.x` naming nothing of the used module `M`, and an unqualified name that only used modules declare; an integer free function called as a method or type-qualified operation of an integer type is AZ-E0322 instead | the single candidate within edit distance 2; an unqualified name that exactly one used module declares `pub`: qualify it (`M.x`) |
 | AZ-E0202 | duplicate declaration, or a redeclared built-in name; in a module of a program also a second `use` of one module, and a top-level type named like a used module | none |
 | AZ-E0203 | shadowing: a name reuses a visible or top-level name | none |
 | AZ-E0204 | identifier violates the naming shape | rename all occurrences, if collision-free |
@@ -62,6 +62,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0319 | invalid converter or converter reference | none |
 | AZ-E0320 | `result` in `requires`, or in `ensures` of a `Unit` function | none |
 | AZ-E0321 | `for` collection is a place whose type is not `List<T>` or `Dictionary<K, V>`, or a `Ref` or `Mut` of one (a non-place there is AZ-E0101) | none |
+| AZ-E0322 | an integer free function of §4.6 (`checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem`, `checked_neg`, `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `wrapping_neg`) called as a method of an `Int32`, `Int64`, `UInt64`, `Int256` or `UInt256` receiver (`x.wrapping_sub(b: y)`, `x.wrapping_sub(y)`) or as a type-qualified operation of one of these types (`Int64.wrapping_add(a: x, b: y)`, `Int64.wrapping_add(x, y)`); the message is "`wrapping_sub` is a free function: write `wrapping_sub(a: ..., b: ...)`" (`(a: ...)` for the `_neg` ones). Any other unresolved method or type-qualified operation stays AZ-E0201 | when the argument count fits (a method: one argument, none for `_neg`; type-qualified: two, one for `_neg`): replace the whole call with the free call, arguments named in order, the receiver's text as `a:` and its argument as `b:`, or the type-qualified arguments as `a:` and `b:` without the type prefix (`wrapping_sub(a: x, b: y)`); none when an argument's label names another place (`Int64.wrapping_sub(b: y, a: x)`, `x.wrapping_sub(a: y)`), whose operands the fix would swap; otherwise none |
 | AZ-E0401 | operators of different families mixed without parentheses | parenthesize per §3.3 |
 | AZ-E0402 | `*`, `/` or `%` after `/` or `%` without parentheses | parenthesize the left part |
 | AZ-E0403 | chained comparison or shift operators | shift: parenthesize the left part; comparison: none |

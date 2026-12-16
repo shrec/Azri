@@ -110,7 +110,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 ### 5.1 Names
 
 - Module name = file stem, `_` parts capitalized (`word_count.azr`: `WordCount`) E0106; other modules §5.7. A local is visible from its declaration to block end, a binder in its arm.
-- Unresolved name, field, method, variant E0201; duplicate item, field, variant, parameter, case label E0202; shadowing a visible local, parameter, binder, top-level item or built-in function E0203; unqualified user variant E0205. `entry main` is no value.
+- Unresolved name, field, method, variant E0201 (`x.wrapping_add(b: y)` or `Int64.wrapping_add(..)`: E0322, fix: free call); duplicate item, field, variant, parameter, case label E0202; shadowing a visible local, parameter, binder, top-level item or built-in function E0203; unqualified user variant E0205. `entry main` is no value.
 
 ### 5.2 Typing
 

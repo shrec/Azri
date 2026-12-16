@@ -609,7 +609,7 @@ TEST_CASE("AZ-E0006 reserved word used as an identifier") {
     }
     const Lexed result = lex_text("let loop: Int64 = 1\n");
     REQUIRE(result.diagnostics.size() == 1);
-    CHECK(result.diagnostics[0].message == "keyword or reserved word used as an identifier");
+    CHECK(result.diagnostics[0].message == "`loop` is a reserved word and cannot be a name");
     // A word that merely starts with a reserved word is an identifier.
     CHECK(lex_text("looper break_ asx\n").diagnostics.empty());
     // Keywords lex as keywords; the parser decides where an identifier was required.

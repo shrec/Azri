@@ -1,0 +1,11 @@
+// expect: AZ-E0322
+module E0322Method
+
+entry main() -> ExitCode
+effects: none
+{
+    let x: Int64 = 7
+    let y: Int64 = 2
+    let d: Int64 = x.wrapping_sub(b: y)
+    return ExitCode.Success
+}
