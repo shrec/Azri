@@ -335,6 +335,9 @@ Value conversion_builtin(const ir::Instruction& in, const Value& operand) {
                 return make_float(static_cast<double>(value.natural()));
             }
             return make_float(static_cast<double>(value.integer()));
+        case Builtin::wrapping_from:  // I.wrapping_from(x): x's two's complement bits cut to I's
+            return from_bits(in.num == Num::int32   ? Kind::int32
+                             : in.num == Num::int64 ? Kind::int64 : Kind::uint64, bits_of(value));
         default:
             fault("unknown conversion built-in");
     }

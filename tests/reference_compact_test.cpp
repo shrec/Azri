@@ -73,8 +73,10 @@ const std::vector<std::string_view>& builtin_names() {
         "ln", "log10", "log2", "sin", "cos", "tan", "asin", "acos", "atan", "pow", "atan2", "rem",
         "is_nan", "is_infinite", "is_finite", "to_string_fixed", "to_string_exponent",
         "to_string_general", "code_points", "push", "to_list", "to_utf8", "to_bytes",
+        "to_bits",
         // type-qualified operations
-        "from", "checked_from", "round_from", "empty", "create", "from_list",
+        "from", "checked_from", "round_from", "wrapping_from", "from_bits", "empty", "create",
+        "from_list",
         // keywords
         "module", "fn", "entry", "struct", "enum", "type", "semantic", "test", "case", "expect",
         "let", "mut", "ref", "move", "if", "else", "while", "for", "in", "match", "return", "try",

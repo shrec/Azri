@@ -18,7 +18,7 @@ namespace {
 
 constexpr EffectSet bit(Effect effect) { return static_cast<EffectSet>(effect); }
 
-constexpr std::array<std::string_view, 66> method_list{
+constexpr std::array<std::string_view, 67> method_list{
     "to_string", "length",    "slice",     "byte_at",    "concat",   "clone",
     "to_int32",  "to_int64",  "to_uint64", "to_int256",  "to_uint256", "to_float64",
     "pop",       "is_some",   "is_none",   "is_ok",      "is_error", "ok_or",
@@ -30,7 +30,8 @@ constexpr std::array<std::string_view, 66> method_list{
     "tan",       "asin",      "acos",      "atan",       "pow",      "atan2",
     "rem",       "is_nan",    "is_infinite", "is_finite", "to_string_fixed",
     "to_string_exponent", "to_string_general", "code_points",
-    "push",      "to_list",   "to_utf8",   "to_bytes"};  // the last four: STD-2
+    "push",      "to_list",   "to_utf8",   "to_bytes",   // STD-2
+    "to_bits"};                                          // STD-4
 
 // The result type of a built-in function (§4.6).
 enum class Shape : std::uint8_t {
@@ -145,7 +146,7 @@ struct FloatRow {
 
 constexpr TypeTag kReal = TypeTag::float64;
 
-constexpr std::array<FloatRow, 25> float_rows{{
+constexpr std::array<FloatRow, 26> float_rows{{
     {"sqrt", BuiltinOp::float_sqrt, "", kReal, kReal},
     {"floor", BuiltinOp::float_floor, "", kReal, kReal},
     {"ceil", BuiltinOp::float_ceil, "", kReal, kReal},
@@ -171,6 +172,7 @@ constexpr std::array<FloatRow, 25> float_rows{{
     {"to_string_fixed", BuiltinOp::float_to_string_fixed, "digits", TypeTag::int64, kText},
     {"to_string_exponent", BuiltinOp::float_to_string_exponent, "digits", TypeTag::int64, kText},
     {"to_string_general", BuiltinOp::float_to_string_general, "precision", TypeTag::int64, kText},
+    {"to_bits", BuiltinOp::float_to_bits, "", kReal, TypeTag::uint64},  // STD-4
 }};
 
 // STD-3: `run_process(program: String, args: List<String>, input: Bytes)

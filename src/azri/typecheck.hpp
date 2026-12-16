@@ -127,6 +127,7 @@ enum class BuiltinOp : std::uint8_t {
     semantic_raw,
     checked_from,
     round_from,
+    wrapping_from,  // STD-4: I.wrapping_from(x)
     checked_add,
     checked_sub,
     checked_mul,
@@ -219,6 +220,8 @@ enum class BuiltinOp : std::uint8_t {
     float_to_string_fixed,
     float_to_string_exponent,
     float_to_string_general,
+    float_to_bits,    // STD-4: x.to_bits()
+    float_from_bits,  // STD-4: Float64.from_bits(bits:)
     from_code_point,
     string_code_points,
     env_var,

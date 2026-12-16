@@ -18,9 +18,10 @@ namespace azri::detail {
 namespace {
 
 // The type-qualified operations of §1.3 and §4.6; which type offers which is
-// the type checker's question (§4.5: a wrong type is AZ-E0303).
-constexpr std::array<std::string_view, 5> static_operations{"from", "checked_from", "round_from",
-                                                            "empty", "create"};
+// the type checker's question (§4.5: a wrong type is AZ-E0303). STD-4 added
+// `wrapping_from` and `from_bits`.
+constexpr std::array<std::string_view, 7> static_operations{
+    "from", "checked_from", "round_from", "wrapping_from", "from_bits", "empty", "create"};
 
 // DIAG-1: the integer free functions of §4.6, which models from other languages
 // write as methods (`x.wrapping_sub(b: y)`) or type-qualified (`Int64.wrapping_add(..)`).

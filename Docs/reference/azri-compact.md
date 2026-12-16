@@ -38,7 +38,7 @@ primary = literal | ValueName [args] | t . TypeName ["(" expr ")"] | t . ValueNa
 ```
 
 - `TypeName <` opens type arguments; after `if` `while` `match`, `TypeName {` is no struct literal (parenthesize).
-- Every call of a user function, built-in function, method or `T.op` (`from`, `checked_from`, `round_from`, `empty`, `Own<T>.create`, `Shared<T>.create`) takes only named arguments `name: expr` in declaration order, the parameter names of §4 (a method's receiver is no argument); positional E0107, missing, unknown or duplicate names or wrong order E0108. `Some` `Ok` `Error` and `Enum.Variant(x)` constructors and patterns keep their one positional payload. Struct literals name every field once, in order E0109.
+- Every call of a user function, built-in function, method or `T.op` (`from`, `checked_from`, `round_from`, `wrapping_from`, `from_bits`, `empty`, `Own<T>.create`, `Shared<T>.create`) takes only named arguments `name: expr` in declaration order, the parameter names of §4 (a method's receiver is no argument); positional E0107, missing, unknown or duplicate names or wrong order E0108. `Some` `Ok` `Error` and `Enum.Variant(x)` constructors and patterns keep their one positional payload. Struct literals name every field once, in order E0109.
 - A bare function name or payload `Enum.Variant` (converter reference) only as the `map_error` argument E0319.
 - `try` only as a whole `let` initializer, assignment right side, `return` operand or expression statement, over a whole postfix chain E0105. `expect` only in a test `case`, no `return` there E0110. `if` and `match` are statements.
 
@@ -67,6 +67,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `from` | `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `Int256.from(x: v)` v `Int32` `Int64` `UInt64`, `UInt256.from(x: UInt64)`, `S.from(x: B)` (`S` semantic over `B`); lossless |
 | `checked_from` | `I.checked_from(x: v) -> Option<I>`, v another integer or `Float64` (truncated); None out of range, NaN, infinity |
 | `round_from` | `Float64.round_from(x: v) -> Float64`, v `Int64` `UInt64` `Int256` `UInt256`; ties to even |
+| `wrapping_from` `to_bits` `from_bits` | `I.wrapping_from(x: v) -> I`, v another integer type; x modulo 2^bits, two's complement, never panics; `x.to_bits() -> UInt64` on `Float64`, `Float64.from_bits(bits: UInt64) -> Float64`: IEEE binary64 bit pattern, NaN payload kept |
 | `checked_add` `checked_sub` `checked_mul` `checked_div` `checked_rem` `checked_neg` | `(a: I, b: I) -> Option<I>`, `checked_neg(a: I)`; None on overflow or zero divisor |
 | `wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_neg` | `(a: I, b: I) -> I`, `wrapping_neg(a: I)`; modulo 2^bits |
 | `length` `concat` `clone` | `s.length()`, `v.length() -> Int64`, `s.concat(other: String)`, `s.clone() -> String`, `p.clone() -> Shared<T>` |

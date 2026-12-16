@@ -43,6 +43,8 @@ Builtin stdlib_builtin(BuiltinOp op) {
         case BuiltinOp::float_to_string_fixed: return Builtin::float_to_string_fixed;
         case BuiltinOp::float_to_string_exponent: return Builtin::float_to_string_exponent;
         case BuiltinOp::float_to_string_general: return Builtin::float_to_string_general;
+        case BuiltinOp::float_to_bits: return Builtin::float_to_bits;  // STD-4
+        case BuiltinOp::float_from_bits: return Builtin::float_from_bits;
         case BuiltinOp::from_code_point: return Builtin::from_code_point;
         case BuiltinOp::string_code_points: return Builtin::string_code_points;
         case BuiltinOp::env_var: return Builtin::env_var;
@@ -148,8 +150,8 @@ bool wide_type(const Type& type) {
 // ir::kWideOperands or 0 for a numeric built-in (to_string to wrapping_neg): whether an
 // operand or the result is an Int256 or UInt256, read off the checker's types once so
 // that the VM never tests an operand's kind for it (INT-2). checked_*, wrapping_*,
-// round_from and checked_from carry the operand's own type as their first parameter,
-// to_string as its receiver.
+// round_from, checked_from and wrapping_from carry the operand's own type as their first
+// parameter, to_string as its receiver.
 std::uint32_t wide_operands(const Signature& signature) {
     bool wide = false;
     switch (signature.op) {
@@ -158,6 +160,7 @@ std::uint32_t wide_operands(const Signature& signature) {
             break;
         case BuiltinOp::checked_from:
         case BuiltinOp::round_from:
+        case BuiltinOp::wrapping_from:
         case BuiltinOp::checked_add:
         case BuiltinOp::checked_sub:
         case BuiltinOp::checked_mul:
@@ -175,6 +178,9 @@ std::uint32_t wide_operands(const Signature& signature) {
     }
     if (signature.op == BuiltinOp::checked_from) {
         wide = wide || wide_type(signature.result.args.at(0));  // Option<target>
+    }
+    if (signature.op == BuiltinOp::wrapping_from) {
+        wide = wide || wide_type(signature.result);  // STD-4: the target I itself
     }
     return wide ? ir::kWideOperands : 0;
 }
@@ -296,6 +302,13 @@ void FunctionLowerer::builtin(const Signature& signature, const ast::Expr& expr)
         case BuiltinOp::checked_from: {
             ir::Instruction instruction = ir::make_builtin(
                 Builtin::checked_from, num_of(signature.result.args.at(0)), expr.span);
+            instruction.b = wide_operands(signature);
+            emit(std::move(instruction));
+            return;
+        }
+        case BuiltinOp::wrapping_from: {  // STD-4: num is the target I, the result's type
+            ir::Instruction instruction =
+                ir::make_builtin(Builtin::wrapping_from, num_of(signature.result), expr.span);
             instruction.b = wide_operands(signature);
             emit(std::move(instruction));
             return;

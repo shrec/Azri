@@ -34,7 +34,7 @@ if else while for in match return try requires ensures effects true false hole p
 - Contextual words are ordinary ValueNames except `none io stdout stderr fs process spawn` inside `effects:` and `main` after `entry`.
 - Declaring a type name of §4.1, the reserved `Weak Raw Mutex`, or a constructor `Some None Ok Error` is AZ-E0202.
 - Exactly the 38 free functions of §4.6 (`checked_*`, `wrapping_*`, `is_ascii_*`, `print`, `print_error`, `read_text_file`, `write_text_file`, `args`, `read_stdin`, `panic`, `exit`, `from_code_point`, `env_var`, `now_unix_millis`, `monotonic_nanos`, `file_exists`, `remove_file`, `rename_file`, `append_text_file`, `create_dir`, `list_dir`, `read_file_bytes`, `write_file_bytes`, `append_file_bytes`, `read_stdin_bytes`, `write_stdout`, `write_stderr`, `run_process`) are values: a top-level item with such a name is AZ-E0202, a local, parameter or binder AZ-E0203 (§5.1).
-- No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `empty`, `create`, and `from_list` of `Bytes` alone) follow a `.` only, so `let length: Int64 = text.length()` is legal.
+- No other built-in name is a value: methods (§4.6) and type-qualified operations (`from`, `checked_from`, `round_from`, `wrapping_from`, `from_bits`, `empty`, `create`, and `from_list` of `Bytes` alone) follow a `.` only, so `let length: Int64 = text.length()` is legal.
 
 ### 1.4 Literals
 
@@ -318,6 +318,7 @@ effects: none
 | `Int64.from(x: Int32)`, `Float64.from(x: Int32)`, `Int256.from(x)` from `Int32`, `Int64` or `UInt64`, `UInt256.from(x: UInt64)` | target | lossless widening, the only `from` conversions [spec] |
 | `I.checked_from(x)` from another integer type or `Float64` | `Option<I>` | `None` if out of range; floats truncate toward zero; NaN or infinity give `None` |
 | `Float64.round_from(x)` from `Int64`, `UInt64`, `Int256` or `UInt256` | `Float64` | rounds to nearest, ties to even |
+| `I.wrapping_from(x)` from another integer type | `I` | `x` modulo 2^bits of `I`, read as two's complement when `I` is signed; never panics: `UInt64.wrapping_from(x)` of `Int64` -1 is 18446744073709551615, `Int32.wrapping_from(x)` of `Int64` 4294967301 is 5. `x` of type `I` or `Float64` is AZ-E0301, as for `checked_from` |
 | `checked_add`, `checked_sub`, `checked_mul`, `checked_div`, `checked_rem` `(a: I, b: I)`, `checked_neg(a: I)` | `Option<I>` | `None` on overflow or a zero divisor [spec] |
 | `wrapping_add`, `wrapping_sub`, `wrapping_mul` `(a: I, b: I)`, `wrapping_neg(a: I)` | `I` | modulo 2^bits [spec] |
 | `s.length()` | `Int64` | byte count |
@@ -368,6 +369,7 @@ effects: none
 | `x.sqrt()`, `x.floor()`, `x.ceil()`, `x.trunc()`, `x.round()`, `x.abs()`, `x.exp()`, `x.ln()`, `x.log10()`, `x.log2()`, `x.sin()`, `x.cos()`, `x.tan()`, `x.asin()`, `x.acos()`, `x.atan()` on `Float64` | `Float64` | bit for bit the C `<cmath>` `sqrt`, `floor`, `ceil`, `trunc`, `round` (halves away from zero, unlike `round_from`), `fabs`, `exp`, `log`, `log10`, `log2`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan` of the build platform; never panics: NaN and infinities follow IEEE 754 as C gives them |
 | `x.pow(y: Float64)`, `y.atan2(x: Float64)`, `x.rem(y: Float64)` | `Float64` | C `pow(x, y)`, `atan2(y, x)` (the receiver is `y`), `fmod(x, y)` (the sign of `x`) |
 | `x.is_nan()`, `x.is_infinite()`, `x.is_finite()` | `Bool` | NaN; an infinity; neither |
+| `x.to_bits()`, `Float64.from_bits(bits: UInt64)` | `UInt64`, `Float64` | the IEEE 754 binary64 bit pattern of `x` as held (sign, exponent, fraction; a NaN keeps its payload; `-0.0` gives `0x8000000000000000`); the value with exactly that pattern, so `Float64.from_bits(bits: x.to_bits())` is bit-identical to `x`, NaNs included |
 | `x.to_string_fixed(digits: Int64)`, `x.to_string_exponent(digits: Int64)`, `x.to_string_general(precision: Int64)` | `String` | exactly C `snprintf` with `%.*f`, `%.*e`, `%.*g` and that precision (`%.14g` is `to_string_general(precision: 14)`), NaN and infinities spelled as the build platform's C library does; panics AZ-P0007 unless 0 <= argument <= 1000 |
 | `from_code_point(code: Int64)` | `Option<String>` | the UTF-8 string of the one Unicode scalar `code`; `None` for a negative `code`, a surrogate D800-DFFF or one above 10FFFF |
 | `s.code_points()` | `List<Int64>` | the Unicode scalars of `s` in order; `from_code_point` of each, concatenated, is `s` |

@@ -285,6 +285,9 @@ std::vector<bool> jump_targets(const ir::Function& function);
         case Builtin::wide_from:
         case Builtin::checked_from:
         case Builtin::round_from:
+        case Builtin::wrapping_from:
+        case Builtin::float_to_bits:
+        case Builtin::float_from_bits:
         case Builtin::checked_neg:
         case Builtin::wrapping_neg:
         case Builtin::is_ascii_digit:

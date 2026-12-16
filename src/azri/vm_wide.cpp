@@ -255,6 +255,49 @@ Value widen(Num target, const Value& value) {
     fault("Int256.from takes Int32, Int64 or UInt64; UInt256.from takes UInt64");
 }
 
+// I.wrapping_from(x) with an Int256 or UInt256 source or target (STD-4): x's two's
+// complement bits, sign-extended to 256 when x is signed, cut to the low bits of
+// `target` and read as `target`. Never panics.
+Value wrap(Num target, const Value& value) {
+    std::uint64_t limbs[4]{};
+    switch (value.kind()) {
+        case Kind::int32:
+        case Kind::int64: {
+            const std::uint64_t fill = value.integer() < 0 ? ~std::uint64_t{0} : 0;
+            limbs[0] = static_cast<std::uint64_t>(value.integer());
+            limbs[1] = fill;
+            limbs[2] = fill;
+            limbs[3] = fill;
+            break;
+        }
+        case Kind::uint64:
+            limbs[0] = value.natural();
+            break;
+        case Kind::int256:
+        case Kind::uint256:
+            std::copy_n(value.limbs(), 4, limbs);
+            break;
+        default:
+            fault("wrapping_from converts an integer");
+    }
+    switch (target) {
+        case Num::int32:
+            return make_signed(Num::int32,
+                               static_cast<std::int32_t>(static_cast<std::uint32_t>(limbs[0])));
+        case Num::int64:
+            return make_signed(Num::int64, static_cast<std::int64_t>(limbs[0]));
+        case Num::uint64:
+            return make_unsigned(limbs[0]);
+        case Num::int256:
+            return make_wide(Kind::int256, limbs);
+        case Num::uint256:
+            return make_wide(Kind::uint256, limbs);
+        case Num::float64:
+            break;
+    }
+    fault("wrapping_from targets an integer type");
+}
+
 Value text_of(const Value& value) {
     const w::Decimal text = value.kind() == Kind::int256 ? w::to_string(signed_of(value))
                                                          : w::to_string(unsigned_of(value));
@@ -361,6 +404,8 @@ Value wide_builtin(const ir::Instruction& instruction, const Value* operands) {
             const std::optional<Integer> value = integer_of(first);
             return value ? fit(instruction.num, *value) : make_none();
         }
+        case Builtin::wrapping_from:  // STD-4: num is the target I
+            return wrap(instruction.num, first);
         case Builtin::round_from:  // nearest, ties to even (wide_int.cpp to_double)
             if (first.kind() == Kind::int256) {
                 return make_float(w::to_double(signed_of(first)));

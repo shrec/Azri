@@ -178,6 +178,7 @@ enum class Builtin : std::uint8_t {
     float64_from_int32,  // [Int32] -> [Float64]
     checked_from,        // [integer or Float64] -> [Option<num>]
     round_from,          // [Int64, UInt64, Int256 or UInt256] -> [Float64]
+    wrapping_from,       // [integer] -> [num], x modulo 2^bits of num, num an integer type (STD-4)
     checked_add,         // [a, b] -> [Option<I>]
     checked_sub,         // [a, b] -> [Option<I>]
     checked_mul,         // [a, b] -> [Option<I>]
@@ -273,6 +274,8 @@ enum class Builtin : std::uint8_t {
     float_to_string_fixed,     // [x, Int64 digits] -> [String], %.*f; AZ-P0007 outside 0..1000
     float_to_string_exponent,  // [x, Int64 digits] -> [String], %.*e; AZ-P0007 outside 0..1000
     float_to_string_general,   // [x, Int64 precision] -> [String], %.*g; AZ-P0007 outside 0..1000
+    float_to_bits,       // [x] -> [UInt64], the IEEE 754 binary64 bits of x, a NaN's payload kept (STD-4)
+    float_from_bits,     // [UInt64 bits] -> [Float64] whose binary64 bits are exactly `bits` (STD-4)
     from_code_point,     // [Int64 code] -> [Option<String>], None off the Unicode scalars
     string_code_points,  // [s] -> [List<Int64>], the Unicode scalars of s
     env_var,             // [name] -> [Option<String>]

@@ -1,3 +1,4 @@
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -245,6 +246,10 @@ Value stdlib_builtin(const ir::Instruction& instruction, Value* operands) {
         return float_builtin(instruction, operands);
     }
     switch (builtin) {
+        case Builtin::float_to_bits:  // STD-4: the binary64 bits as held, a NaN's payload kept
+            return make_unsigned(std::bit_cast<std::uint64_t>(real_of(operands[0])));
+        case Builtin::float_from_bits:
+            return make_float(std::bit_cast<double>(view(operands[0]).natural()));
         case Builtin::from_code_point:
             return some_text(encode_code_point(view(operands[0]).integer()));
         case Builtin::string_code_points:

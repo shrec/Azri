@@ -35,17 +35,10 @@ Signature method(BuiltinOp op, const Type& receiver, Type result,
     return out;
 }
 
-Type option_of(Type inner) {
-    std::vector<Type> args;
-    args.push_back(std::move(inner));
-    return make_type(TypeTag::option, std::move(args));
-}
+Type option_of(Type inner) { return make_type(TypeTag::option, {std::move(inner)}); }
 
 Type result_of(Type ok, Type error) {
-    std::vector<Type> args;
-    args.push_back(std::move(ok));
-    args.push_back(std::move(error));
-    return make_type(TypeTag::result, std::move(args));
+    return make_type(TypeTag::result, {std::move(ok), std::move(error)});
 }
 
 // `contains`, `starts_with`, `ends_with` and `find` (§4.6), byte-wise on a String, or on a
@@ -667,8 +660,8 @@ Type Checker::map_error_call(const ast::MethodCallExpr& n, const ast::Expr& e,
 }
 
 // ---------------------------------------------------------------------------
-// Type-qualified operations: `from`, `checked_from`, `round_from`, `empty`,
-// `create` (§4.4-§4.6).
+// Type-qualified operations: `from`, `checked_from`, `round_from`, `wrapping_from`,
+// `from_bits`, `empty`, `create` (§4.4-§4.6).
 
 Type Checker::node(const ast::StaticCallExpr& n, const ast::Expr& e, const Type*) {
     return static_call(n, e);
@@ -686,8 +679,9 @@ Type Checker::static_call(const ast::StaticCallExpr& n, const ast::Expr& e) {
     }
     const BuiltinOp op = signature->op;
     // The argument's own type decides (§5.2 gives it no expected type) where several
-    // are accepted: checked_from, round_from and Int256.from.
+    // are accepted: checked_from, round_from, wrapping_from and Int256.from.
     const bool own_type = op == BuiltinOp::checked_from || op == BuiltinOp::round_from ||
+                          op == BuiltinOp::wrapping_from ||
                           (op == BuiltinOp::wide_from && type.tag == TypeTag::int256);
     if (own_type) {
         if (!check_arg_shape(n.args, signature->params, e, n.method.name)) {
@@ -700,6 +694,9 @@ Type Checker::static_call(const ast::StaticCallExpr& n, const ast::Expr& e) {
             if (op == BuiltinOp::checked_from) {
                 accepted = (is_integer(found) || tag == TypeTag::float64) && !identical(found, type);
                 expected = "another integer type or `Float64`";
+            } else if (op == BuiltinOp::wrapping_from) {  // STD-4: checked_from's rule, no Float64
+                accepted = is_integer(found) && !identical(found, type);
+                expected = "another integer type";
             } else if (op == BuiltinOp::round_from) {
                 accepted = tag == TypeTag::int64 || tag == TypeTag::uint64 ||
                            tag == TypeTag::int256 || tag == TypeTag::uint256;
@@ -757,6 +754,14 @@ std::optional<Signature> Checker::static_signature(const ast::StaticCallExpr& n,
         out.op = BuiltinOp::round_from;
         out.params.push_back(param("x", error_));
         return out;
+    } else if (name == "wrapping_from" && is_integer(type)) {  // STD-4: x modulo 2^bits of I
+        out.op = BuiltinOp::wrapping_from;
+        out.params.push_back(param("x", error_));
+        return out;
+    } else if (name == "from_bits" && type.tag == TypeTag::float64) {  // STD-4
+        out.op = BuiltinOp::float_from_bits;
+        out.params.push_back(param("bits", make_type(TypeTag::uint64)));
+        return out;
     } else if (name == "empty" &&
                (type.tag == TypeTag::vector || type.tag == TypeTag::dictionary)) {
         out.op = type.tag == TypeTag::vector ? BuiltinOp::vector_empty
@@ -777,8 +782,8 @@ std::optional<Signature> Checker::static_signature(const ast::StaticCallExpr& n,
         out.params = struct_params(type.args.front());
         out.named = true;
         return out;
-    } else if (name != "checked_from" && name != "round_from" && name != "empty" &&
-               name != "create") {
+    } else if (name != "checked_from" && name != "round_from" && name != "wrapping_from" &&
+               name != "from_bits" && name != "empty" && name != "create") {
         return std::nullopt;  // not a type-qualified operation: the resolver's AZ-E0201
     }
     report("AZ-E0303",
