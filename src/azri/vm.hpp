@@ -305,6 +305,198 @@ bool dictionaries_equal(const Value& left, const Value& right);
 [[gnu::noinline]] Value put_entry(const ir::Instruction& instruction, Value* operands);
 [[gnu::noinline]] Value remove_key(Value* operands);
 
+// MovedBits, builtin_operands and builtin_underflow moved here unchanged from
+// vm_internal.hpp by VM-18, which needed that header's room for the run loop's operators.
+
+// The runtime moved flags of a frame's locals (§6.5), one bit per local: locals 0-63
+// in one inline word, so enter clears the flags of a frame with at most 64 locals with
+// one store, and the rest in 64-bit words that only a frame with more locals sizes.
+// Every reader and writer of a moved flag goes through test and set. Only
+// Machine::destroy reads them, and only to decide a RunHooks::on_destroy event, so the
+// Machine maintains them (reset in enter, set by every write of a local) only when
+// on_destroy is set, decided once at its construction (Machine::track_moved_, VM-10).
+class MovedBits {
+public:
+    // `count` flags, all false; the words past the first keep their capacity.
+    void reset(std::size_t count) {
+        low_ = 0;
+        if (count > kBits) {
+            high_.assign((count - 1) / kBits, std::uint64_t{0});
+        }
+    }
+    bool test(std::uint32_t slot) const {
+        return ((word(slot) >> (slot % kBits)) & 1U) != 0;
+    }
+    void set(std::uint32_t slot, bool value) {
+        const std::uint64_t bit = std::uint64_t{1} << (slot % kBits);
+        std::uint64_t& bits = word(slot);
+        bits = value ? (bits | bit) : (bits & ~bit);
+    }
+
+private:
+    static constexpr std::size_t kBits = 64;
+
+    // `slot` is below the count of the last reset, so high_ was sized for it.
+    const std::uint64_t& word(std::uint32_t slot) const {
+        return slot < kBits ? low_ : high_[slot / kBits - 1];
+    }
+    std::uint64_t& word(std::uint32_t slot) {
+        return slot < kBits ? low_ : high_[slot / kBits - 1];
+    }
+
+    std::uint64_t low_ = 0;             // locals 0-63
+    std::vector<std::uint64_t> high_;   // locals 64 and up
+};
+
+// The operands built-in `builtin` takes off the operand stack (exit reads its one in
+// place); every built-in that returns pushes one result. As vm_builtins.cpp,
+// vm_text.cpp, vm_collections.cpp and Machine::host_builtin (vm_files.cpp) read them:
+// keep them in step. The verifier counts a call_builtin with it (VM-10), Machine::step
+// checks a value-level built-in of an unverified function with it before the built-in
+// runs, and Machine::value_builtin and run_builtin hand builtin_in_place exactly that
+// many (VM-15). Forced inline, so value_builtin adds no call for it to the run loop.
+[[gnu::always_inline]] inline std::uint32_t builtin_operands(ir::Builtin builtin) {
+    using ir::Builtin;
+    switch (builtin) {
+        case Builtin::vector_empty:
+        case Builtin::dictionary_empty:
+        case Builtin::args:
+        case Builtin::read_stdin:
+        case Builtin::now_unix_millis:
+        case Builtin::monotonic_nanos:
+        case Builtin::read_stdin_bytes:
+            return 0;
+        case Builtin::float_sqrt:
+        case Builtin::float_floor:
+        case Builtin::float_ceil:
+        case Builtin::float_trunc:
+        case Builtin::float_round:
+        case Builtin::float_abs:
+        case Builtin::float_exp:
+        case Builtin::float_ln:
+        case Builtin::float_log10:
+        case Builtin::float_log2:
+        case Builtin::float_sin:
+        case Builtin::float_cos:
+        case Builtin::float_tan:
+        case Builtin::float_asin:
+        case Builtin::float_acos:
+        case Builtin::float_atan:
+        case Builtin::float_is_nan:
+        case Builtin::float_is_infinite:
+        case Builtin::float_is_finite:
+        case Builtin::from_code_point:
+        case Builtin::string_code_points:
+        case Builtin::env_var:
+        case Builtin::file_exists:
+        case Builtin::remove_file:
+        case Builtin::create_dir:
+        case Builtin::list_dir:
+        case Builtin::bytes_from_list:
+        case Builtin::bytes_to_list:
+        case Builtin::bytes_to_utf8:
+        case Builtin::read_file_bytes:
+        case Builtin::write_stdout:
+        case Builtin::write_stderr:
+        case Builtin::run_process:  // STD-3: its three arguments as one struct
+        case Builtin::to_string:
+        case Builtin::int64_from_int32:
+        case Builtin::float64_from_int32:
+        case Builtin::wide_from:
+        case Builtin::checked_from:
+        case Builtin::round_from:
+        case Builtin::wrapping_from:
+        case Builtin::float_to_bits:
+        case Builtin::float_from_bits:
+        case Builtin::checked_neg:
+        case Builtin::wrapping_neg:
+        case Builtin::is_ascii_digit:
+        case Builtin::is_ascii_letter:
+        case Builtin::is_ascii_space:
+        case Builtin::string_length:
+        case Builtin::string_clone:
+        case Builtin::string_to_int:
+        case Builtin::string_to_float64:
+        case Builtin::string_trim:
+        case Builtin::vector_length:
+        case Builtin::vector_pop:
+        case Builtin::is_some:
+        case Builtin::is_none:
+        case Builtin::is_ok:
+        case Builtin::is_error:
+        case Builtin::enum_name:
+        case Builtin::shared_clone:
+        case Builtin::collection_clone:  // STD-5
+        case Builtin::vector_clear:
+        case Builtin::dictionary_length:
+        case Builtin::dictionary_keys:
+        case Builtin::dictionary_clear:
+        case Builtin::print:
+        case Builtin::print_error:
+        case Builtin::read_text_file:
+        case Builtin::panic:
+        case Builtin::exit:
+            return 1;
+        case Builtin::checked_add:
+        case Builtin::checked_sub:
+        case Builtin::checked_mul:
+        case Builtin::checked_div:
+        case Builtin::checked_rem:
+        case Builtin::wrapping_add:
+        case Builtin::wrapping_sub:
+        case Builtin::wrapping_mul:
+        case Builtin::string_byte_at:
+        case Builtin::string_concat:
+        case Builtin::string_split:
+        case Builtin::string_contains:
+        case Builtin::string_starts_with:
+        case Builtin::string_ends_with:
+        case Builtin::string_find:
+        case Builtin::vector_push:
+        case Builtin::vector_join:
+        case Builtin::ok_or:
+        case Builtin::vector_remove_at:
+        case Builtin::vector_contains:
+        case Builtin::vector_index_of:
+        case Builtin::dictionary_contains_key:
+        case Builtin::dictionary_remove:
+        case Builtin::dictionary_next:
+        case Builtin::dictionary_key_at:
+        case Builtin::write_text_file:
+        case Builtin::float_pow:
+        case Builtin::float_atan2:
+        case Builtin::float_rem:
+        case Builtin::float_to_string_fixed:
+        case Builtin::float_to_string_exponent:
+        case Builtin::float_to_string_general:
+        case Builtin::rename_file:
+        case Builtin::append_text_file:
+        case Builtin::bytes_push:
+            return 2;
+        case Builtin::string_slice:
+        case Builtin::vector_insert:
+        case Builtin::dictionary_add:
+        case Builtin::dictionary_set:
+            return 3;
+    }
+    fault("unknown built-in");
+}
+
+// The fault of a value-level built-in short of its operands, worded as its own pop
+// words an empty stack (the families as run_builtin dispatches them). Cold and never
+// inlined (VM-15), like fault.
+[[noreturn, gnu::noinline, gnu::cold]] inline void builtin_underflow(ir::Builtin builtin) {
+    using ir::Builtin;
+    if (builtin > Builtin::string_to_float64 &&
+        (builtin <= Builtin::string_trim || builtin == Builtin::vector_join)) {
+        fault("a text built-in without its operands");
+    }
+    if (builtin > Builtin::shared_clone && builtin <= Builtin::dictionary_key_at) {
+        fault("operand stack underflow in a collection built-in");
+    }
+    fault("operand stack underflow in a built-in");
+}
+
 }  // namespace vm_detail
 
 }  // namespace azri

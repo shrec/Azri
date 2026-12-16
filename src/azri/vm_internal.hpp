@@ -23,9 +23,10 @@
 // The Machine, its frames and the helpers its parts share: vm.cpp holds the ir-level
 // semantics of the cold instructions and the counted run loop, vm_frames.cpp the checked
 // calls and returns, destruction, the frame and scope growth and the panic report, this
-// header the fast paths of every call and return (enter_frame, leave, leave_verified),
-// vm_verify.cpp the decode-time work (the decoder, the verifier, decode_first) and
-// vm_decode.cpp the uncounted run loop. Not part of the public contract.
+// header the fast paths of every call and return (enter_frame, leave, leave_verified) and
+// the uncounted loop's operators (VM-18), vm_verify.cpp the decode-time work (the decoder,
+// the verifier, decode_first), vm_run.cpp the uncounted run loop and vm_decode.cpp
+// Machine::execute and the back-edge fusion. Not part of the public contract.
 //
 // What the run loop's hot path calls is explicit (VM-15), the same at -O2 and -O3: its
 // helpers are forced inline ([[gnu::always_inline]]), every fault, panic, growth and
@@ -34,45 +35,7 @@
 // is a std::uint32_t), so the compiler need not reload Machine and Frame state after one.
 namespace azri::vm_detail {
 
-// The runtime moved flags of a frame's locals (§6.5), one bit per local: locals 0-63
-// in one inline word, so enter clears the flags of a frame with at most 64 locals with
-// one store, and the rest in 64-bit words that only a frame with more locals sizes.
-// Every reader and writer of a moved flag goes through test and set. Only
-// Machine::destroy reads them, and only to decide a RunHooks::on_destroy event, so the
-// Machine maintains them (reset in enter, set by every write of a local) only when
-// on_destroy is set, decided once at its construction (Machine::track_moved_, VM-10).
-class MovedBits {
-public:
-    // `count` flags, all false; the words past the first keep their capacity.
-    void reset(std::size_t count) {
-        low_ = 0;
-        if (count > kBits) {
-            high_.assign((count - 1) / kBits, std::uint64_t{0});
-        }
-    }
-    bool test(std::uint32_t slot) const {
-        return ((word(slot) >> (slot % kBits)) & 1U) != 0;
-    }
-    void set(std::uint32_t slot, bool value) {
-        const std::uint64_t bit = std::uint64_t{1} << (slot % kBits);
-        std::uint64_t& bits = word(slot);
-        bits = value ? (bits | bit) : (bits & ~bit);
-    }
-
-private:
-    static constexpr std::size_t kBits = 64;
-
-    // `slot` is below the count of the last reset, so high_ was sized for it.
-    const std::uint64_t& word(std::uint32_t slot) const {
-        return slot < kBits ? low_ : high_[slot / kBits - 1];
-    }
-    std::uint64_t& word(std::uint32_t slot) {
-        return slot < kBits ? low_ : high_[slot / kBits - 1];
-    }
-
-    std::uint64_t low_ = 0;             // locals 0-63
-    std::vector<std::uint64_t> high_;   // locals 64 and up
-};
+// MovedBits, a frame's runtime moved flags, is in vm.hpp since VM-18.
 
 // The live locals of a frame (bound, not yet destroyed) in binding order, the
 // parameters first: a view of the frame's own live entries in the LocalStack, one
@@ -227,155 +190,14 @@ void bind_hot_codes(const ir::Function& function, std::vector<Decoded>& code,
 // Every pc a jump, jump_if_false, and_then, or_else or branch_tag continues at, as decode
 // reads them for its fusions. In vm_verify.cpp.
 std::vector<bool> jump_targets(const ir::Function& function);
+// VM-18, on code decoded with fusion, last (decode_for_run): each jump whose target slot
+// holds a fused compare-and-branch becomes that head's back-edge copy (the back_* families
+// of vm_decode.hpp). A copy of an Int64 head (proven at the head, so on every edge into it)
+// is made only at a pc `facts` (null when no verified codes run) says the verifier
+// reached. In vm_decode.cpp.
+void fuse_back_edges(std::vector<Decoded>& code, const FunctionFacts* facts);
 
-// The operands built-in `builtin` takes off the operand stack (exit reads its one in
-// place); every built-in that returns pushes one result. As vm_builtins.cpp,
-// vm_text.cpp, vm_collections.cpp and Machine::host_builtin (vm_files.cpp) read them:
-// keep them in step. The verifier counts a call_builtin with it (VM-10), Machine::step
-// checks a value-level built-in of an unverified function with it before the built-in
-// runs, and Machine::value_builtin and run_builtin hand builtin_in_place exactly that
-// many (VM-15). Forced inline, so value_builtin adds no call for it to the run loop.
-[[gnu::always_inline]] inline std::uint32_t builtin_operands(ir::Builtin builtin) {
-    using ir::Builtin;
-    switch (builtin) {
-        case Builtin::vector_empty:
-        case Builtin::dictionary_empty:
-        case Builtin::args:
-        case Builtin::read_stdin:
-        case Builtin::now_unix_millis:
-        case Builtin::monotonic_nanos:
-        case Builtin::read_stdin_bytes:
-            return 0;
-        case Builtin::float_sqrt:
-        case Builtin::float_floor:
-        case Builtin::float_ceil:
-        case Builtin::float_trunc:
-        case Builtin::float_round:
-        case Builtin::float_abs:
-        case Builtin::float_exp:
-        case Builtin::float_ln:
-        case Builtin::float_log10:
-        case Builtin::float_log2:
-        case Builtin::float_sin:
-        case Builtin::float_cos:
-        case Builtin::float_tan:
-        case Builtin::float_asin:
-        case Builtin::float_acos:
-        case Builtin::float_atan:
-        case Builtin::float_is_nan:
-        case Builtin::float_is_infinite:
-        case Builtin::float_is_finite:
-        case Builtin::from_code_point:
-        case Builtin::string_code_points:
-        case Builtin::env_var:
-        case Builtin::file_exists:
-        case Builtin::remove_file:
-        case Builtin::create_dir:
-        case Builtin::list_dir:
-        case Builtin::bytes_from_list:
-        case Builtin::bytes_to_list:
-        case Builtin::bytes_to_utf8:
-        case Builtin::read_file_bytes:
-        case Builtin::write_stdout:
-        case Builtin::write_stderr:
-        case Builtin::run_process:  // STD-3: its three arguments as one struct
-        case Builtin::to_string:
-        case Builtin::int64_from_int32:
-        case Builtin::float64_from_int32:
-        case Builtin::wide_from:
-        case Builtin::checked_from:
-        case Builtin::round_from:
-        case Builtin::wrapping_from:
-        case Builtin::float_to_bits:
-        case Builtin::float_from_bits:
-        case Builtin::checked_neg:
-        case Builtin::wrapping_neg:
-        case Builtin::is_ascii_digit:
-        case Builtin::is_ascii_letter:
-        case Builtin::is_ascii_space:
-        case Builtin::string_length:
-        case Builtin::string_clone:
-        case Builtin::string_to_int:
-        case Builtin::string_to_float64:
-        case Builtin::string_trim:
-        case Builtin::vector_length:
-        case Builtin::vector_pop:
-        case Builtin::is_some:
-        case Builtin::is_none:
-        case Builtin::is_ok:
-        case Builtin::is_error:
-        case Builtin::enum_name:
-        case Builtin::shared_clone:
-        case Builtin::collection_clone:  // STD-5
-        case Builtin::vector_clear:
-        case Builtin::dictionary_length:
-        case Builtin::dictionary_keys:
-        case Builtin::dictionary_clear:
-        case Builtin::print:
-        case Builtin::print_error:
-        case Builtin::read_text_file:
-        case Builtin::panic:
-        case Builtin::exit:
-            return 1;
-        case Builtin::checked_add:
-        case Builtin::checked_sub:
-        case Builtin::checked_mul:
-        case Builtin::checked_div:
-        case Builtin::checked_rem:
-        case Builtin::wrapping_add:
-        case Builtin::wrapping_sub:
-        case Builtin::wrapping_mul:
-        case Builtin::string_byte_at:
-        case Builtin::string_concat:
-        case Builtin::string_split:
-        case Builtin::string_contains:
-        case Builtin::string_starts_with:
-        case Builtin::string_ends_with:
-        case Builtin::string_find:
-        case Builtin::vector_push:
-        case Builtin::vector_join:
-        case Builtin::ok_or:
-        case Builtin::vector_remove_at:
-        case Builtin::vector_contains:
-        case Builtin::vector_index_of:
-        case Builtin::dictionary_contains_key:
-        case Builtin::dictionary_remove:
-        case Builtin::dictionary_next:
-        case Builtin::dictionary_key_at:
-        case Builtin::write_text_file:
-        case Builtin::float_pow:
-        case Builtin::float_atan2:
-        case Builtin::float_rem:
-        case Builtin::float_to_string_fixed:
-        case Builtin::float_to_string_exponent:
-        case Builtin::float_to_string_general:
-        case Builtin::rename_file:
-        case Builtin::append_text_file:
-        case Builtin::bytes_push:
-            return 2;
-        case Builtin::string_slice:
-        case Builtin::vector_insert:
-        case Builtin::dictionary_add:
-        case Builtin::dictionary_set:
-            return 3;
-    }
-    fault("unknown built-in");
-}
-
-// The fault of a value-level built-in short of its operands, worded as its own pop
-// words an empty stack (the families as run_builtin dispatches them). Cold and never
-// inlined (VM-15), like fault.
-[[noreturn, gnu::noinline, gnu::cold]] inline void builtin_underflow(ir::Builtin builtin) {
-    using ir::Builtin;
-    if (builtin > Builtin::string_to_float64 &&
-        (builtin <= Builtin::string_trim || builtin == Builtin::vector_join)) {
-        fault("a text built-in without its operands");
-    }
-    if (builtin > Builtin::shared_clone && builtin <= Builtin::dictionary_key_at) {
-        fault("operand stack underflow in a collection built-in");
-    }
-    fault("operand stack underflow in a built-in");
-}
+// builtin_operands and builtin_underflow are in vm.hpp since VM-18.
 
 // A frame's open scopes: live.size() at each open scope_begin, newest last. Its own
 // buffer instead of a std::vector (VM-15), so enter resets it with one store and no
@@ -477,12 +299,12 @@ public:
 private:
     // The run loops, the two explicit specializations declared after the class:
     // run<true> (vm.cpp) checks the step limit and records RunHooks::flow before each
-    // instruction and runs the generic helpers; run<false> (vm_decode.cpp) tests neither,
+    // instruction and runs the generic helpers; run<false> (vm_run.cpp) tests neither,
     // keeps its dispatch state in locals and runs the kernels below (VM-6, VM-8, VM-10).
     template <bool kCounted>
     void run();
     void count(const Frame& current);
-    // run<false>'s operators, one instantiation per operator (VM-8, vm_decode.cpp):
+    // run<false>'s operators, one instantiation per operator (VM-8, after the class):
     // two Int64 operands inline, anything else through the VM-6 helpers after them.
     // kChecked: the code of an unverified function, which counts its operands (VM-10).
     template <ir::Op kOp, bool kChecked>
@@ -496,8 +318,8 @@ private:
     template <ir::Op kOp, bool kChecked>
     [[gnu::always_inline]] inline void hot_op_store(Frame& current, Value* locals,
                                                     const Decoded& in, bool fast_store);
-    // The operators of a verified function on operands proven Int64 (VM-10,
-    // vm_decode.cpp): no kind test, only the kernel's overflow and division checks.
+    // The operators of a verified function on operands proven Int64 (VM-10, after the
+    // class): no kind test, only the kernel's overflow and division checks.
     template <ir::Op kOp>
     [[gnu::always_inline]] inline void int64_stack(const Frame& current, const Decoded& in);
     template <ir::Op kOp>
@@ -508,7 +330,7 @@ private:
     template <ir::Op kOp>
     [[gnu::always_inline]] inline void int64_op_store(Frame& current, Value* locals,
                                                       const Decoded& in);
-    // The generic fallbacks of those (vm_decode.cpp), never inlined (VM-15): the run
+    // The generic fallbacks of those (vm_frames.cpp), never inlined (VM-15): the run
     // loop keeps one call per fallback at -O2 and -O3 alike, instead of each level's
     // inliner deciding how much of them to copy into it.
     [[gnu::noinline]] void local_const_op(const Value& left, const Decoded& in);
@@ -664,7 +486,7 @@ private:
     bool stdin_read_ = false;  // a `read_stdin()` already ran
 };
 
-// The two run loops (VM-8): the counted one (vm.cpp) and the uncounted one (vm_decode.cpp).
+// The two run loops (VM-8): the counted one (vm.cpp) and the uncounted one (vm_run.cpp).
 template <>
 void Machine::run<true>();
 template <>
@@ -780,6 +602,172 @@ inline void Machine::leave_verified() {
     if (depth_ == 0) [[unlikely]] {
         finished_ = stack_.pop();
     }
+}
+
+// The operators of run<false> (vm_run.cpp), forced inline into it; here since VM-18,
+// which moved them out of vm_decode.cpp with the run loop (no room for both in
+// vm_run.cpp). Their generic fallbacks (local_const_op to op_store, never inlined) are in
+// vm_frames.cpp.
+
+// local `slot` = a OP b on two Int64 values (VM-8): false, nothing written, where
+// int64_arith declines. The result is computed before the store, which may replace an
+// operand (i = i + 1); it goes in by the raw store. Only a Machine without on_destroy
+// runs it, so no moved flag is kept (VM-10). Always inlined: at 5b5dec9 the call cost
+// about 15 of its 41 Ir per store (callgrind, bench/vm/loop.azr).
+template <ir::Op kOp>
+[[gnu::always_inline]] inline bool store_int64(Value* locals, std::uint32_t slot,
+                                               std::int64_t a, std::int64_t b) {
+    std::int64_t result = 0;
+    if (!int64_arith<kOp>(a, b, result)) {
+        return false;
+    }
+    overwrite(locals[slot], make_signed(ir::Num::int64, result));
+    return true;
+}
+
+// [l, r] -> [l OP r] or [l CMP r] for a plain operator (VM-8). Two Int64 inline: the
+// result goes over l by the raw store (l is an Int64, so it owns no cell) and r, an
+// Int64 too, is dropped without a destructor. Anything else, or a declined kernel:
+// arith_in_place or compare_in_place. kChecked: an unverified function's code, which
+// counts its operands first.
+template <ir::Op kOp, bool kChecked>
+inline void Machine::hot_stack(const Frame& current, [[maybe_unused]] const Decoded& in) {
+    if ((!kChecked || has_operands(current, 2)) && is_int64(stack_.below(1)) &&
+        is_int64(stack_.back())) {
+        Value& left = stack_.below(1);
+        const std::int64_t right = stack_.back().integer();
+        if constexpr (is_comparison(kOp)) {
+            overwrite_scalar(left, make_bool(int64_compare<kOp>(left.integer(), right)));
+            stack_.drop_scalar();
+            return;
+        } else {
+            std::int64_t result = 0;
+            if (int64_arith<kOp>(left.integer(), right, result)) {
+                overwrite_scalar(left, make_signed(ir::Num::int64, result));
+                stack_.drop_scalar();
+                return;
+            }
+        }
+    }
+    if constexpr (is_comparison(kOp)) {
+        compare_in_place(current, kOp, kChecked);
+    } else {
+        arith_in_place(current, in, kChecked);
+    }
+}
+
+// x OP k (kLocalConstOp, VM-8): an Int64 local and an Int64 constant inline, the
+// result pushed. Anything else, or a declined kernel: local_const_op.
+template <ir::Op kOp>
+inline void Machine::hot_const_op(const Value& left, const Decoded& in) {
+    if (is_int64(left) && in.num == ir::Num::int64) {
+        if constexpr (is_comparison(kOp)) {
+            stack_.push(make_bool(int64_compare<kOp>(left.integer(), in.imm)));
+            return;
+        } else {
+            std::int64_t result = 0;
+            if (int64_arith<kOp>(left.integer(), in.imm, result)) {
+                stack_.push(make_signed(ir::Num::int64, result));
+                return;
+            }
+        }
+    }
+    local_const_op(left, in);
+}
+
+// local in.target = left OP right (kLocalConstStore, kLocalsStore; VM-8): two Int64
+// inline by store_int64 while on_destroy is empty (fast_store). Anything else, or a
+// declined kernel: op_into_local, with its panics, faults and destroy events. No
+// __restrict here: left, right and the target are slots of one frame's locals, and
+// the target may be an operand (i = i + 1).
+template <ir::Op kOp>
+inline void Machine::hot_store(Frame& current, Value* locals, const Decoded& in,
+                               const Value& left, const Value& right, bool fast_store) {
+    if (!fast_store || !is_int64(left) || !is_int64(right) ||
+        !store_int64<kOp>(locals, in.target, left.integer(), right.integer())) {
+        op_into_local(current, in, left, right, fast_store);
+    }
+}
+
+// [l, r] OP; store_local y (kOpStore, VM-8): two Int64 operands inline by store_int64
+// while on_destroy is empty, then dropped. Anything else, or a declined kernel:
+// op_store on the untouched stack. kChecked as in hot_stack.
+template <ir::Op kOp, bool kChecked>
+inline void Machine::hot_op_store(Frame& current, Value* locals, const Decoded& in,
+                                  bool fast_store) {
+    if (fast_store && (!kChecked || has_operands(current, 2)) && is_int64(stack_.below(1)) &&
+        is_int64(stack_.back()) &&
+        store_int64<kOp>(locals, in.target, stack_.below(1).integer(),
+                         stack_.back().integer())) {
+        stack_.drop_scalar();
+        stack_.drop_scalar();
+        return;
+    }
+    op_store(current, in, kChecked);
+}
+
+// The Int64 codes of a verified function (VM-10): every operand they read was proven
+// Int64 at this pc (vm_verify.hpp), so proven_int64 reads it without a kind test and
+// a popped one goes without a destructor (OperandStack::drop_scalar). Only the
+// kernel's overflow and division checks stay; where they decline, the generic helper
+// on the untouched operands raises the panic at the operator's span, as the checked
+// codes do.
+
+// [l, r] -> [l OP r] or [l CMP r], l and r proven Int64.
+template <ir::Op kOp>
+inline void Machine::int64_stack([[maybe_unused]] const Frame& current,
+                                 [[maybe_unused]] const Decoded& in) {
+    Value& left = stack_.below(1);
+    const std::int64_t a = proven_int64(left);
+    const std::int64_t b = proven_int64(stack_.back());
+    if constexpr (is_comparison(kOp)) {
+        overwrite_scalar(left, make_bool(int64_compare<kOp>(a, b)));
+    } else {
+        std::int64_t result = 0;
+        if (!int64_arith<kOp>(a, b, result)) [[unlikely]] {
+            return arith_in_place(current, in, false);  // panics
+        }
+        overwrite_scalar(left, make_signed(ir::Num::int64, result));
+    }
+    stack_.drop_scalar();
+}
+
+// x OP k, x proven Int64 and k an Int64 constant: the result pushed into the room
+// enter_frame reserved, without a capacity test.
+template <ir::Op kOp>
+inline void Machine::int64_const_op(const Value& left, const Decoded& in) {
+    const std::int64_t a = proven_int64(left);
+    if constexpr (is_comparison(kOp)) {
+        stack_.push_unchecked(make_bool(int64_compare<kOp>(a, in.imm)));
+    } else {
+        std::int64_t result = 0;
+        if (!int64_arith<kOp>(a, in.imm, result)) [[unlikely]] {
+            return local_const_op(left, in);  // panics
+        }
+        stack_.push_unchecked(make_signed(ir::Num::int64, result));
+    }
+}
+
+// local in.target = x OP k (kConstant) or x OP y, x and y proven Int64.
+template <ir::Op kOp, bool kConstant>
+inline void Machine::int64_store(Frame& current, Value* locals, const Decoded& in) {
+    const Value& left = locals[in.a];
+    const std::int64_t a = proven_int64(left);
+    const std::int64_t b = kConstant ? in.imm : proven_int64(locals[in.b]);
+    if (!store_int64<kOp>(locals, in.target, a, b)) [[unlikely]] {
+        op_into_local(current, in, left, kConstant ? constant(in) : locals[in.b], true);
+    }
+}
+
+// [l, r] OP; store_local y, l and r proven Int64: both dropped after the store.
+template <ir::Op kOp>
+inline void Machine::int64_op_store(Frame& current, Value* locals, const Decoded& in) {
+    if (!store_int64<kOp>(locals, in.target, proven_int64(stack_.below(1)),
+                          proven_int64(stack_.back()))) [[unlikely]] {
+        return op_store(current, in, false);  // panics
+    }
+    stack_.drop_scalar();
+    stack_.drop_scalar();
 }
 
 }  // namespace azri::vm_detail

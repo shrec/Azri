@@ -5,6 +5,7 @@
 #include <deque>
 #include <limits>
 #include <new>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -13,7 +14,7 @@
 
 // The VM's private decoded form of an ir::Function (VM-5), and the kernels the run
 // loops compute operators and place operations with (at the end). Shared by vm.cpp
-// (the counted run loop), vm_decode.cpp (the uncounted one) and vm_verify.cpp (the
+// (the counted run loop), vm_run.cpp (the uncounted one) and vm_verify.cpp (the
 // decoder, the verifier and the rewrite of a verified function, VM-10); not part of
 // the public contract.
 // ir::Instruction, ir::verify and everything outside the VM are unchanged.
@@ -93,6 +94,8 @@ inline constexpr Code kSpecialized = kTrap + 1;
 // - const_store_int64, locals_store_int64, op_store_int64: those stores with every
 //   operand proven Int64: no kind test.
 // The overflow and division checks stay in every one: they depend on the values.
+// The back_ blocks (VM-18) are the back-edge copies fuse_back_edges (vm_internal.hpp)
+// makes of the four compare-and-branch blocks, in that order, in a jump's slot.
 enum class Family : Code {
     const_op,
     locals_branch,
@@ -111,8 +114,12 @@ enum class Family : Code {
     locals_store_int64,
     op_store_fast,
     op_store_int64,
+    back_locals_branch,
+    back_const_branch,
+    back_locals_branch_int64,
+    back_const_branch_int64,
 };
-inline constexpr Code kFamilyCount = static_cast<Code>(Family::op_store_int64) + 1;
+inline constexpr Code kFamilyCount = static_cast<Code>(Family::back_const_branch_int64) + 1;
 
 // The index of `op` in kOperators, or kOperatorCount for any other operation.
 constexpr Code operator_index(ir::Op op) noexcept {
@@ -228,8 +235,14 @@ inline constexpr Code kDictionaryRemove = kVerifiedBind + 19;
 inline constexpr Code kVerifiedAddrField = kVerifiedBind + 20;
 inline constexpr Code kVerifiedAddrIndex = kVerifiedBind + 23;
 
-static_assert(kVerifiedAddrIndex + static_cast<Code>(AddressUse::write) <= 0xFFFF,
-              "every code fits a Code");
+// One past the last Code: run<false>'s dispatch table has an entry per Code below it
+// (vm_run.cpp, VM-18). Every Code the decoder gives out is below it, proven here once:
+// code_of of any ir::Op value (one byte, so even an Op past ir::kOpCount stays a table
+// index, as it stayed a switch value) and each named code of this header.
+inline constexpr Code kCodeCount = kVerifiedAddrIndex + static_cast<Code>(AddressUse::write) + 1;
+static_assert(kCodeCount <= 0xFFFF, "every code fits a Code");
+static_assert(kCodeCount > std::numeric_limits<std::underlying_type_t<ir::Op>>::max(),
+              "code_of of every ir::Op value indexes the dispatch table");
 
 // One decoded instruction, at most 32 bytes (static_asserted below); an
 // ir::Instruction also carries a std::string and a std::vector.
@@ -250,6 +263,9 @@ static_assert(kVerifiedAddrIndex + static_cast<Code>(AddressUse::write) <= 0xFFF
 //   a fused place chain, how its addr_field's address is used.
 // - imm: the constant of push_int, push_bool and the fused ones with a constant:
 //   the integer, or a UInt64's bits; for kPushWide the address of its constant Value.
+// - A back-edge copy (VM-18) is its head with the head's exit in target and the loop
+//   body's pc (the head's + 4) in its free field: imm for a locals head, b for a
+//   constant one.
 // - source: the ir instruction of this pc, whose fields (text, targets, builtin)
 //   and span the cold instructions read; for a fused one the operator, so its
 //   panics carry the operator's span; null for the trap.
@@ -316,7 +332,7 @@ void bind_wide_constants(const ir::Function& function, std::vector<Decoded>& cod
 // values_equal and values_less, exactly as the plain comparison instructions do.
 bool compare(ir::Op op, const Value& left, const Value& right);
 
-// The kernels of the uncounted loop (vm_decode.cpp), after LuaJIT's interpreter: the
+// The kernels of the uncounted loop (vm_run.cpp), after LuaJIT's interpreter: the
 // operands' kinds are tested inline and the common case is computed in place, without
 // the generic helper. A kernel never raises a panic: where settle would raise one, or
 // where an operand is of another kind, it declines, and the caller runs the generic

@@ -231,8 +231,8 @@ void LocalStack::use(std::size_t next) {
     size_ = chunk.size;
 }
 
-// The generic fallbacks of run<false>'s operators (vm_decode.cpp), never inlined
-// (VM-15); moved here unchanged from vm_decode.cpp by VM-17, which needed their room.
+// The generic fallbacks of run<false>'s operators (vm_internal.hpp, run in vm_run.cpp),
+// never inlined (VM-15); moved here unchanged from vm_decode.cpp by VM-17.
 
 // x OP k (kLocalConstOp) where the Int64 kernel did not run it: the local by
 // reference and the constant, so a local of another kind (a Ref, a String) does

@@ -18,7 +18,7 @@
 // result into a local, as in `i = i + 1` and `sum = sum + (i % 7)` (bench/vm/loop.azr
 // at 4b98f61); and the field chains through a Ref or Mut or of a local struct, as in
 // `counter.count = counter.count + 1` (bench/vm/fields.azr and copies.azr at 199612c,
-// VM-16). The run loops are in vm.cpp (counted) and vm_decode.cpp (uncounted).
+// VM-16). The run loops are in vm.cpp (counted) and vm_run.cpp (uncounted).
 namespace azri::vm_detail {
 
 namespace {
@@ -707,7 +707,8 @@ void rewrite_verified(std::vector<Decoded>& code, const FunctionFacts& facts) {
 // With fusion each fused instruction runs under its operator's code (specialize, VM-8),
 // the addresses are classified (VM-9) and the function verified (VM-10); a verified
 // function of a Machine without on_destroy then runs its verified codes, and only such a
-// function reserves its max_depth; last the VM-17 codes (bind_hot_codes).
+// function reserves its max_depth; then the VM-17 codes (bind_hot_codes), last the
+// back-edge copies of VM-18 (fuse_back_edges), over the final codes of the heads.
 std::vector<Decoded> decode_for_run(const ir::Module& module, const ir::Function& function,
                                     bool fuse, bool fast_store, std::deque<Value>& pool,
                                     std::uint32_t& max_depth) {
@@ -724,6 +725,7 @@ std::vector<Decoded> decode_for_run(const ir::Module& module, const ir::Function
     }
     if (fuse) {
         bind_hot_codes(function, code, rewritten ? &facts : nullptr, pool);
+        fuse_back_edges(code, rewritten ? &facts : nullptr);
     }
     max_depth = rewritten ? facts.max_depth : 0;
     return code;
