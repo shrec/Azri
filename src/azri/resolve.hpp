@@ -36,9 +36,9 @@
 //   used as a value), an unresolved name in a bare name slot (a struct literal
 //   type, the enum of a pattern), an unresolved variant of a known enum, an
 //   unqualified variant that no enum declares, and a type-qualified operation
-//   outside {from, checked_from, round_from, empty, create}. The fix is the
-//   single candidate within edit distance 2 of the real index (visible names,
-//   the enum's variants, the five operations), else none;
+//   outside {from, checked_from, round_from, wrapping_from, from_bits, empty,
+//   create}. The fix is the single candidate within edit distance 2 of the real
+//   index (visible names, the enum's variants, the seven operations), else none;
 // - AZ-E0322 (DIAG-1) instead of AZ-E0201 for a type-qualified operation of an
 //   integer type that is one of the integer free functions (`Int64.wrapping_add(..)`),
 //   with the fix that writes the free call (integer_free_function_arity below);

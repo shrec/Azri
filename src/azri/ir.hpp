@@ -169,9 +169,10 @@ enum class Op : std::uint8_t {
 // exception is wide_from (INT-2), appended last so that a compiled image keeps the
 // number of every earlier built-in; the VM runs it with the host built-ins.
 // collection_clone (STD-5) is value-level and runs in the fused loop, so it sits with
-// the collection built-ins: every built-in after vector_index_of moved up by one. That
-// is safe because a cached image carries the id of the build that wrote it
-// (graph_cache.hpp) and another build never reads it.
+// the collection built-ins: every built-in after vector_index_of moved up by one.
+// STD-4 inserts wrapping_from, float_to_bits and float_from_bits inside their families
+// the same way. That is safe because a cached image carries the id of the build that
+// wrote it (graph_cache.hpp) and another build never reads it.
 enum class Builtin : std::uint8_t {
     to_string,           // [integer, Float64 or Bool] -> [String]
     int64_from_int32,    // [Int32] -> [Int64]
