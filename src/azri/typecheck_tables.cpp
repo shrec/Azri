@@ -296,3 +296,58 @@ std::vector<std::string> method_names(const TypedProgram& typed, const Type& rec
 }
 
 }  // namespace azri::typecheck_detail
+
+namespace azri {
+
+namespace {
+
+// held_own's walk. `visiting` holds the user types on the current path, so a type
+// that reaches itself (through a List field, say) is walked once.
+std::optional<Type> own_in(const TypedProgram& typed, const Type& type,
+                           std::vector<const ast::Item*>& visiting) {
+    if (type.tag == TypeTag::own) {
+        return type;
+    }
+    if (type.tag == TypeTag::shared) {
+        return std::nullopt;
+    }
+    if (type.tag == TypeTag::structure || type.tag == TypeTag::enumeration ||
+        type.tag == TypeTag::semantic) {
+        for (const ast::Item* item : visiting) {
+            if (item == type.item) {
+                return std::nullopt;
+            }
+        }
+        const auto found = typed.members.find(type.item);
+        if (found == typed.members.end()) {
+            return std::nullopt;
+        }
+        visiting.push_back(type.item);
+        std::optional<Type> out;
+        for (const std::optional<Type>& member : found->second) {
+            if (member) {
+                out = own_in(typed, *member, visiting);
+            }
+            if (out) {
+                break;
+            }
+        }
+        visiting.pop_back();
+        return out;
+    }
+    for (const Type& arg : type.args) {
+        if (std::optional<Type> out = own_in(typed, arg, visiting)) {
+            return out;
+        }
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+std::optional<Type> held_own(const TypedProgram& typed, const Type& type) {
+    std::vector<const ast::Item*> visiting;
+    return own_in(typed, type, visiting);
+}
+
+}  // namespace azri

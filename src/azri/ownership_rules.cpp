@@ -196,8 +196,11 @@ std::optional<Fix> UseRules::consume_fix(std::uint32_t index, const Type& type) 
         }
         return insert_fix("insert `move `", {{at.start, "move "}});
     }
+    // STD-5: a List or Dictionary takes `.clone()` when its element types hold no Own.
+    const bool collection = (type.tag == TypeTag::vector || type.tag == TypeTag::dictionary) &&
+                            !held_own(ctx_.typed, type);
     if ((type.tag == TypeTag::string || type.tag == TypeTag::bytes ||
-         type.tag == TypeTag::shared) &&
+         type.tag == TypeTag::shared || collection) &&
         !has_mut_lock(fact)) {
         return insert_fix("append `.clone()`", {{use.operand->span.end, ".clone()"}});
     }

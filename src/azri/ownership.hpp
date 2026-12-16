@@ -67,8 +67,10 @@
 //   AZ-E0602 inserts `move ` when the move is valid, no reference on the
 //   variable is live and the flow pass, rerun with that move, reports no new
 //   AZ-E0601 (a consuming receiver becomes `(move x)`); else it appends
-//   `.clone()` for `String` and `Shared<T>` when no `Mut` on the variable is
-//   live; a bare `Mut` gets `mut ` when nothing else in its statement (or its
+//   `.clone()` for `String`, `Bytes`, `Shared<T>`, and (STD-5) a `List` or
+//   `Dictionary` whose element types hold no `Own` (held_own, typecheck.hpp), when
+//   no `Mut` on the variable is live; a bare `Mut` gets `mut ` when nothing else in
+//   its statement (or its
 //   new live range) mentions it. AZ-E0607/AZ-E0608 move the statement S holding
 //   the offending use after U, the last use of a `let`-bound reference or of
 //   one derived from it, when S and U share a block, S precedes U, the

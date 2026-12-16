@@ -194,6 +194,9 @@ std::optional<Signature> vector_reader(const Type& receiver, std::string_view na
         return method(BuiltinOp::vector_index_of, receiver, option_of(int64),
                       {param("item", item)});
     }
+    if (name == "clone") {  // STD-5; method_call reports AZ-E0303 when T holds an Own
+        return method(BuiltinOp::collection_clone, receiver, receiver);
+    }
     return std::nullopt;
 }
 
@@ -230,6 +233,9 @@ std::optional<Signature> dictionary_method(const Type& receiver, std::string_vie
     const Type unit = make_type(TypeTag::unit);
     if (name == "length") {
         return method(BuiltinOp::dictionary_length, receiver, make_type(TypeTag::int64));
+    }
+    if (name == "clone") {  // STD-5; method_call reports AZ-E0303 when K or V holds an Own
+        return method(BuiltinOp::collection_clone, receiver, receiver);
     }
     if (name == "contains_key") {
         return method(BuiltinOp::dictionary_contains_key, receiver, make_type(TypeTag::boolean),
@@ -571,6 +577,24 @@ Type Checker::method_call(const ast::MethodCallExpr& n, const ast::Expr& e) {
                "equality or ordering on a type that lacks it: `" + n.method.name +
                    "` needs `==` on `" + type_text(signature->receiver.args.front()) + "`",
                n.method.span);
+    }
+    // STD-5: a clone of an `Own<...>` would be its second owner.
+    if (signature->op == BuiltinOp::collection_clone) {
+        for (const Type& element : signature->receiver.args) {
+            const std::optional<Type> own = held_own(out_, element);
+            if (!own) {
+                continue;
+            }
+            const std::string why = element.tag == TypeTag::own
+                                        ? "`" + type_text(*own) + "` has one owner"
+                                        : "`" + type_text(element) + "` holds `" +
+                                              type_text(*own) + "`, which has one owner";
+            report("AZ-E0303",
+                   "operator or method not defined for the operand type: method `clone` on `" +
+                       type_text(signature->receiver) + "`: " + why,
+                   n.method.span);
+            return error_;
+        }
     }
     Type result = signature->result;
     out_.calls[&e] = std::move(*signature);

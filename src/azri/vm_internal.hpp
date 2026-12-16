@@ -303,6 +303,7 @@ std::vector<bool> jump_targets(const ir::Function& function);
         case Builtin::is_error:
         case Builtin::enum_name:
         case Builtin::shared_clone:
+        case Builtin::collection_clone:  // STD-5
         case Builtin::vector_clear:
         case Builtin::dictionary_length:
         case Builtin::dictionary_keys:

@@ -168,6 +168,10 @@ enum class Op : std::uint8_t {
 // `print`: the VM runs `print` and the ones after it as host built-ins. The one
 // exception is wide_from (INT-2), appended last so that a compiled image keeps the
 // number of every earlier built-in; the VM runs it with the host built-ins.
+// collection_clone (STD-5) is value-level and runs in the fused loop, so it sits with
+// the collection built-ins: every built-in after vector_index_of moved up by one. That
+// is safe because a cached image carries the id of the build that wrote it
+// (graph_cache.hpp) and another build never reads it.
 enum class Builtin : std::uint8_t {
     to_string,           // [integer, Float64 or Bool] -> [String]
     int64_from_int32,    // [Int32] -> [Int64]
@@ -217,6 +221,8 @@ enum class Builtin : std::uint8_t {
     vector_clear,        // [address of v] -> [()]
     vector_contains,     // [v, x] -> [Bool]
     vector_index_of,     // [v, x] -> [Option<Int64>], the first equal element
+    collection_clone,    // [v or d] -> [List<T> or Dictionary<K, V>]: a copy that shares
+                         // the cell until either side is written (STD-5)
     dictionary_empty,    // [] -> [Dictionary<K, V>]
     dictionary_length,   // [d] -> [Int64]
     dictionary_add,      // [address of d, key, value] -> [()]; AZ-P0012 if key is present

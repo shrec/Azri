@@ -59,8 +59,8 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 | `Bytes` | any bytes, no encoding; `==`, bytewise ord, not copy; `Bytes.empty()`; `length` `slice` `concat` `clone` `contains` `starts_with` `ends_with` `find` as on `String`, `slice` without UTF-8 rule; `b[i] -> Int64` only read (place E0303), P0003 |
 | `Option` `Result` | `Option<T>`, `Result<T, E>`; copy, `==` if arguments are |
 | `Some` `None` `Ok` `Error` | `Some(x)`, `None`, `Ok(x)`, `Error(x)`: positional payload |
-| `List` | `List<T>`, index `Int64` from 0; `==` if `T`, not copy |
-| `Dictionary` | `Dictionary<K, V>`, `K` an `I`, `String`, `Bytes`, `Bool`, payload-less enum or semantic over one, else E0317; insertion order; `==` if `V` (any order), not copy |
+| `List` | `List<T>`, index `Int64` from 0; `==` if `T`, not copy; `v.clone()` unless `T` holds `Own` (E0303) |
+| `Dictionary` | `Dictionary<K, V>`, `K` an `I`, `String`, `Bytes`, `Bool`, payload-less enum or semantic over one, else E0317; insertion order; `==` if `V` (any order), not copy; `d.clone()` likewise for `V` |
 | `Own` `Shared` | `Own<T>`, `Shared<T>`, `T` a struct; not copy, no `==`; `Shared` read-only |
 | `Ref` `Mut` | `Ref<T>`, `Mut<T>`; `Ref` copy; no `==` |
 | `to_string` | `x.to_string() -> String`, x `I` `Float64` `Bool`: decimal, `true`, Float64 as C++ `std::to_chars(first,last,value)`, NaN `nan`, `inf`, `-inf` |

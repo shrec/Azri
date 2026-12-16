@@ -127,6 +127,7 @@ Builtin plain_builtin(BuiltinOp op) {
         case BuiltinOp::is_error: return Builtin::is_error;
         case BuiltinOp::ok_or: return Builtin::ok_or;
         case BuiltinOp::shared_clone: return Builtin::shared_clone;
+        case BuiltinOp::collection_clone: return Builtin::collection_clone;  // STD-5
         case BuiltinOp::print: return Builtin::print;
         case BuiltinOp::print_error: return Builtin::print_error;
         case BuiltinOp::read_text_file: return Builtin::read_text_file;

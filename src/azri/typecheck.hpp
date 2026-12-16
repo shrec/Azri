@@ -184,6 +184,7 @@ enum class BuiltinOp : std::uint8_t {
     own_create,
     shared_create,
     shared_clone,
+    collection_clone,  // STD-5: `v.clone()` on a List, `d.clone()` on a Dictionary
     print,
     print_error,
     read_text_file,
@@ -394,6 +395,14 @@ struct TypedProgram {
     // The base `B` of a semantic type; null for any other type.
     const Type* semantic_base(const Type& type) const;
 };
+
+// STD-5: the first `Own<...>` that `type` is or holds, in a type argument, a struct
+// field, an enum payload or a semantic base, transitively; nullopt when it holds none.
+// The search stops at a `Shared<T>`: a copy of that handle shares its read-only
+// referent, as `p.clone()` does. `v.clone()` on a `List<T>` and `d.clone()` on a
+// `Dictionary<K, V>` need nullopt for the element types (AZ-E0303 otherwise), and the
+// AZ-E0602 `.clone()` fix is offered on those places only then. In typecheck_tables.cpp.
+std::optional<Type> held_own(const TypedProgram& typed, const Type& type);
 
 // Checks `file` per reference §4, §5.2-§5.4 and §5.7; see the stage split
 // above. Without a SourceFile the source-byte checks listed above are skipped.

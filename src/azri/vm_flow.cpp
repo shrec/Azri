@@ -143,6 +143,7 @@ constexpr std::array<Named<Builtin>, ir::kBuiltinCount> kBuiltinNames{{
     {Builtin::vector_clear, "vector_clear"},
     {Builtin::vector_contains, "vector_contains"},
     {Builtin::vector_index_of, "vector_index_of"},
+    {Builtin::collection_clone, "collection_clone"},
     {Builtin::dictionary_empty, "dictionary_empty"},
     {Builtin::dictionary_length, "dictionary_length"},
     {Builtin::dictionary_add, "dictionary_add"},

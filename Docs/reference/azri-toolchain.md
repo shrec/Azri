@@ -73,7 +73,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0503 | unknown or duplicate effect, `none` combined, or non-canonical order | delete or reorder |
 | AZ-E0504 | contract calls a function that has effects | none |
 | AZ-E0601 | use after move | none (a note shows the move) |
-| AZ-E0602 | non-copy place used by value without `move` (or a bare `Mut`) | insert `move `, `mut `, or `.clone()` (§5.5) |
+| AZ-E0602 | non-copy place used by value without `move` (or a bare `Mut`) | insert `move `, `mut `, or `.clone()` on a `String`, `Bytes`, `Shared<T>`, or a `List` or `Dictionary` whose elements hold no `Own` (§5.5) |
 | AZ-E0603 | invalid `move` operand | copy type, except a `match ref` binder: delete `move `; otherwise none |
 | AZ-E0604 | write to an immutable place | insert `mut ` in the root's `let` |
 | AZ-E0605 | write through `Ref` or `Shared` | none |

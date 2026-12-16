@@ -368,6 +368,19 @@ Value remove_key(Value* operands) {
 
 // The operands where they lie (vm.hpp builtin_in_place).
 Value collection_builtin(const ir::Instruction& instruction, Value* operands) {
+    if (instruction.builtin == Builtin::collection_clone) {
+        // STD-5: `v.clone()` and `d.clone()` copy the Value, which shares the cell until
+        // either side is written (copy on write, vm_value.hpp; a pinned cell gives the
+        // copy its own clone at once). Nested lists and dictionaries are shared the same
+        // way one level down, so a write through the clone never reaches the original,
+        // nor the reverse. The checker allows it only where no Own is held, since a box
+        // copy shares its referent.
+        const Value& source = view(operands[0]);
+        if (source.kind() != Kind::vector && source.kind() != Kind::dictionary) {
+            fault("collection_clone of a value that is no List or Dictionary");
+        }
+        return source;
+    }
     if (instruction.builtin >= Builtin::vector_insert &&
         instruction.builtin <= Builtin::vector_index_of) {
         return list_builtin(instruction, operands);
