@@ -13,11 +13,13 @@ namespace azri::ownership_detail {
 
 namespace {
 
-// The uses one argument or receiver produced, and the root it passes as `mut`.
+// The uses one argument or receiver produced, the root it passes as `mut`, and
+// its span (the note of an AZ-E0609 on that root).
 struct Position {
     std::size_t begin = 0;
     std::size_t end = 0;
     std::uint32_t mut_root = none;
+    Span mut_span{};
 };
 
 bool contains(const std::vector<std::uint32_t>& values, std::uint32_t value) {
@@ -85,7 +87,7 @@ private:
                    const ast::Expr& whole);
     Position receiver_position(const ast::Expr& receiver, const ast::Expr& whole, CallPos at);
     Position argument(const ast::Expr& value, CallPos at, Slot slot);
-    void mark_same_call(const std::vector<Position>& positions);
+    void mark_same_call(const std::vector<Position>& positions, std::uint32_t call);
     std::uint32_t mut_root(const ast::Expr& inner) const;
     void place_parts(const ast::Expr& place);
     std::uint32_t add_use(const ast::Expr& place, const ast::Expr& operand, UseKind kind,
@@ -540,7 +542,7 @@ void Builder::call_expr(const std::vector<ast::Arg>& args, const ast::Expr* rece
         }
         ++position;
     }
-    mark_same_call(positions);
+    mark_same_call(positions, id);
     // §5.6: no call result holds a reference (AZ-E0606), so the references this
     // call took on its arguments and receiver end when it returns.
     if (!unbound_.empty()) {
@@ -561,7 +563,7 @@ void Builder::call_expr(const std::vector<ast::Arg>& args, const ast::Expr* rece
 // mutating one (`add`, `pop`) is an implicit `Mut` of its root (§5.5, §5.6).
 Position Builder::receiver_position(const ast::Expr& receiver, const ast::Expr& whole,
                                     CallPos at) {
-    Position out{unit_.uses.size(), 0, none};
+    Position out{unit_.uses.size(), 0, none, receiver.span};
     const Signature* signature = ctx_.typed.call(whole);
     const ast::Expr& inner = unparen(receiver);
     owners_[&inner] = at;
@@ -591,8 +593,10 @@ Position Builder::receiver_position(const ast::Expr& receiver, const ast::Expr& 
 }
 
 Position Builder::argument(const ast::Expr& value, CallPos at, Slot slot) {
-    Position out{unit_.uses.size(), 0, none};
     const ast::Expr& inner = unparen(value);
+    const auto* op = std::get_if<ast::PlaceOpExpr>(&inner.node);
+    const Span from = op != nullptr ? Span{op->keyword_span.start, inner.span.end} : inner.span;
+    Position out{unit_.uses.size(), 0, none, from};
     owners_[&inner] = at;
     calls_.push_back(at);
     expr(value, slot);
@@ -603,8 +607,9 @@ Position Builder::argument(const ast::Expr& value, CallPos at, Slot slot) {
 }
 
 // §5.6 same-call exclusivity: one AZ-E0609 per call and root, at the first
-// mention of the root in another argument or the receiver.
-void Builder::mark_same_call(const std::vector<Position>& positions) {
+// mention of the root in another argument or the receiver that is not a read
+// leaving no reference into the root live while the call runs (same_call_read).
+void Builder::mark_same_call(const std::vector<Position>& positions, std::uint32_t call) {
     std::vector<std::uint32_t> reported;
     for (std::size_t p = 0; p < positions.size(); ++p) {
         const std::uint32_t root = positions[p].mut_root;
@@ -612,12 +617,13 @@ void Builder::mark_same_call(const std::vector<Position>& positions) {
             continue;
         }
         for (std::size_t q = 0; q < positions.size() && !contains(reported, root); ++q) {
-            if (q == p) {
-                continue;
-            }
-            for (std::size_t k = positions[q].begin; k < positions[q].end; ++k) {
-                if (unit_.uses[k].local == root) {
-                    unit_.uses[k].same_call = true;
+            for (std::size_t k = positions[q].begin; q != p && k < positions[q].end; ++k) {
+                Use& use = unit_.uses[k];
+                const auto owner = owners_.find(use.place);
+                const bool direct = owner != owners_.end() && owner->second.call == call;
+                if (use.local == root && !same_call_read(ctx_, use, call, direct)) {
+                    use.same_call = true;
+                    use.same_call_mut = positions[p].mut_span;
                     reported.push_back(root);
                     break;
                 }

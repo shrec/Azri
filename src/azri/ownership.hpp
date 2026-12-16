@@ -56,7 +56,9 @@
 //   Those uses only extend the range; they are never a use of `r`'s root. A
 //   `let` reference forming a whole `match` arm lives to the end of that arm.
 // - Same-call exclusivity is one AZ-E0609 per call and root, at the first other
-//   mention; a reference created by another argument or the receiver of that
+//   mention that is not a §5.6 value read (a by-value copy-type read, or a read
+//   or `ref` inside a nested call), named after the root, with a note at the
+//   `mut`; a reference created by another argument or the receiver of that
 //   same call never adds AZ-E0607 or AZ-E0608.
 // - AZ-E0606: the only allowed positions are parameter, `let` and `for`
 //   variable types, so the base of `type S = semantic B` is forbidden too; a

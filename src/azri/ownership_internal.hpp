@@ -106,6 +106,7 @@ struct Use {
     bool whole = false;       // the place is the bare variable
     bool derefs = false;      // a receiver dereferenced one level (§4.4)
     bool same_call = false;   // AZ-E0609
+    Span same_call_mut{};     // AZ-E0609: the `mut` operand or mutating receiver
     bool marks_move = false;  // a valid `move` (set by mark_moves)
     std::vector<CallPos> calls;  // enclosing call positions, outermost first
 };
@@ -182,6 +183,7 @@ struct Candidate {
     Span span{};
     std::vector<Note> notes;
     std::optional<Fix> fix;
+    std::string message;  // empty: the catalog meaning of `code`
 };
 using Candidates = std::vector<Candidate>;
 
@@ -192,6 +194,10 @@ std::string_view message(std::string_view code);
 // the innermost loop of the use (§5.5 `move` requirements).
 bool movable(const Context& ctx, const Unit& unit, const Use& use);
 void mark_moves(const Context& ctx, Unit& unit);
+// §5.6 same-call exclusivity: a mention of the `mut` root in another argument
+// or the receiver of call `call` that leaves no reference into the root live
+// while that call runs. `direct`: the place is itself that argument or receiver.
+bool same_call_read(const Context& ctx, const Use& use, std::uint32_t call, bool direct);
 std::vector<Candidates> check_uses(const Context& ctx, const Unit& unit,
                                    const std::vector<UseFacts>& facts);
 Candidates check_let(const Context& ctx, const ast::LetStmt& binding);

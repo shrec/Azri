@@ -92,7 +92,15 @@ Candidates UseRules::check(std::uint32_t index) const {
     }
     locked(use, fact, out);
     if (use.same_call) {
-        out.push_back(make_candidate("AZ-E0609", use.root->span));
+        // The catalog's `x` is the root's own name; the note marks the `mut`.
+        const auto* root = std::get_if<ast::NameExpr>(&use.root->node);
+        const std::string name = root != nullptr ? root->name.name : std::string("x");
+        Candidate found = make_candidate(
+            "AZ-E0609", use.root->span, std::nullopt,
+            {Note{"`" + name + "` is passed as `mut` here", use.same_call_mut}});
+        found.message =
+            "`mut " + name + "` together with another use of `" + name + "` in one call";
+        out.push_back(std::move(found));
     }
     switch (use.kind) {
     case UseKind::read:
@@ -364,7 +372,8 @@ Candidate make_candidate(std::string code, Span span, std::optional<Fix> fix,
     return out;
 }
 
-// The §7.4 catalog meanings, used verbatim as messages.
+// The §7.4 catalog meanings, used verbatim as messages, except that AZ-E0609
+// writes the root's own name for `x` (UseRules::check).
 std::string_view message(std::string_view code) {
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 11> messages{{
         {"AZ-E0601", "use after move"},
@@ -414,6 +423,25 @@ void mark_moves(const Context& ctx, Unit& unit) {
         const Type* type = ctx.type_of(*use.place);
         use.marks_move = type != nullptr && !ctx.typed.is_copy(*type) && movable(ctx, unit, use);
     }
+}
+
+// (a) A by-value read of a copy type that is not a reference copies the value
+// before the call runs; a direct read-only argument or receiver is passed by
+// reference instead. (b) Inside a call nested in the argument, a read or `ref`
+// ends when that call returns, before this one runs. A `mut`, a mutating
+// receiver, a move and a consume of a non-copy part never qualify.
+bool same_call_read(const Context& ctx, const Use& use, std::uint32_t call, bool direct) {
+    const Type* type = ctx.type_of(*use.place);
+    const bool copied = type != nullptr && ctx.typed.is_copy(*type) && !is_reference(type) &&
+                        !is_tag(type, TypeTag::shared) && !use.derefs;
+    const bool nested = !use.calls.empty() && use.calls.back().call != call;
+    if (use.kind == UseKind::read) {
+        return nested || (copied && !direct);
+    }
+    if (use.kind == UseKind::consume) {
+        return copied;
+    }
+    return use.kind == UseKind::ref && nested;
 }
 
 std::vector<Candidates> check_uses(const Context& ctx, const Unit& unit,

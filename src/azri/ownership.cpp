@@ -32,7 +32,8 @@ void report_site(od::Candidates candidates, DiagnosticSink& sink) {
     Diagnostic diagnostic{};
     diagnostic.code = chosen.code;
     diagnostic.severity = Severity::error;
-    diagnostic.message = std::string(od::message(chosen.code));
+    diagnostic.message = chosen.message.empty() ? std::string(od::message(chosen.code))
+                                                : std::move(chosen.message);
     diagnostic.span = chosen.span;
     diagnostic.notes = std::move(chosen.notes);
     if (candidates.size() == 1) {

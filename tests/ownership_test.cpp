@@ -11,6 +11,7 @@
 #include <doctest.h>
 
 #include "azri/ast.hpp"
+#include "azri/cli.hpp"
 #include "azri/diag.hpp"
 #include "azri/lexer.hpp"
 #include "azri/ownership.hpp"
@@ -288,15 +289,54 @@ TEST_CASE("AZ-E0608 variable used while a Mut from it is live") {
 }
 
 TEST_CASE("AZ-E0609 mut x together with another use of x in one call") {
+    const auto at = [](const std::string& text, azri::Span span) {
+        return text.substr(span.start, span.end - span.start);
+    };
     const std::string pair =
         "fn pair(a: Mut<List<Int64>>, b: Ref<List<Int64>>) -> Unit\neffects: none\n{\n}\n\n";
     const std::string text = in_function(
         pair, {"let mut v: List<Int64> = List<Int64>.empty()", "pair(a: mut v, b: ref v)"});
-    CHECK_FALSE(only(text, "AZ-E0609").fix.has_value());
-    // A mutating method's receiver is an implicit `Mut`.
-    only(in_function("", {"let mut v: List<Int64> = List<Int64>.empty()",
-                          "v.add(item: v.length())"}),
+    const azri::Diagnostic found = only(text, "AZ-E0609");
+    CHECK_FALSE(found.fix.has_value());
+    CHECK(found.message == "`mut v` together with another use of `v` in one call");
+    REQUIRE(found.notes.size() == 1);
+    CHECK(at(text, found.notes[0].span) == "mut v");
+    // A by-reference read-only argument (written `ref`, §4.2), a mutating
+    // receiver beside a nested `mut`, and a move of the root stay AZ-E0609; the
+    // message names the real root and the note marks its `mut`.
+    const std::string state =
+        "struct State { toks: List<Int64>, name: String }\n\n"
+        "fn g(a: Mut<State>, b: Ref<String>) -> Unit\neffects: none\n{\n}\n\n"
+        "fn grow(c: Mut<List<Int64>>) -> Int64\neffects: none\n{\n    return 0\n}\n\n"
+        "fn take(a: Mut<List<Int64>>, b: List<Int64>) -> Unit\neffects: none\n{\n}\n\n";
+    const std::string by_ref = in_function(state, {"g(a: mut st, b: ref st.name)"}, "st: Mut<State>");
+    const azri::Diagnostic named = only(by_ref, "AZ-E0609");
+    CHECK(named.message == "`mut st` together with another use of `st` in one call");
+    CHECK(at(by_ref, named.span) == "st");
+    REQUIRE(named.notes.size() == 1);
+    CHECK(at(by_ref, named.notes[0].span) == "mut st");
+    const std::string receiver =
+        in_function(state, {"st.toks.add(item: grow(c: mut st.toks))"}, "st: Mut<State>");
+    const azri::Diagnostic mutating = only(receiver, "AZ-E0609");
+    REQUIRE(mutating.notes.size() == 1);
+    CHECK(at(receiver, mutating.notes[0].span) == "st.toks");
+    only(in_function(state, {"let mut v: List<Int64> = List<Int64>.empty()",
+                             "take(a: mut v, b: move v)"}),
          "AZ-E0609");
+    // Value reads (§5.6 (a), (b)) beside a `mut` of the same root are clean.
+    clean(in_function("", {"let mut v: List<Int64> = List<Int64>.empty()",
+                           "v.add(item: v.length())", "v.add(item: v[0])"}));
+    clean(in_function("", {"let mut w: List<String> = List<String>.empty()",
+                           "w.add(item: w[0].clone())"}));
+    const std::string lexer =
+        "struct Token { t: Int64, line: Int64 }\n\n"
+        "struct Mark { line: Int64, col: Int64, done: Bool }\n\n"
+        "struct Lexer { toks: List<Token>, marks: List<Mark>, lineno: Int64, col: Int64, "
+        "done: Bool }\n\n";
+    clean(in_function(lexer,
+                      {"st.toks.add(item: Token { t: t, line: st.lineno })",
+                       "st.marks.add(item: Mark { line: st.lineno + 1, col: st.col, done: st.done })"},
+                      "st: Mut<Lexer>, t: Int64"));
 }
 
 TEST_CASE("AZ-E0610 Ref or Mut variable rebound or declared let mut") {
@@ -581,9 +621,9 @@ TEST_CASE("a read-only built-in argument is a read for the lock and one-call rul
     clean(with_effects("", "io.stdout",
                        {"let s: String = \"a\"", "let r: Ref<String> = ref s", "print(text: s)",
                         "let n: Int64 = r.length()"}));
-    only(in_function("", {"let mut v: List<String> = List<String>.empty()",
-                          "let c: String = \",\"", "v.add(item: v.join(separator: c))"}),
-         "AZ-E0609");
+    // `join` returns its String before `add` runs (§5.6 (b)).
+    clean(in_function("", {"let mut v: List<String> = List<String>.empty()",
+                           "let c: String = \",\"", "v.add(item: v.join(separator: c))"}));
 }
 
 namespace {
@@ -670,10 +710,49 @@ TEST_CASE("`let` references, `match ref x` and one call keep their reports (§5.
     only(in_function("", {"let mut o: Option<Int64> = None", "match ref o {", "    Some(_) => {",
                           "        o = None", "    }", "    None => {", "    }", "}"}),
          "AZ-E0607");
-    // A call nested in another argument of the same call.
+    // A call nested in another argument of the same call: its `ref v` ends when
+    // `size` returns, before `pair` runs (§5.6 (b)); a nested `mut v` does not.
     const std::string nested = fn_item("pair(a: Mut<List<Int64>>, b: Int64) -> Unit") +
-                               fn_item("size(c: Ref<List<Int64>>) -> Int64", "return 0");
+                               fn_item("size(c: Ref<List<Int64>>) -> Int64", "return 0") +
+                               fn_item("grow(c: Mut<List<Int64>>) -> Int64", "return 0");
+    clean(in_function(nested, {"let mut v: List<Int64> = List<Int64>.empty()",
+                               "pair(a: mut v, b: size(c: ref v))"}));
     only(in_function(nested, {"let mut v: List<Int64> = List<Int64>.empty()",
-                              "pair(a: mut v, b: size(c: ref v))"}),
+                              "pair(a: mut v, b: grow(c: mut v))"}),
          "AZ-E0609");
+    only(in_function(nested, {"let mut v: List<Int64> = List<Int64>.empty()",
+                              "v.add(item: grow(c: mut v))"}),
+         "AZ-E0609");
+}
+
+TEST_CASE("azri run: a value read beside `mut x` in one call happens before the call") {
+    const std::string text =
+        "module Same\n\nstruct Point { x: Int64, y: Int64 }\n\n"
+        "struct Shape { points: List<Point>, x: Int64, y: Int64 }\n\n"
+        "entry main() -> ExitCode\neffects: io.stdout\n{\n"
+        "    let mut v: List<Int64> = List<Int64>.empty()\n"
+        "    v.add(item: 5)\n"
+        "    v.add(item: v.length())\n"
+        "    v.add(item: v[0] + v[1])\n"
+        "    let mut words: List<String> = List<String>.empty()\n"
+        "    words.add(item: \"a\")\n"
+        "    words.add(item: words[0].clone())\n"
+        "    let mut s: Shape = Shape { points: List<Point>.empty(), x: 3, y: 4 }\n"
+        "    s.points.add(item: Point { x: s.x, y: s.points.length() })\n"
+        "    s.points.add(item: Point { x: s.y, y: s.points.length() })\n"
+        "    print(text: v[1].to_string())\n"
+        "    print(text: v[2].to_string())\n"
+        "    print(text: words.length().to_string())\n"
+        "    print(text: s.points[1].x.to_string())\n"
+        "    print(text: s.points[1].y.to_string())\n"
+        "    return ExitCode.Success\n}\n";
+    const azri::SourceFile source("same.azr", text);
+    std::ostringstream out;
+    std::ostringstream err;
+    const int code = azri::run_command(azri::Command::run, source, {}, false, out, err);
+    CAPTURE(err.str());
+    CHECK(code == 0);
+    // v: [5], then its length 1, then 5 + 1; words: two; the second Point reads
+    // s.y = 4 and the length 1 before its own `add` runs.
+    CHECK(out.str() == "1\n6\n2\n4\n1\n");
 }

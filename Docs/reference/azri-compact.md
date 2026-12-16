@@ -137,7 +137,7 @@ Families: arithmetic (`* / %` over `+ -`, unary `-`), shift (`<< >>`), bitwise (
 - Live range: from `let` to the last statement of its block using it; unbound, until its call returns; a `for`'s, the loop; `match ref x`, the match; a reference derived from `r` keeps `r` live.
 - While a `Ref` rooted at `x` is live: assigning `x` or a part, moving it, `mut x`, a mutating method E0607. While a `Mut` is live: any use of `x` not through it E0608. `ref s.a` locks all of `s`.
 - `for x: Ref<T> in c`: `c` a place of `List<T>` or `Dictionary<T, V>` (keys, insertion order), or a `Ref`/`Mut` of one, E0321; other variable type E0301; mutating `c` in the body E0607.
-- A call with `mut x` and another argument or receiver mentioning `x` E0609.
+- A call with `mut x` and another argument or receiver mentioning `x` E0609, except a by-value read of a copy non-reference type, or a read or `ref` inside a nested call.
 
 ### 5.6 Entry, tests, limits
 

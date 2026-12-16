@@ -79,7 +79,7 @@ Codes, one-line meanings and fixes are [proposal]; each underlying rule keeps th
 | AZ-E0606 | `Ref`/`Mut` in a forbidden position | none |
 | AZ-E0607 | locked variable changed while a `Ref` from it is live (including a `for` collection) | move the statement after the last use (§5.6) |
 | AZ-E0608 | variable used while a `Mut` from it is live | move the statement after the last use (§5.6) |
-| AZ-E0609 | `mut x` together with another use of `x` in one call | none |
+| AZ-E0609 | `mut x` together with another use of `x` in one call, other than a §5.6 value read; the message writes the root's name for `x`, with a note at the `mut` | none |
 | AZ-E0610 | `Ref`/`Mut` variable rebound or declared `let mut` | `let mut`: delete `mut `; otherwise none |
 | AZ-E0611 | `ref`/`mut`/`move` applied to a non-place | none |
 | AZ-E0612 | redundant `ref` on a `Ref` variable | delete `ref `; not reported on a `match` scrutinee |
