@@ -432,8 +432,19 @@ Type Checker::node(const ast::BinaryExpr& n, const ast::Expr& e, const Type* hin
         return make_type(TypeTag::boolean);
     }
     const bool compare = family == ast::OperatorFamily::comparison;
-    const auto from_other = [this, compare, &n](const Type& other) -> const Type* {
-        if (is_error(other) || (!compare && !operand_fits(other, n.op))) {
+    // `typed` takes `other` as its expected type. A type the operator does not take
+    // is reported here when `typed` needs context: error_ as a hint means "already
+    // reported", so a literal would stay silent and untyped and lowering would fail.
+    // Without context `typed` has its own type and arithmetic() reports the pair.
+    const auto from_other = [this, compare, &n, &e](const Type& other,
+                                                    const ast::Expr& typed) -> const Type* {
+        if (is_error(other)) {
+            return &error_;
+        }
+        if (!compare && !operand_fits(other, n.op)) {
+            if (needs_context(typed)) {
+                arithmetic(n, e, other, other);
+            }
             return &error_;
         }
         return &other;
@@ -442,13 +453,13 @@ Type Checker::node(const ast::BinaryExpr& n, const ast::Expr& e, const Type* hin
     Type rhs;
     if (!needs_context(*n.lhs)) {
         lhs = expr(*n.lhs, nullptr);
-        rhs = expr(*n.rhs, from_other(lhs));
+        rhs = expr(*n.rhs, from_other(lhs, *n.rhs));
     } else if (!needs_context(*n.rhs)) {
         rhs = expr(*n.rhs, nullptr);
-        lhs = expr(*n.lhs, from_other(rhs));
+        lhs = expr(*n.lhs, from_other(rhs, *n.lhs));
     } else {
         lhs = expr(*n.lhs, compare ? nullptr : hint);
-        rhs = expr(*n.rhs, from_other(lhs));
+        rhs = expr(*n.rhs, from_other(lhs, *n.rhs));
     }
     if (is_error(lhs) || is_error(rhs)) {
         return compare ? make_type(TypeTag::boolean) : error_;

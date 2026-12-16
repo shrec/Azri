@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <initializer_list>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -8,7 +9,9 @@
 
 #include "azri/ast.hpp"
 #include "azri/diag.hpp"
+#include "azri/ir.hpp"
 #include "azri/lexer.hpp"
+#include "azri/lower.hpp"
 #include "azri/parser.hpp"
 #include "azri/resolve.hpp"
 #include "azri/source.hpp"
@@ -122,6 +125,40 @@ const std::string converter_items =
     "fn inner() -> Result<Int64, Inner>\neffects: none\n{\n    return Error(Inner.Bad)\n}\n\n"
     "fn wrap(e: Inner) -> Outer\neffects: none\n{\n    return Outer.Wrap(e)\n}\n\n";
 
+// An entry that tests `(test) != literal` on `let x: type = value`, the shape of
+// the bit test that once passed check and then aborted in lowering.
+std::string operand_test(std::string_view type, std::string_view value, const std::string& test,
+                         const std::string& literal) {
+    return "module Test\n\nentry main() -> ExitCode\neffects: io.stdout, process\n{\n"
+           "    let x: " +
+           std::string(type) + " = " + std::string(value) + "\n    if (" + test + ") != " +
+           literal + " {\n        print(text: \"yes\")\n    }\n    exit(code: 0)\n}\n";
+}
+
+// Check reports an error, or the clean program lowers without an internal error
+// (a literal the checker left without its constant).
+bool reported_or_lowers(const std::string& text) {
+    const azri::SourceFile source("test.azr", text);
+    azri::DiagnosticSink sink;
+    const std::vector<azri::Token> tokens = azri::lex(source, sink);
+    const ast::File file = azri::parse(source, tokens, sink);
+    const azri::ResolvedProgram resolved = azri::resolve(source, file, sink);
+    const azri::TypedProgram typed = azri::check_types(source, file, resolved, sink);
+    for (const azri::Diagnostic& diagnostic : sink.all()) {
+        if (diagnostic.severity == azri::Severity::error) {
+            return true;
+        }
+    }
+    try {
+        const azri::ir::Module module = azri::lower(source, file, resolved, typed);
+        static_cast<void>(module);
+    } catch (const std::logic_error& error) {
+        MESSAGE(error.what());
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 TEST_CASE("AZ-E0301 type mismatch, with the ref, from and semantic fixes") {
@@ -174,6 +211,63 @@ TEST_CASE("AZ-E0303 operator or method not defined; the (-L).m(...) fix") {
                      {"let a: UserId = UserId.from(x: 1)", "let b: UserId = a + a"}),
          "AZ-E0303");
     CHECK(clean(in_function("", {"let a: UInt64 = 1", "let b: UInt64 = (a << 2) & ~a"})));
+}
+
+TEST_CASE("AZ-E0303 for a known operand type beside a literal, once, at the operator") {
+    // The literal takes the other operand's type (§5.2); a type the operator does
+    // not take used to leave the literal silent and untyped, and lowering aborted.
+    const std::string text =
+        "module Test\n\nentry main() -> ExitCode\neffects: io.stdout, process\n{\n"
+        "    let flags: Int64 = 5\n    if (flags & 4) != 0 {\n        print(text: \"yes\")\n    }\n"
+        "    exit(code: 0)\n}\n";
+    const azri::Diagnostic bit = only(text, "AZ-E0303");
+    CHECK(text.substr(bit.span.start, bit.span.end - bit.span.start) == "flags & 4");
+    CHECK(bit.message ==
+          "operator or method not defined for the operand type: `&` on `Int64` and `Int64`");
+    only(in_function("", {"let a: Float64 = 1.0", "let b: Float64 = 1 % a"}), "AZ-E0303");
+    only(in_function("", {"let a: String = \"a\"", "let b: String = a + 1"}), "AZ-E0303");
+    only(in_function("", {"let a: Bool = true", "let b: Bool = 1 - a"}), "AZ-E0303");
+    only(in_function("", {"let b: Int64 = 1 & 2"}), "AZ-E0303");
+    only(in_function(semantic_items, {"let a: UserId = UserId.from(x: 1)", "let b: UserId = a + 1"}),
+         "AZ-E0303");
+    CHECK(clean(in_function("", {"let a: UInt64 = 1", "let b: UInt64 = 1 << a"})));
+}
+
+TEST_CASE("every operator, scalar type and literal position: check reports or lowering succeeds") {
+    // Controls: the harness program is clean and lowers when the operator fits, so
+    // a pass below is not one error the harness itself causes.
+    const std::string fits = operand_test("UInt64", "5", "x & 1", "1");
+    CHECK(clean(fits));
+    CHECK(reported_or_lowers(fits));
+    const std::string real = operand_test("Float64", "5.0", "1.0 + x", "1.0");
+    CHECK(clean(real));
+    CHECK(reported_or_lowers(real));
+    struct Scalar {
+        std::string_view type;
+        std::string_view value;
+    };
+    const Scalar scalars[] = {{"Bool", "true"},    {"Int32", "5"},   {"Int64", "5"},
+                              {"UInt64", "5"},     {"Int256", "5"},  {"UInt256", "5"},
+                              {"Float64", "5.0"},  {"String", "\"s\""}};
+    for (int raw = 0; raw <= static_cast<int>(ast::BinaryOp::logical_or); ++raw) {
+        const auto op = static_cast<ast::BinaryOp>(raw);
+        const ast::OperatorFamily family = ast::family(op);
+        if (family == ast::OperatorFamily::comparison || family == ast::OperatorFamily::logic) {
+            continue;
+        }
+        const std::string spelled(ast::spelling(op));
+        for (const Scalar& scalar : scalars) {
+            for (const std::string_view spelled_literal : {"1", "1.0"}) {
+                const std::string literal(spelled_literal);
+                for (const std::string& test :
+                     {"x " + spelled + " " + literal, literal + " " + spelled + " x"}) {
+                    const std::string text = operand_test(scalar.type, scalar.value, test, literal);
+                    CAPTURE(text);
+                    CHECK(reported_or_lowers(text));
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("AZ-E0304 == or ordering between different types") {
