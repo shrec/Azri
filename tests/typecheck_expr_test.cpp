@@ -204,7 +204,7 @@ TEST_CASE("AZ-E0303 operator or method not defined; the (-L).m(...) fix") {
     CHECK_FALSE(only(in_function("", {"let s: String = \"a\" + \"b\""}), "AZ-E0303").fix.has_value());
     only(in_function("", {"let a: Int64 = 1", "let b: Int32 = 2", "let c: Int64 = a + b"}),
          "AZ-E0303");
-    only(in_function("", {"let a: Int64 = 1", "let b: Int64 = a & a"}), "AZ-E0303");
+    only(in_function("", {"let a: Int64 = 1", "let b: Int64 = a << a"}), "AZ-E0303");
     only(in_function("", {"let a: Float64 = 1.0", "let b: Float64 = a % a"}), "AZ-E0303");
     only(in_function("", {"let a: UInt64 = 1", "let b: UInt64 = -a"}), "AZ-E0303");
     only(in_function(semantic_items,
@@ -216,18 +216,20 @@ TEST_CASE("AZ-E0303 operator or method not defined; the (-L).m(...) fix") {
 TEST_CASE("AZ-E0303 for a known operand type beside a literal, once, at the operator") {
     // The literal takes the other operand's type (§5.2); a type the operator does
     // not take used to leave the literal silent and untyped, and lowering aborted.
+    // LANG-2: `&` takes Int64 now, so a signed shift carries the case.
     const std::string text =
         "module Test\n\nentry main() -> ExitCode\neffects: io.stdout, process\n{\n"
-        "    let flags: Int64 = 5\n    if (flags & 4) != 0 {\n        print(text: \"yes\")\n    }\n"
+        "    let flags: Int64 = 5\n    if (flags >> 4) != 0 {\n        print(text: \"yes\")\n    }\n"
         "    exit(code: 0)\n}\n";
     const azri::Diagnostic bit = only(text, "AZ-E0303");
-    CHECK(text.substr(bit.span.start, bit.span.end - bit.span.start) == "flags & 4");
+    CHECK(text.substr(bit.span.start, bit.span.end - bit.span.start) == "flags >> 4");
     CHECK(bit.message ==
-          "operator or method not defined for the operand type: `&` on `Int64` and `Int64`");
+          "operator or method not defined for the operand type: `>>` on `Int64` and `Int64`");
+    CHECK(bit.notes.size() == 1);
     only(in_function("", {"let a: Float64 = 1.0", "let b: Float64 = 1 % a"}), "AZ-E0303");
     only(in_function("", {"let a: String = \"a\"", "let b: String = a + 1"}), "AZ-E0303");
     only(in_function("", {"let a: Bool = true", "let b: Bool = 1 - a"}), "AZ-E0303");
-    only(in_function("", {"let b: Int64 = 1 & 2"}), "AZ-E0303");
+    only(in_function("", {"let b: Int64 = 1 << 2"}), "AZ-E0303");
     only(in_function(semantic_items, {"let a: UserId = UserId.from(x: 1)", "let b: UserId = a + 1"}),
          "AZ-E0303");
     CHECK(clean(in_function("", {"let a: UInt64 = 1", "let b: UInt64 = 1 << a"})));

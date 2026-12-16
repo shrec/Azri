@@ -198,19 +198,22 @@ Value wrapping_binary(Op op, const Value& left, const Value& right) {
     }
 }
 
+// `&`, `|` and `^` on the two's complement bits of one integer kind, read back as that
+// kind: always representable, so they never fail (§6.2). Shifts take UInt64 only.
 Outcome bitwise(Op op, const Value& left, const Value& right) {
-    if (left.kind() != Kind::uint64 || right.kind() != Kind::uint64) {
-        fault("bitwise and shift operands must be UInt64");
+    require_same_integer(left, right);
+    if ((op == Op::shl || op == Op::shr) && left.kind() != Kind::uint64) {
+        fault("shift operands must be UInt64");
     }
-    const std::uint64_t a = left.natural();
-    const std::uint64_t b = right.natural();
+    const std::uint64_t a = bits_of(left);
+    const std::uint64_t b = bits_of(right);
     switch (op) {
         case Op::bit_and:
-            return success(make_unsigned(a & b));
+            return success(from_bits(left.kind(), a & b));
         case Op::bit_or:
-            return success(make_unsigned(a | b));
+            return success(from_bits(left.kind(), a | b));
         case Op::bit_xor:
-            return success(make_unsigned(a ^ b));
+            return success(from_bits(left.kind(), a ^ b));
         case Op::shl:
         case Op::shr:
             if (b >= 64) {
@@ -723,11 +726,9 @@ Value apply_unary(const ir::Instruction& instruction, Value&& operand) {
                 return make_float(-operand.real());
             }
             return settle(negate_exact(operand), instruction.span);
-        case Op::bit_not:
-            if (operand.kind() != Kind::uint64) {
-                fault("~ needs UInt64");
-            }
-            return make_unsigned(~operand.natural());
+        case Op::bit_not:  // the flipped two's complement bits, read back as the same kind
+            require_same_integer(operand, operand);
+            return from_bits(operand.kind(), ~bits_of(operand));
         case Op::logic_not:
             if (operand.kind() != Kind::boolean) {
                 fault("! needs Bool");

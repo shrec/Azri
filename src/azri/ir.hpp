@@ -125,10 +125,10 @@ enum class Op : std::uint8_t {
     div,          // [l, r] -> [l / r]; integers AZ-P0002, AZ-P0001 (MIN / -1)
     rem,          // [l, r] -> [l % r]; AZ-P0002, AZ-P0001 (MIN % -1)
     neg,          // [x] -> [-x]; integers AZ-P0001 (-MIN)
-    bit_and,      // [l, r] -> [l & r], UInt64 or UInt256
-    bit_or,       // [l, r] -> [l | r], UInt64 or UInt256
-    bit_xor,      // [l, r] -> [l ^ r], UInt64 or UInt256
-    bit_not,      // [x] -> [~x], UInt64 or UInt256
+    bit_and,      // [l, r] -> [l & r], one integer type, on two's complement bits
+    bit_or,       // [l, r] -> [l | r], as bit_and
+    bit_xor,      // [l, r] -> [l ^ r], as bit_and
+    bit_not,      // [x] -> [~x], any integer type, as bit_and; never panics
     shl,          // [l, r] -> [l << r], UInt64 or UInt256 (r of l's type); AZ-P0008
     shr,          // [l, r] -> [l >> r], as shl, logical; AZ-P0008
     eq,           // [l, r] -> [l == r], deep (§4.2); NaN is unequal

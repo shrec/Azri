@@ -286,6 +286,8 @@ std::optional<Effect> effect_of(const ir::Instruction& in) {
         case Op::unwrap_payload:
         case Op::make_box:
         case Op::neg:
+        // A bit operator's result has its operands' type, any integer type since LANG-2:
+        // Unknown here and below, never a kind assumed from one type.
         case Op::bit_not:
             return Effect{1, true, StaticKind::unknown};
         case Op::logic_not:

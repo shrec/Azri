@@ -125,10 +125,14 @@ Computed unsigned_arith(Op op, w::UInt256 a, w::UInt256 b) {
     }
 }
 
+// `&`, `|` and `^` of two Int256 work on their limbs, the two's complement bits, exactly as
+// on a UInt256's (LANG-2); every other Int256 operator is signed_arith's, shifts none.
 Computed arith(Op op, const Value& left, const Value& right) {
     require_pair(left, right);
-    return left.kind() == Kind::int256 ? signed_arith(op, signed_of(left), signed_of(right))
-                                       : unsigned_arith(op, unsigned_of(left), unsigned_of(right));
+    const bool bits = op == Op::bit_and || op == Op::bit_or || op == Op::bit_xor;
+    return left.kind() == Kind::int256 && !bits
+               ? signed_arith(op, signed_of(left), signed_of(right))
+               : unsigned_arith(op, unsigned_of(left), unsigned_of(right));
 }
 
 // -x: an Int256 overflows only at MIN; a UInt256 is 0 - x, which overflows unless x is
@@ -365,7 +369,7 @@ Value wide_unary(const ir::Instruction& instruction, Value operand) {
     Computed result;
     if (instruction.op == Op::neg) {
         result = negate(operand);
-    } else if (instruction.op == Op::bit_not && kind == Kind::uint256) {
+    } else if (instruction.op == Op::bit_not) {  // an Int256's limbs are its two's complement
         result = exact(w::bit_not(unsigned_of(operand)));
     } else {
         fault("not an Int256 or UInt256 unary operator");

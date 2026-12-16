@@ -592,3 +592,26 @@ TEST_CASE("moved flags are kept only with on_destroy, and its events are unchang
         CHECK(events == expected);
     }
 }
+
+TEST_CASE("an Int64 bit operator's result is never assumed: `m = x & 255`, then `m + 1`") {
+    // LANG-2: calc binds x = -3, then m = x & 255, and returns m + 1. The verifier proves
+    // both operands of the & Int64 but leaves its result Unknown (a bit operator's result
+    // has its operands' type, any integer type), so m is Unknown and the fused add after
+    // it keeps its checked kernel; calc stays verified and gives 254 in both runs.
+    const ir::Module module = calc_module(
+        {i64(-3), with(Op::bind_local, 0), with(Op::load_local, 0), i64(255),
+         ir::make(Op::bit_and, kSite), with(Op::bind_local, 1), with(Op::load_local, 1), i64(1),
+         ir::make_num(Op::add, Num::int64, kSite), ir::make(Op::ret)},
+        kInt64);
+    const vm::FunctionFacts facts = vm::verify_function(module, module.functions[1]);
+    REQUIRE(facts.verified());
+    CHECK(facts.operand(4, 0) == StaticKind::int64);
+    CHECK(facts.operand(4, 1) == StaticKind::int64);
+    CHECK(facts.operand(5, 0) == StaticKind::unknown);
+    CHECK(facts.local(6, 1) == StaticKind::unknown);
+    const std::vector<vm::Decoded> code = machine_code(module, 1);
+    CHECK(code[4].code == vm::code_of(Op::bit_and));
+    CHECK(code[6].code == vm::specialized(vm::kLocalConstOp, Op::add));
+    CHECK_FALSE(int64_code(code[6].code));
+    CHECK(run_both(module).out == "254\n");
+}

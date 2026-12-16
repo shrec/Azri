@@ -125,7 +125,7 @@ TEST_CASE("the checker: 256-bit literals, operand rules, keys, semantic bases an
         {"", "let a: UInt64 = 18446744073709551616", "AZ-E0305"},
         {"", "let a: Int64 = 0x8000000000000000", "AZ-E0305"},
         {"", "let a: Int256 = 1\nlet b: Int64 = 2\nlet c: Int256 = a + b", "AZ-E0303"},
-        {"", "let a: Int256 = 1\nlet c: Int256 = a & a", "AZ-E0303"},
+        {"", "let a: Int256 = 1\nlet c: Int256 = a << a", "AZ-E0303"},
         {"", "let a: UInt256 = 1\nlet s: UInt64 = 2\nlet c: UInt256 = a << s", "AZ-E0303"},
         {"", "let a: UInt256 = 1\nlet c: UInt256 = -a", "AZ-E0303"},
         {"", "let a: UInt256 = 1\nlet c: UInt256 = (a << 3) | ~a", ""},

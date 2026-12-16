@@ -411,7 +411,7 @@ Type Checker::node(const ast::UnaryExpr& n, const ast::Expr& e, const Type* hint
                e.span, negated_literal_fix(n));
         return error_;
     }
-    if (operand.tag == TypeTag::uint64 || operand.tag == TypeTag::uint256) {
+    if (is_integer(operand)) {  // `~` flips the two's complement bits of any integer
         return operand;
     }
     report("AZ-E0303",
@@ -421,15 +421,17 @@ Type Checker::node(const ast::UnaryExpr& n, const ast::Expr& e, const Type* hint
     return error_;
 }
 
-// Shifts and bitwise operators take UInt64 or UInt256, and arithmetic() wants both
-// operands identical, so a shift amount has the shifted value's type.
+// `&`, `|` and `^` take two operands of one integer type, signed ones by their two's
+// complement bits; shifts take UInt64 or UInt256 only. arithmetic() wants both operands
+// identical, so a shift amount has the shifted value's type.
 bool Checker::operand_fits(const Type& type, ast::BinaryOp op) const {
     switch (ast::family(op)) {
     case ast::OperatorFamily::arithmetic:
         return op == ast::BinaryOp::rem ? is_integer(type)
                                         : is_integer(type) || type.tag == TypeTag::float64;
-    case ast::OperatorFamily::shift:
     case ast::OperatorFamily::bitwise:
+        return is_integer(type);
+    case ast::OperatorFamily::shift:
         return type.tag == TypeTag::uint64 || type.tag == TypeTag::uint256;
     case ast::OperatorFamily::comparison:
     case ast::OperatorFamily::logic:
@@ -493,11 +495,21 @@ Type Checker::arithmetic(const ast::BinaryExpr& n, const ast::Expr& e, const Typ
     if (operand_fits(lhs, n.op) && identical(lhs, rhs)) {
         return lhs;
     }
+    // A signed `>>` is arithmetic in C and Java, logical in Lua, so shifts stay unsigned;
+    // the note names the conversion. Converting back is the writer's choice: no fix.
+    std::vector<Note> notes;
+    if (ast::family(n.op) == ast::OperatorFamily::shift && is_integer(lhs) &&
+        !operand_fits(lhs, n.op)) {
+        const std::string wide = lhs.tag == TypeTag::int256 ? "UInt256" : "UInt64";
+        notes.push_back(Note{"shifts take `UInt64` or `UInt256`: shift `" + wide +
+                                 ".wrapping_from(x: v)` and convert the result back",
+                             e.span});
+    }
     report("AZ-E0303",
            "operator or method not defined for the operand type: `" +
                std::string(ast::spelling(n.op)) + "` on `" + type_text(lhs) + "` and `" +
                type_text(rhs) + "`",
-           e.span);
+           e.span, std::nullopt, std::move(notes));
     return error_;
 }
 
